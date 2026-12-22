@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { AdaptiveRenderQuality, isSoftwareRendererName, wantsAntialias } from '../../src/client/effects/renderQuality.js';
+import { AdaptiveRenderQuality, detectRenderTier, isSoftwareRendererName, wantsAntialias, wantsPost } from '../../src/client/effects/renderQuality.js';
 
 // The adaptive resolution (src/client/effects/renderQuality.ts) and its
 // signal that even the lowest resolution is too slow, on which the map
@@ -129,7 +129,48 @@ describe('the rasterizer', () => {
         return lost;
     }
 
-    it('multisamples on a GPU, not on a CPU rasterizer, and gives the probe context back', () => {
+    // A page on a phone (coarse pointer) or a desktop
+    function stubWindow(coarse: boolean, search = '', settings: Record<string, string> = {}) {
+        vi.stubGlobal('window', {
+            location: { search }, matchMedia: (query: string) => ({ matches: coarse && query === '(pointer: coarse)' }),
+            localStorage: { getItem: (key: string) => settings[key] ?? null, setItem: () => {}, removeItem: () => {} }
+        });
+    }
+
+    it('leaves the smoothing to the scene target where post-processing runs, whatever the setting that got there', () => {
+        stubDocument(GPUS[0]);
+        const cases: Array<[boolean, string, Record<string, string>, boolean]> = [
+            // phone, link, setting, canvas multisampled
+            [false, '', {}, false],
+            [false, '?post=0', {}, true],
+            [false, '', { 'bulli-graphics': 'medium' }, true],
+            [true, '', {}, true],
+            [true, '', { 'bulli-graphics': 'high' }, false]
+        ];
+        for (const [coarse, search, settings, canvas] of cases) {
+            stubWindow(coarse, search, settings);
+            expect(wantsAntialias(), JSON.stringify([coarse, search, settings])).toBe(canvas);
+            // Exactly one of the two smooths the picture
+            expect(wantsPost(detectRenderTier()), JSON.stringify([coarse, search, settings])).toBe(!canvas);
+        }
+        vi.unstubAllGlobals();
+    });
+
+    it('picks the tier by the menu setting: High the desktop look, Medium the phone look', () => {
+        const tier = (coarse: boolean, setting?: string) => {
+            stubWindow(coarse, '', setting ? { 'bulli-graphics': setting } : {});
+            return detectRenderTier();
+        };
+        expect([tier(false), tier(true)]).toEqual(['desktop', 'mobile']);
+        expect([tier(false, 'high'), tier(true, 'high')]).toEqual(['desktop', 'desktop']);
+        expect([tier(false, 'medium'), tier(true, 'medium')]).toEqual(['mobile', 'mobile']);
+        expect([tier(false, 'lite'), tier(true, 'lite')]).toEqual(['software', 'software']);
+        vi.unstubAllGlobals();
+    });
+
+    it('multisamples the canvas on a phone GPU, not on a CPU rasterizer, and gives the probe context back', () => {
+        // Phones draw straight to the canvas (no post-processing)
+        stubWindow(true);
         const lostSoftware = stubDocument(SWIFTSHADER);
         expect(wantsAntialias()).toBe(false);
         expect(lostSoftware).toEqual([SWIFTSHADER]);

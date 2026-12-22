@@ -1,387 +1,320 @@
 import * as THREE from 'three';
 import type { MapAtmosphereSpec } from '../../shared/map/registry.js';
-import { atmosphereTuningFor, LOOK, WORLD_UNIFORMS } from './look.js';
+import { SKY_TABLE, type Rgb } from './atmosphere.js';
+import { LightModel, stagesAround, type KeyLight, type LightStage, type LightStageBuilder } from './daylight.js';
+import { EnvironmentBlend, type EnvironmentJob, type PmremFactory } from './environment.js';
+import { placeGlow, sunDirectionFor, WORLD_UNIFORMS } from './look.js';
+import { CLOUD_NOISE_FRAGMENT, FULLSCREEN_VERTEX, SKY_FRAGMENT, SKY_VERTEX } from './skyShader.js';
 
-// Sky and image based light (from the world probe).
+// The sky dome and the image based light, for every time of day.
 //
-// The visible sky is a gradient (horizon = the fog color, peach band, blue
-// zenith) whose clouds take their structure from the Qwantani sunset HDRI
-// (CC0): luminance divided by the row average, so only the cloud detail comes
-// from the photo and color and brightness stay under control. A procedural
-// cloud band (world noise) and the sun disc and glow sit on the direction of
-// the directional light. The HDRI is remapped in elevation so its sun lands
-// on ours.
-//
-// The environment map (PMREM) is the same sky above the horizon and the
-// Victoria sunset HDRI (CC0, warm graded) below, so reflections and ambient
-// light match the visible sky. Phones skip both HDRIs (2.7 MB): the clouds
-// then come from the noise alone and the ground is a warm constant.
+// The day is divided into stages (daylight.ts). A stage holds the radiance of
+// its sky as a small texture and, on desktops and phones, the environment map
+// rendered from that same sky (environment.ts), so reflections and shadow
+// light always fit what is overhead. The current time lies between two
+// stages; the dome and the materials read their blend. The stage after them
+// is prepared ahead in small slices.
 
-const VERTEX = /* glsl */`
-varying vec3 vSkyDirection;
-void main() {
-	vSkyDirection = normalize( ( modelMatrix * vec4( position, 0.0 ) ).xyz );
-	vec4 p = projectionMatrix * modelViewMatrix * vec4( position, 1.0 );
-	// On the far plane: drawn after the opaque scene, only visible sky is shaded
-	gl_Position = p.xyww;
-}`;
-
-const FRAGMENT = /* glsl */`
-uniform sampler2D tSky;
-uniform sampler2D tRow;
-uniform sampler2D tGround;
-uniform float uUOff;
-uniform float uSrcElev;
-uniform float uDstElev;
-uniform vec3 uSunDir;
-uniform vec3 uSunColor;
-uniform vec3 uFogColor;
-uniform vec3 uFogSunColor;
-uniform vec3 uZenith;
-uniform vec3 uMid;
-uniform float uCloud;
-uniform float uEnv;
-uniform float uSunDisk;
-uniform float uGlow;
-uniform vec3 uGroundTint;
-uniform float uGroundGain;
-uniform sampler2D uNoise;
-uniform vec3 uCloudSun;
-uniform vec3 uCloudFar;
-uniform vec3 uCloudTop;
-uniform float uCloudCov;
-varying vec3 vSkyDirection;
-
-// The noise averaged over a few texels: it is ETC1S, whose 4 x 4 blocks
-// would show as square steps along the cloud edges that threshold it
-vec4 cloudNoise( vec2 uv ) {
-	const float t = 1.6 / 256.0;
-	return ( texture2D( uNoise, uv + vec2( t, t ) ) + texture2D( uNoise, uv + vec2( -t, t ) )
-		+ texture2D( uNoise, uv + vec2( t, -t ) ) + texture2D( uNoise, uv - vec2( t, t ) ) ) * 0.25;
+export interface SkyOptions {
+    /** Image based light (scene.environment); off on the software tier */
+    environment: boolean;
+    /** Gradient and sun only, no clouds, no stars (software tier) */
+    simple: boolean;
+    /** Desktop: more cloud steps, sharper reflections */
+    rich: boolean;
+    pmrem?: PmremFactory;
 }
 
-// Cloud layer as a plane about 1.5 km up, noise stretched into bands
-float cloudDensity( vec3 d, out float edge ) {
-	vec2 p = d.xz / max( d.y, 0.035 );
-	p = mat2( 0.94, -0.34, 0.34, 0.94 ) * p;
-	vec2 q = p * vec2( 0.16, 0.55 );
-	float n = cloudNoise( q * 0.11 + vec2( 0.13, 0.71 ) ).r * 0.52
-		+ cloudNoise( q * 0.29 + vec2( 0.4, 0.2 ) ).g * 0.28
-		+ cloudNoise( p * vec2( 0.21, 0.6 ) + vec2( 0.7, 0.1 ) ).b * 0.14
-		+ texture2D( uNoise, p * vec2( 0.9, 1.6 ) ).r * 0.06;
-	float big = cloudNoise( p * vec2( 0.018, 0.05 ) + vec2( 0.31, 0.47 ) ).g;
-	n += ( big - 0.5 ) * 0.55;
-	// The plane's projection is clamped below d.y = 0.035, where the pattern
-	// would hang down in streaks: the layer thins out above that into the
-	// haze (the open sea shows the horizon)
-	float band = smoothstep( 0.035, 0.08, d.y ) * ( 1.0 - smoothstep( 0.32, 0.62, d.y ) );
-	edge = smoothstep( 0.5 - uCloudCov, 0.56 - uCloudCov, n ) - smoothstep( 0.56 - uCloudCov, 0.7 - uCloudCov, n );
-	return smoothstep( 0.5 - uCloudCov, 0.64 - uCloudCov, n ) * band;
+/** What the scene is lit with right now (look.ts applyLight). */
+export interface LightNow {
+    key: KeyLight;
+    a: LightStage;
+    b: LightStage;
+    t: number;
 }
 
-#define SKY_PI 3.141592653589793
-vec3 fogDirColor( vec3 vd ) {
-	float s = max( dot( vd, uSunDir ), 0.0 );
-	return mix( uFogColor, uFogSunColor, pow( s, 9.0 ) * 0.7 + pow( s, 90.0 ) * 0.3 );
+interface ReadyStage {
+    stage: LightStage;
+    texture: THREE.DataTexture;
+    environment: THREE.WebGLRenderTarget | null;
 }
 
-void main() {
-	vec3 d = normalize( vSkyDirection );
-	float el = asin( clamp( d.y, -1.0, 1.0 ) );
-	float sd = max( dot( d, uSunDir ), 0.0 );
-	vec3 c;
-	if ( d.y >= 0.0 || uEnv < 0.5 ) {
-		float y = max( d.y, 0.0 );
-		// Horizon (fog color, brighter towards the sun) -> peach -> zenith
-		vec3 H = fogDirColor( d );
-		vec3 mid = mix( uMid, H, 0.35 + 0.4 * pow( sd, 3.0 ) );
-		c = mix( H, mid, smoothstep( 0.0, 0.12, y ) );
-		// The environment gets a warmer zenith (blue shadows otherwise)
-		vec3 Z = uEnv > 0.5 ? mix( uZenith, uMid, 0.5 ) : uZenith;
-		c = mix( c, Z, smoothstep( 0.04, 0.42, y ) * ( 1.0 - 0.35 * pow( sd, 10.0 ) ) );
-		#ifndef SKY_SIMPLE
-		// Cloud structure of the HDRI, elevation remapped onto our sun height
-		float e2 = el <= uDstElev
-			? el * ( uSrcElev / uDstElev )
-			: uSrcElev + ( el - uDstElev ) * ( ( SKY_PI * 0.5 - uSrcElev ) / ( SKY_PI * 0.5 - uDstElev ) );
-		e2 = max( e2, 0.003 );
-		float u = atan( d.z, d.x ) / ( 2.0 * SKY_PI ) + 0.5 + uUOff;
-		float v = e2 / SKY_PI + 0.5;
-		vec3 hdr = texture2D( tSky, vec2( fract( u ), v ) ).rgb;
-		float lum = min( dot( hdr, vec3( 0.2126, 0.7152, 0.0722 ) ), 4.0 );
-		float avg = texture2D( tRow, vec2( 0.5, v ) ).r;
-		float ratio = clamp( lum / max( avg, 1e-4 ), 0.25, 3.0 );
-		c *= mix( 1.0, pow( ratio, 0.9 ), 0.25 * smoothstep( 0.06, 0.2, y ) );
-		#endif
-		// Sun disc behind the clouds, glow in front
-		float disk = smoothstep( cos( 0.0125 ), cos( 0.0100 ), dot( d, uSunDir ) );
-		c += uSunColor * ( pow( sd, 1500.0 ) * 5.0 + pow( sd, 120.0 ) * 0.7 + pow( sd, 16.0 ) * 0.1 ) * uGlow;
-		float edge = 0.0;
-		float cd = 0.0;
-		#ifndef SKY_SIMPLE
-		cd = cloudDensity( d, edge ) * ( 1.0 - 0.85 * pow( sd, 400.0 ) );
-		#endif
-		c += mix( uSunColor, vec3( 1.0, 0.93, 0.78 ), 0.8 ) * disk * uSunDisk * ( 1.0 - cd * 0.9 );
-		// Clouds: gold near the sun, beige to the side, grey above
-		vec3 cl = mix( uCloudFar, uCloudSun, pow( sd, 4.0 ) );
-		cl = mix( cl, uCloudTop, smoothstep( 0.1, 0.45, y ) * ( 1.0 - pow( sd, 3.0 ) ) );
-		cl += uSunColor * edge * ( pow( sd, 12.0 ) * 2.5 + 0.12 );
-		c = mix( c, cl, cd * uCloud );
-		// Below the horizon (hidden by the world) the fog color
-		if ( d.y < 0.0 ) c = fogDirColor( d );
-	} else {
-		// Environment ground: the Victoria sunset, warm graded
-		float u = atan( d.z, d.x ) / ( 2.0 * SKY_PI ) + 0.5 + uUOff;
-		float v = el / SKY_PI + 0.5;
-		vec3 g = texture2D( tGround, vec2( fract( u ), v ) ).rgb;
-		float gl = dot( g, vec3( 0.2126, 0.7152, 0.0722 ) );
-		c = mix( g, gl * uGroundTint, 0.6 ) * uGroundGain;
-		c = mix( c, fogDirColor( d ), exp( d.y * 10.0 ) * 0.6 );
-	}
-	gl_FragColor = vec4( c, 1.0 );
-	#include <tonemapping_fragment>
-	#include <colorspace_fragment>
-}`;
+// Rows of the sky's table per frame while a stage is prepared ahead
+const ROWS_PER_FRAME = { rich: 3, lean: 1 };
+// The blended environment map follows the clock in steps of this share of a stage
+const BLEND_STEP = 1 / 40;
 
-// Where the sun is in the Qwantani HDRI: u of its azimuth, its elevation
-const HDRI_SUN_U = 0.6;
-const HDRI_SUN_ELEVATION = THREE.MathUtils.degToRad(6.1);
+const color = (rgb: Rgb) => new THREE.Color().setRGB(...rgb);
 
-interface SkyTextures {
-    sky: THREE.Texture;
-    row: THREE.Texture;
-    ground: THREE.Texture;
-}
-
-function constantTexture(r: number, g: number, b: number): THREE.DataTexture {
-    const data = new Uint16Array([r, g, b, 1].map(THREE.DataUtils.toHalfFloat));
-    const texture = new THREE.DataTexture(data, 1, 1, THREE.RGBAFormat, THREE.HalfFloatType);
+function tableTexture(stage: LightStage): THREE.DataTexture {
+    const { data } = stage.table;
+    const half = new Uint16Array(data.length);
+    for (let i = 0; i < data.length; i++) half[i] = THREE.DataUtils.toHalfFloat(Math.min(data[i], 60000));
+    const texture = new THREE.DataTexture(half, SKY_TABLE.width, SKY_TABLE.height, THREE.RGBAFormat, THREE.HalfFloatType);
+    texture.minFilter = texture.magFilter = THREE.LinearFilter;
     texture.needsUpdate = true;
     return texture;
 }
 
-function fallbackTextures(): SkyTextures {
-    return {
-        sky: constantTexture(1, 1, 1),
-        row: constantTexture(1, 1, 1),
-        ground: constantTexture(...LOOK.groundFallback)
-    };
-}
-
-// Row average of the luminance of an equirect HDR as a 1 x height texture
-function rowAverage(texture: THREE.DataTexture): THREE.DataTexture {
-    const { width, height, data } = texture.image as unknown as { width: number; height: number; data: Uint16Array | Float32Array };
-    const half = data instanceof Uint16Array;
-    const channels = data.length / (width * height);
-    const read = (value: number) => (half ? THREE.DataUtils.fromHalfFloat(value) : value);
-    const out = new Uint16Array(height * 4);
-    for (let y = 0; y < height; y++) {
-        let sum = 0;
-        for (let x = 0; x < width; x += 2) {
-            const i = (y * width + x) * channels;
-            sum += Math.min(4, 0.2126 * read(data[i]) + 0.7152 * read(data[i + 1]) + 0.0722 * read(data[i + 2]));
-        }
-        const average = THREE.DataUtils.toHalfFloat(Math.min(sum / (width / 2), 60000));
-        out[y * 4] = out[y * 4 + 1] = out[y * 4 + 2] = average;
-        out[y * 4 + 3] = THREE.DataUtils.toHalfFloat(1);
+function skyMaterial(options: SkyOptions, environment: boolean, noise: THREE.Texture | null): THREE.ShaderMaterial {
+    const defines: Record<string, string> = {};
+    if (options.simple) defines.SKY_SIMPLE = '';
+    else {
+        // Overhead and low over the horizon
+        const [steps, low] = environment ? [3, 3] : options.rich ? [9, 36] : [4, 10];
+        defines.CLOUD_STEPS = String(steps);
+        defines.CLOUD_STEPS_LOW = String(low);
     }
-    const row = new THREE.DataTexture(out, 1, height, THREE.RGBAFormat, THREE.HalfFloatType);
-    row.minFilter = row.magFilter = THREE.LinearFilter;
-    row.flipY = texture.flipY;
-    row.needsUpdate = true;
-    return row;
-}
-
-async function loadHdriTextures(): Promise<SkyTextures> {
-    const { HDRLoader } = await import('three/examples/jsm/loaders/HDRLoader.js');
-    const loader = new HDRLoader();
-    const base = `${import.meta.env.BASE_URL}textures/hdri/`;
-    const [sky, ground] = await Promise.all([
-        loader.loadAsync(`${base}qwantani_sunset_puresky_1k.hdr`),
-        loader.loadAsync(`${base}victoria_sunset_1k.hdr`)
-    ]);
-    for (const texture of [sky, ground]) {
-        texture.wrapS = THREE.RepeatWrapping;
-        texture.minFilter = texture.magFilter = THREE.LinearFilter;
-        texture.generateMipmaps = false;
-    }
-    return { sky, row: rowAverage(sky), ground };
-}
-
-function uOffset(sunDirection: THREE.Vector3): number {
-    return HDRI_SUN_U - (Math.atan2(sunDirection.z, sunDirection.x) / (2 * Math.PI) + 0.5);
-}
-
-interface SkyUniformSet {
-    zenith: [number, number, number];
-    skyMid: [number, number, number];
-    cloudSun: [number, number, number];
-    cloudFar: [number, number, number];
-    cloudTop: [number, number, number];
-    cloudCoverage: number;
-    groundTint: [number, number, number];
-    groundGain: number;
-}
-
-const DEFAULT_SKY_UNIFORMS: SkyUniformSet = {
-    zenith: [...LOOK.zenith],
-    skyMid: [...LOOK.skyMid],
-    cloudSun: [...LOOK.cloudSun],
-    cloudFar: [...LOOK.cloudFar],
-    cloudTop: [...LOOK.cloudTop],
-    cloudCoverage: LOOK.cloudCoverage,
-    groundTint: [...LOOK.groundTint],
-    groundGain: LOOK.groundGain
-};
-
-function createSkyMaterial(textures: SkyTextures, environment: boolean, simple = false, set: SkyUniformSet = DEFAULT_SKY_UNIFORMS): THREE.ShaderMaterial {
-    const sun = WORLD_UNIFORMS.uSunDir.value;
+    if (options.rich && !environment) defines.CLOUD_DETAIL = '';
+    if (environment) defines.SKY_ENVIRONMENT = '';
     return new THREE.ShaderMaterial({
-        // Gradient and sun only, without clouds (software tier)
-        defines: simple ? { SKY_SIMPLE: '' } : {},
-        vertexShader: VERTEX,
-        fragmentShader: FRAGMENT,
+        defines,
+        vertexShader: SKY_VERTEX,
+        fragmentShader: SKY_FRAGMENT,
         side: THREE.BackSide,
         depthWrite: false,
         fog: false,
         // The environment is lit linear HDR; the visible sky is tone mapped
         toneMapped: !environment,
         uniforms: {
-            tSky: { value: textures.sky },
-            tRow: { value: textures.row },
-            tGround: { value: textures.ground },
-            uUOff: { value: uOffset(sun) },
-            uSrcElev: { value: HDRI_SUN_ELEVATION },
-            uDstElev: { value: Math.asin(Math.max(-1, Math.min(1, sun.y))) },
-            uSunDir: WORLD_UNIFORMS.uSunDir,
-            uSunColor: WORLD_UNIFORMS.uSunColor,
-            uFogColor: WORLD_UNIFORMS.uFogColor,
-            uFogSunColor: WORLD_UNIFORMS.uFogSunColor,
-            uNoise: WORLD_UNIFORMS.uNoise,
-            uZenith: { value: new THREE.Color().setRGB(...set.zenith) },
-            uMid: { value: new THREE.Color().setRGB(...set.skyMid) },
-            uCloud: { value: environment ? LOOK.cloud * 0.6 : LOOK.cloud },
-            uEnv: { value: environment ? 1 : 0 },
-            uSunDisk: { value: environment ? 0 : LOOK.sunDisk },
-            uGlow: { value: environment ? 0.5 : 1 },
-            uGroundTint: { value: new THREE.Color().setRGB(...set.groundTint) },
-            uGroundGain: { value: set.groundGain },
-            uCloudCov: { value: set.cloudCoverage },
-            uCloudSun: { value: new THREE.Color().setRGB(...set.cloudSun) },
-            uCloudFar: { value: new THREE.Color().setRGB(...set.cloudFar) },
-            uCloudTop: { value: new THREE.Color().setRGB(...set.cloudTop) }
+            uSkyA: { value: null }, uSkyB: { value: null }, uSkyMix: { value: 0 },
+            // The dome shares the world's; the environment has its stage's own
+            uSunDir: environment ? { value: new THREE.Vector3() } : WORLD_UNIFORMS.uSunDir,
+            uFogColor: environment ? { value: new THREE.Color() } : WORLD_UNIFORMS.uFogColor,
+            uGlowDir: environment ? { value: new THREE.Vector3() } : WORLD_UNIFORMS.uGlowDir,
+            uFogSpread: environment ? { value: 9 } : WORLD_UNIFORMS.uFogSpread,
+            uFogSunColor: environment ? { value: new THREE.Color() } : WORLD_UNIFORMS.uFogSunColor,
+            uTime: environment ? { value: 0 } : WORLD_UNIFORMS.uTime,
+            uSunPlace: { value: new THREE.Vector3(0, 1, 0) }, uSunDisc: { value: new THREE.Color() },
+            uMoonPlace: { value: new THREE.Vector3(0, 1, 0) }, uMoonDisc: { value: new THREE.Color(1, 1, 1) },
+            uNight: { value: 0 },
+            uCloudNoise: { value: noise },
+            uClouds: { value: new THREE.Vector2(0.4, 0.5) },
+            uCloudSun: { value: new THREE.Color() },
+            uCloudSky: { value: new THREE.Color() },
+            uGround: { value: new THREE.Color() },
+            uShade: { value: 1 },
+            uNeutral: { value: 0.35 },
+            uWhite: { value: new THREE.Color(1, 1, 1) }
         }
     });
 }
 
-export interface Sky {
-    dome: THREE.Mesh;
-    /** Renders the environment map again (after the HDRIs loaded, after a context loss, or on map switch). */
-    rebuildEnvironment(): void;
-    /** Updates sky dome colors, cloud mood, and sun alignment for a map atmosphere preset. */
-    applyAtmosphere(spec: MapAtmosphereSpec): void;
-    /** Resolves once the HDRIs are in and the environment has been rebuilt with them. */
-    ready: Promise<void>;
+function placeLights(uniforms: Record<string, THREE.IUniform>, key: KeyLight): void {
+    sunDirectionFor(key.sunAzimuth, key.sunElevation, uniforms.uSunPlace.value);
+    sunDirectionFor(key.moonAzimuth, key.moonElevation, uniforms.uMoonPlace.value);
+    (uniforms.uSunDisc.value as THREE.Color).setRGB(...key.sunLight);
+    uniforms.uNight.value = key.night;
+    // Pale against the last daylight, bright at night
+    (uniforms.uMoonDisc.value as THREE.Color).setRGB(1.5, 1.55, 1.6).multiplyScalar(0.25 + 0.75 * key.night);
 }
 
-// What rebuildEnvironment needs of THREE.PMREMGenerator (tests hand in a fake)
-export interface PmremFactory {
-    (renderer: THREE.WebGLRenderer): Pick<THREE.PMREMGenerator, 'fromScene' | 'dispose'>;
-}
+export class Sky {
+    readonly dome: THREE.Mesh;
+    private readonly material: THREE.ShaderMaterial;
+    private readonly environment: EnvironmentBlend | null;
+    private readonly environmentScene = new THREE.Scene();
+    private readonly environmentMaterial: THREE.ShaderMaterial | null = null;
+    private noise: THREE.WebGLRenderTarget | null = null;
+    private model: LightModel | null = null;
+    private readonly stages = new Map<number, ReadyStage>();
+    private ahead: { clock: number; builder: LightStageBuilder; job: EnvironmentJob | null; ready: ReadyStage | null } | null = null;
+    private environmentTexture: THREE.Texture | null = null;
+    private blended: { a: ReadyStage; b: ReadyStage; t: number } | null = null;
+    private now: LightNow | null = null;
 
-const createPmrem: PmremFactory = renderer => new THREE.PMREMGenerator(renderer);
+    constructor(private readonly renderer: THREE.WebGLRenderer, private readonly scene: THREE.Scene, private readonly options: SkyOptions) {
+        this.material = skyMaterial(options, false, null);
+        this.dome = new THREE.Mesh(new THREE.SphereGeometry(1, options.simple ? 24 : 48, options.simple ? 12 : 24), this.material);
+        this.dome.name = 'sky-dome';
+        this.dome.scale.setScalar(500);
+        this.dome.renderOrder = 1000;
+        this.dome.frustumCulled = false;
+        this.dome.matrixAutoUpdate = false;
+        scene.add(this.dome);
 
-/**
- * Creates the sky dome and, unless `environment` is false (software tier),
- * sets scene.environment. `hdri` false keeps the constant fallback textures.
- * `beforeEnvironment` resolves when the other inputs of the environment (the
- * world noise texture) are loaded.
- */
-export function createSky(
-    renderer: THREE.WebGLRenderer,
-    scene: THREE.Scene,
-    options: { environment: boolean; hdri: boolean; simple: boolean; beforeEnvironment: Promise<void>; pmrem?: PmremFactory }
-): Sky {
-    let textures = fallbackTextures();
-    let currentSet: SkyUniformSet = { ...DEFAULT_SKY_UNIFORMS };
-    const skyMaterial = createSkyMaterial(textures, false, options.simple, currentSet);
-    const dome = new THREE.Mesh(new THREE.SphereGeometry(1, options.simple ? 24 : 48, options.simple ? 12 : 24), skyMaterial);
-    dome.name = 'sky-dome';
-    dome.scale.setScalar(500);
-    dome.renderOrder = 1000;
-    dome.frustumCulled = false;
-    dome.matrixAutoUpdate = false;
-    scene.add(dome);
+        this.environment = options.environment ? new EnvironmentBlend(renderer, options.rich ? 256 : 128, options.pmrem) : null;
+        if (this.environment) {
+            this.environmentMaterial = skyMaterial(options, true, null);
+            this.environmentScene.add(new THREE.Mesh(new THREE.SphereGeometry(50, 48, 24), this.environmentMaterial));
+        }
+        this.bakeNoise();
 
-    let environmentTarget: THREE.WebGLRenderTarget | null = null;
-    const rebuildEnvironment = () => {
-        if (!options.environment) return;
-        const envScene = new THREE.Scene();
-        const material = createSkyMaterial(textures, true, false, currentSet);
-        const geometry = new THREE.SphereGeometry(50, 64, 32);
-        envScene.add(new THREE.Mesh(geometry, material));
-        const pmrem = (options.pmrem ?? createPmrem)(renderer);
-        const target = pmrem.fromScene(envScene, 0, 0.1, 200);
-        pmrem.dispose();
-        material.dispose();
-        geometry.dispose();
-        environmentTarget?.dispose();
-        environmentTarget = target;
-        scene.environment = target.texture;
-    };
-    rebuildEnvironment();
+        // A lost context takes everything that was rendered with it; three.js
+        // restores its own state first (its listener was registered earlier).
+        renderer.domElement.addEventListener('webglcontextrestored', () => this.restore());
+    }
 
-    const applyAtmosphere = (spec: MapAtmosphereSpec) => {
-        const tuning = atmosphereTuningFor(spec);
-        currentSet = {
-            zenith: tuning.zenith,
-            skyMid: tuning.skyMid,
-            cloudSun: tuning.cloudSun,
-            cloudFar: tuning.cloudFar,
-            cloudTop: tuning.cloudTop,
-            cloudCoverage: tuning.cloudCoverage,
-            groundTint: tuning.groundTint,
-            groundGain: tuning.groundGain
-        };
-        const sun = WORLD_UNIFORMS.uSunDir.value;
-        skyMaterial.uniforms.uUOff.value = uOffset(sun);
-        skyMaterial.uniforms.uDstElev.value = Math.asin(Math.max(-1, Math.min(1, sun.y)));
-        (skyMaterial.uniforms.uZenith.value as THREE.Color).setRGB(...currentSet.zenith);
-        (skyMaterial.uniforms.uMid.value as THREE.Color).setRGB(...currentSet.skyMid);
-        (skyMaterial.uniforms.uCloudSun.value as THREE.Color).setRGB(...currentSet.cloudSun);
-        (skyMaterial.uniforms.uCloudFar.value as THREE.Color).setRGB(...currentSet.cloudFar);
-        (skyMaterial.uniforms.uCloudTop.value as THREE.Color).setRGB(...currentSet.cloudTop);
-        skyMaterial.uniforms.uCloudCov.value = currentSet.cloudCoverage;
-        (skyMaterial.uniforms.uGroundTint.value as THREE.Color).setRGB(...currentSet.groundTint);
-        skyMaterial.uniforms.uGroundGain.value = currentSet.groundGain;
-        rebuildEnvironment();
-    };
+    /** The air and the sun's path of another map; the next update() builds its light. */
+    setMap(spec: MapAtmosphereSpec): void {
+        this.model = new LightModel(spec);
+        for (const material of [this.material, this.environmentMaterial]) {
+            material?.uniforms.uClouds.value.set(spec.clouds, spec.cirrus);
+        }
+        this.clear();
+    }
 
-    const ready = (async () => {
-        if (options.hdri) {
-            try {
-                const loaded = await loadHdriTextures();
-                for (const key of ['sky', 'row', 'ground'] as const) {
-                    textures[key].dispose();
-                    skyMaterial.uniforms[key === 'sky' ? 'tSky' : key === 'row' ? 'tRow' : 'tGround'].value = loaded[key];
-                }
-                textures = loaded;
-            } catch (error) {
-                console.warn('Sky HDRIs failed to load, keeping the fallback sky', error);
+    /**
+     * The light at a clock. `running`: the clock goes on (Free Roam), so the
+     * light is blended between stages and the next one is prepared ahead;
+     * otherwise the one stage of the clock itself is enough.
+     */
+    update(clock: number, running: boolean): LightNow | null {
+        if (!this.model) return null;
+        const around = running ? stagesAround(clock) : { from: clock, to: clock, next: clock, t: 0 };
+        const a = this.stage(around.from), b = this.stage(around.to);
+        if (running) this.prepare(around.next);
+        for (const [at, ready] of this.stages) {
+            if (at === around.from || at === around.to || at === around.next) continue;
+            this.stages.delete(at);
+            this.free(ready);
+        }
+        const key = this.model.key(clock);
+        const { uniforms } = this.material;
+        uniforms.uSkyA.value = a.texture;
+        uniforms.uSkyB.value = b.texture;
+        uniforms.uSkyMix.value = around.t;
+        placeLights(uniforms, key);
+        (uniforms.uCloudSun.value as THREE.Color).copy(color(a.stage.cloudSun)).lerp(color(b.stage.cloudSun), around.t);
+        (uniforms.uCloudSky.value as THREE.Color).copy(color(a.stage.cloudSky)).lerp(color(b.stage.cloudSky), around.t);
+
+        if (this.environment && a.environment && b.environment) {
+            const last = this.blended;
+            if (!last || last.a !== a || last.b !== b || Math.abs(last.t - around.t) >= BLEND_STEP) {
+                const texture = this.environment.blend(a.environment, b.environment, around.t);
+                // Always the same texture until the context is lost; the GPU
+                // bisect (debug/gpuDiag.ts) may have taken it off the scene
+                if (texture !== this.environmentTexture) this.scene.environment = this.environmentTexture = texture;
+                this.blended = { a, b, t: around.t };
             }
         }
-        await options.beforeEnvironment;
-        rebuildEnvironment();
-    })();
+        this.now = { key, a: a.stage, b: b.stage, t: around.t };
+        return this.now;
+    }
 
-    // A lost context takes the rendered environment map with it; three.js
-    // restores its own state first (its listener was registered earlier).
-    renderer.domElement.addEventListener('webglcontextrestored', () => {
-        environmentTarget = null;
-        rebuildEnvironment();
-    });
+    /** The light of the last update(). */
+    get light(): LightNow | null {
+        return this.now;
+    }
 
-    return { dome, rebuildEnvironment, applyAtmosphere, ready };
+    dispose(): void {
+        this.clear();
+        this.environment?.reset();
+        this.noise?.dispose();
+    }
+
+    private stage(clock: number): ReadyStage {
+        let ready = this.stages.get(clock);
+        if (ready) return ready;
+        if (this.ahead?.clock === clock) {
+            // Started ahead, needed now: finish it
+            ready = this.advance(Infinity)!;
+            this.ahead = null;
+        } else {
+            const stage = this.model!.stage(clock).complete();
+            ready = { stage, texture: tableTexture(stage), environment: null };
+            ready.environment = this.environmentJob(ready)?.finish() ?? null;
+        }
+        this.stages.set(clock, ready);
+        return ready;
+    }
+
+    // Works on the stage the clock reaches next, one slice a frame
+    private prepare(clock: number): void {
+        if (this.stages.has(clock)) return;
+        if (this.ahead && this.ahead.clock !== clock) this.dropAhead();
+        this.ahead ??= { clock, builder: this.model!.stage(clock), job: null, ready: null };
+        const ready = this.advance(this.options.rich ? ROWS_PER_FRAME.rich : ROWS_PER_FRAME.lean);
+        if (!ready) return;
+        this.stages.set(clock, ready);
+        this.ahead = null;
+    }
+
+    private advance(rows: number): ReadyStage | null {
+        const ahead = this.ahead!;
+        if (!ahead.ready) {
+            const stage = ahead.builder.step(rows);
+            if (!stage) return null;
+            ahead.ready = { stage, texture: tableTexture(stage), environment: null };
+            ahead.job = this.environmentJob(ahead.ready);
+        }
+        // The job's first part follows its start at once: it renders the sky
+        // with the uniforms environmentJob() has just set for this stage
+        if (!ahead.job) return ahead.ready;
+        ahead.ready.environment = rows === Infinity ? ahead.job.finish() : ahead.job.step();
+        return ahead.ready.environment ? ahead.ready : null;
+    }
+
+    // The environment map of a stage from its own sky
+    private environmentJob(ready: ReadyStage): EnvironmentJob | null {
+        if (!this.environment || !this.environmentMaterial) return null;
+        const { uniforms } = this.environmentMaterial;
+        const { stage } = ready;
+        uniforms.uSkyA.value = uniforms.uSkyB.value = ready.texture;
+        placeLights(uniforms, stage.key);
+        sunDirectionFor(stage.key.azimuth, stage.key.elevation, uniforms.uSunDir.value);
+        placeGlow(stage.key, uniforms.uGlowDir.value);
+        uniforms.uFogSpread.value = stage.fogSpread;
+        (uniforms.uFogColor.value as THREE.Color).setRGB(...stage.fog);
+        (uniforms.uFogSunColor.value as THREE.Color).setRGB(...stage.fogSun);
+        (uniforms.uCloudSun.value as THREE.Color).setRGB(...stage.cloudSun);
+        (uniforms.uCloudSky.value as THREE.Color).setRGB(...stage.cloudSky);
+        (uniforms.uGround.value as THREE.Color).setRGB(...stage.ground);
+        uniforms.uShade.value = stage.shade;
+        uniforms.uNeutral.value = stage.neutral;
+        (uniforms.uWhite.value as THREE.Color).setRGB(...stage.white);
+        return this.environment.job(this.environmentScene);
+    }
+
+    private bakeNoise(): void {
+        if (this.options.simple) return;
+        const { renderer } = this;
+        const size = this.options.rich ? 512 : 256;
+        this.noise?.dispose();
+        this.noise = new THREE.WebGLRenderTarget(size, size, {
+            wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping,
+            minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: true, depthBuffer: false
+        });
+        const material = new THREE.ShaderMaterial({
+            vertexShader: FULLSCREEN_VERTEX, fragmentShader: CLOUD_NOISE_FRAGMENT, depthTest: false, depthWrite: false, toneMapped: false
+        });
+        const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), material);
+        quad.frustumCulled = false;
+        const target = renderer.getRenderTarget();
+        renderer.setRenderTarget(this.noise);
+        renderer.render(new THREE.Scene().add(quad), new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1));
+        renderer.setRenderTarget(target);
+        quad.geometry.dispose();
+        material.dispose();
+        this.material.uniforms.uCloudNoise.value = this.noise.texture;
+        if (this.environmentMaterial) this.environmentMaterial.uniforms.uCloudNoise.value = this.noise.texture;
+    }
+
+    private restore(): void {
+        this.environment?.reset();
+        this.noise = null;
+        this.bakeNoise();
+        this.clear();
+    }
+
+    private free(ready: ReadyStage): void {
+        ready.texture.dispose();
+        ready.environment?.dispose();
+    }
+
+    private dropAhead(): void {
+        if (!this.ahead) return;
+        this.ahead.job?.dispose();
+        if (this.ahead.ready) this.free(this.ahead.ready);
+        this.ahead = null;
+    }
+
+    private clear(): void {
+        this.dropAhead();
+        for (const ready of this.stages.values()) this.free(ready);
+        this.stages.clear();
+        this.blended = null;
+    }
 }
 
 export function updateSkyDome(dome: THREE.Mesh, camera: THREE.Camera): void {

@@ -300,6 +300,37 @@ describe('the settings dialog', () => {
         expect($('#graphics-apply').hidden).toBe(true);
     });
 
+    it('offers Auto, High, Medium and Low, each a setting render/safeMode.ts knows', async () => {
+        await openMenu();
+        const { GRAPHICS_SETTINGS } = await import('../../src/client/render/safeMode.js');
+        const { graphicsNote } = await import('../../src/client/ui/menu/settingsDialog.js');
+        const buttons = [...document.querySelectorAll<HTMLElement>('[data-graphics]')];
+        expect(buttons.map(button => button.textContent)).toEqual(['Auto', 'High', 'Medium', 'Low']);
+        expect(buttons.map(button => button.dataset.graphics)).toEqual([...GRAPHICS_SETTINGS]);
+        // Each of them says something else about itself
+        const notes = GRAPHICS_SETTINGS.map(setting => graphicsNote(setting, setting, null));
+        expect(new Set(notes).size).toBe(4);
+    });
+
+    it('has a motion blur switch only where there is post-processing', async () => {
+        await openMenu();
+        $('#menu-settings').click();
+        expect($('#blur-setting').hidden).toBe(true);
+        $('#settings-dialog .dialog-close').click();
+
+        const { setPost } = await import('../../src/client/render/post/sceneTarget.js');
+        const post = { motionBlur: true };
+        setPost(post as never);
+        $('#menu-settings').click();
+        expect($('#blur-setting').hidden).toBe(false);
+        $('#blur-switch').click();
+        // At once, and kept for the next load
+        expect(post.motionBlur).toBe(false);
+        expect(localStorage.getItem('bulli-motion-blur')).toBe('off');
+        expect($('#blur-switch').getAttribute('aria-checked')).toBe('false');
+        setPost(null);
+    });
+
     it('switches the sound with the dialog\'s switch and the menu\'s button alike', async () => {
         await openMenu();
         expect($('#menu-sound').getAttribute('aria-pressed')).toBe('true');

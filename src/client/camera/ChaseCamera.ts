@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { CONFIG } from '../config.js';
 import type { SimWorld } from '../../shared/world/colliders.js';
 import { CAMERA_MODES, type CameraMode } from './cameraModes.js';
+import { besideAwnings, liftOverAwnings, type ShopFront } from './awnings.js';
 import { sightLine } from './occlusion.js';
 
 // The camera on the car. It hangs behind it on springs: it swings in behind
@@ -112,6 +113,8 @@ const GROUND_CLEARANCE = 0.6;
 const WALL_CLEARANCE = 0.35;
 // The point on the car that must stay in sight (m over its origin)
 const SIGHT_HEIGHT = 1.5;
+const NO_FRONTS: readonly ShopFront[] = [];
+const _aside = { x: 0, z: 0 };
 
 export interface ChaseTarget {
     position: THREE.Vector3;
@@ -131,8 +134,9 @@ export interface ChaseTarget {
     // The place on the hood and the car's attitude; without it the view on
     // the hood falls back to the near one
     hood?: { position: THREE.Vector3; orientation: THREE.Quaternion } | null;
-    // What the camera must not go into
+    // What the camera must not go into, and what hangs in its way
     world?: SimWorld | null;
+    fronts?: readonly ShopFront[];
 }
 
 function dampingFactor(rate: number, dt: number): number {
@@ -220,6 +224,8 @@ export class ChaseCamera {
     // how far the ground lifts it
     private clear = 1;
     private lift = 0;
+    // How far it moved aside from the awnings along a shop front
+    private readonly aside = { x: 0, z: 0 };
     // Looking around: angles from the view's own direction
     private lookYaw = 0;
     private lookPitch = 0;
@@ -457,7 +463,7 @@ export class ChaseCamera {
             this.smoothedLookAt.lerp(this.desiredLookAt, dampingFactor(p.lookDamping, dt));
         }
         this.eye.copy(this.base);
-        if (target.world) this.keepClear(jump, dt, car, target.world);
+        if (target.world) this.keepClear(jump, dt, car, target.world, target.fronts ?? NO_FRONTS);
 
         _matrix.lookAt(this.eye, this.smoothedLookAt, _up);
         this.view.setFromRotationMatrix(_matrix);
@@ -470,9 +476,15 @@ export class ChaseCamera {
     }
 
     // Out of the houses and the ground between the camera and the car
-    private keepClear(jump: boolean, dt: number, car: THREE.Vector3, world: SimWorld): void {
+    private keepClear(jump: boolean, dt: number, car: THREE.Vector3, world: SimWorld, fronts: readonly ShopFront[]): void {
         const eye = this.eye;
         const ax = car.x, ay = car.y + SIGHT_HEIGHT, az = car.z;
+        besideAwnings(fronts, ax, az, eye.x, eye.z, _aside);
+        const follow = jump ? 1 : dampingFactor(3, dt);
+        this.aside.x += (_aside.x - this.aside.x) * follow;
+        this.aside.z += (_aside.z - this.aside.z) * follow;
+        eye.x += this.aside.x;
+        eye.z += this.aside.z;
         const free = sightLine(world, ax, ay, az, eye.x, eye.y, eye.z, WALL_CLEARANCE);
         // In at once, before the wall is in the picture; out again slowly
         if (jump) this.clear = free;
@@ -480,8 +492,8 @@ export class ChaseCamera {
         const reach = Math.max(0.12, this.clear);
         eye.set(ax + (eye.x - ax) * reach, ay + (eye.y - ay) * reach + (1 - reach) * 1.1, az + (eye.z - az) * reach);
 
-        // Over the ground under it and over every crest on the way
-        let lift = 0;
+        // Over the ground under it and over every crest and awning on the way
+        let lift = liftOverAwnings(fronts, ax, ay, az, eye.x, eye.y, eye.z);
         for (let i = 1; i <= 5; i++) {
             const t = i / 5;
             const ground = world.groundHeight(ax + (eye.x - ax) * t, az + (eye.z - az) * t);

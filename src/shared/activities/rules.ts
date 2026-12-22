@@ -77,6 +77,16 @@ export function chainFactor(driftTicks: number): number {
     return 1 + Math.min(1, driftTicks / DRIFT_CHAIN_FULL_TICKS);
 }
 
+/**
+ * What a drift zone still pays for `points` when the car did not make it to
+ * the end: one star at most, so the value stops short of the second one
+ * (stored bests and records are compared by it). 0: nothing.
+ */
+export function unfinishedDrift(points: number, [one, two]: StarThresholds): number {
+    const value = Math.min(roundResult('driftZone', points), two - STEP.driftZone);
+    return value >= one ? value : 0;
+}
+
 // ---- Contact ----
 
 // A touch lighter than this (m/s into the wall) breaks no chain and spoils no landing
@@ -108,13 +118,26 @@ export function onGround(state: Readonly<VehicleState>, events: Readonly<StepEve
 
 // A car moves at most about 1.3 m in a tick; more is a reset or a teleport
 export const TELEPORT_STEP = 4;
-// Leaving the corridor of a zone: this far beyond its half width
-export const CORRIDOR_SLACK = 3;
-// A zone or run is over when it takes longer than at this speed (m/s) plus a few seconds
+// Leaving the corridor of a zone: this far beyond its half width. A car that
+// slides through a bend runs wide by a car's length and more
+export const CORRIDOR_SLACK = 6;
+// A drift zone waits this long for a car that slid out, unless it is this
+// much farther out (m). Out there nothing counts. A speed zone waits for
+// nobody: that would be a short cut
+export const DRIFT_OUTSIDE_TICKS = 240;
+export const DRIFT_OUTSIDE_FAR = 25;
+// A zone is over when it takes longer than at this speed (m/s) plus a few seconds
 export const RUN_SPEED_MIN = 4;
 export const RUN_GRACE_TICKS = 300;
-// A time run is dropped this far beyond the leg between two gates
-export const RUN_STRAY = 150;
+// A time run ends this long after the time for its first star
+export const RUN_LATE_TICKS = 600;
+// Nobody drives it any more: this much (m) farther from the next gate than
+// the car was already, or this long without coming closer to it. The roads
+// themselves lead away from a gate by up to 47 m and for 11 s
+// (tools/activities/check.ts keeps them below RUN_DETOUR)
+export const RUN_AWAY = 80;
+export const RUN_DETOUR = 60;
+export const RUN_QUIET_TICKS = 1200;
 
 // ---- Pickups ----
 

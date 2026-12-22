@@ -10,6 +10,7 @@ import { prepareCarSounds } from '../effects/carAudio.js';
 import { assistProfileForDevice, type LocalVehicle } from '../vehicle/LocalVehicle.js';
 import { chaseHeading, type ChaseCamera, type ChaseTarget } from '../camera/ChaseCamera.js';
 import { roughness } from '../vehicle/groundFeel.js';
+import { mapShopFronts } from '../vehicle/simWorldClient.js';
 import { inputManager } from '../input/InputManager.js';
 import type { ShowroomCamera } from '../camera/ShowroomCamera.js';
 import { raceClient } from '../race/RaceClient.js';
@@ -104,6 +105,7 @@ export function updateRaceCamera(
         _chaseTarget.rough = 0;
         _chaseTarget.hood = null;
         _chaseTarget.world = vehicle.world;
+        _chaseTarget.fronts = mapShopFronts();
         if (chaseCamera.update(dt, camera, _chaseTarget, state.cameraSnapPending)) state.cameraSnapPending = false;
         return;
     }
@@ -125,6 +127,7 @@ export function updateRaceCamera(
     _chaseTarget.reverse = u < -1.5;
     _chaseTarget.rough = roughness(vehicle.car.wheels, Math.abs(u));
     _chaseTarget.world = vehicle.world;
+    _chaseTarget.fronts = mapShopFronts();
     // Lying on its side or roof the car is better seen from outside
     const model = state.bulli?.model;
     if (model && _up.y > BODY_MIDDLE * 0.4) {

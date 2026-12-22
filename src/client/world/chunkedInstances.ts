@@ -34,9 +34,10 @@ export function chunkOf(x: number, z: number, grid: ChunkGrid = DEFAULT_CHUNK_GR
     return j * CHUNKS + i;
 }
 
-// Casters farther than this from the camera cannot reach the shadow map
-// round the car (its half side is 60 m on desktops)
-export const SHADOW_REACH = 105;
+// What stands farther than this from the camera casts no shadow: the far map
+// of desktops (render/shadows.ts) covers the ground ahead up to about 250 m,
+// but beyond this nobody misses the shadow of a tree
+export const SHADOW_REACH = 145;
 
 /**
  * Draws only the first `casters()` instances of `mesh` into the shadow map:

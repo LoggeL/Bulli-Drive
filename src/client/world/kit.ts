@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { FetchTally } from '../assets/fetchTally.js';
 import type { RenderTier } from '../effects/renderQuality.js';
 import { getKTX2Loader } from '../assets/gltfLoader.js';
+import { kitGlassBlocks, numberWindows, shiftWindows, type NumberedWindow } from '../render/kitGlass.js';
 import { patchWorldMaterial } from './materials.js';
 
 // The building kit of the curated map (tools/models/buildings, public/models/kit,
@@ -89,12 +90,16 @@ function extractLod(lod: THREE.Object3D, pieceInverse: THREE.Matrix4): KitGeomet
 }
 
 function kitMaterial(source: THREE.MeshStandardMaterial, tier: RenderTier): THREE.Material {
+    // Windows are numbered by whole turns of the atlas (render/kitGlass.ts)
+    for (const map of [source.map, source.normalMap, source.aoMap, source.roughnessMap, source.metalnessMap, source.emissiveMap]) {
+        if (map) map.wrapS = THREE.RepeatWrapping;
+    }
     if (tier === 'software') {
         const lambert = new THREE.MeshLambertMaterial({
             map: source.map, vertexColors: true, emissiveMap: source.emissiveMap, emissive: new THREE.Color(1, 0.8, 0.6), emissiveIntensity: 0.6
         });
         lambert.name = 'kit_atlas';
-        return patchWorldMaterial(lambert, {});
+        return patchWorldMaterial(lambert, kitGlassBlocks(false));
     }
     const material = new THREE.MeshStandardMaterial({
         map: source.map,
@@ -104,7 +109,7 @@ function kitMaterial(source: THREE.MeshStandardMaterial, tier: RenderTier): THRE
         metalnessMap: source.metalnessMap,
         emissiveMap: source.emissiveMap,
         emissive: new THREE.Color(1, 0.8, 0.6),
-        // Lit windows and neon at dusk, soft (the sun is still up)
+        // Lamps in the shops and neon, dimmed by day (render/kitGlass.ts)
         emissiveIntensity: 0.9,
         vertexColors: true,
         roughness: 1,
@@ -115,7 +120,7 @@ function kitMaterial(source: THREE.MeshStandardMaterial, tier: RenderTier): THRE
     material.name = 'kit_atlas';
     // Walls cast from their sunny faces (see materials.ts, the facades)
     material.shadowSide = THREE.FrontSide;
-    return patchWorldMaterial(material, { macro: 0.05, macroScale: 25 });
+    return patchWorldMaterial(material, { macro: 0.05, macroScale: 25, ...kitGlassBlocks(true) });
 }
 
 /**
@@ -181,10 +186,14 @@ export async function loadKit(
             if (!extras.kit_piece) return;
             inverse.copy(object.matrixWorld).invert();
             const lods: KitGeometry[] = [];
+            let windows: NumberedWindow[] | undefined;
             for (let l = 0; l < 3; l++) {
                 const lod = object.getObjectByName(`${extras.kit_piece}_lod${l}`);
                 const arrays = lod ? extractLod(lod, inverse) : null;
-                if (arrays) lods.push(arrays);
+                if (!arrays) continue;
+                const numbered = numberWindows(arrays, windows);
+                windows ??= numbered;
+                lods.push(arrays);
             }
             object.traverse(child => {
                 const mesh = child as THREE.Mesh;
@@ -262,6 +271,7 @@ export function mergeKit(catalog: KitCatalog, instances: readonly KitInstance[],
             normals[(v + i) * 3 + 2] = nx * sx + nz * sz;
         }
         uvs.set(geometry.uvs, v * 2);
+        shiftWindows(uvs, v, v + n, instance.x, instance.z);
         colors.set(geometry.colors, v * 3);
         for (let i = 0; i < geometry.index.length; i++) index[t++] = v + geometry.index[i];
         v += n;

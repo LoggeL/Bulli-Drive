@@ -3,7 +3,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ActivityHud } from '../../../src/client/activities/hud.js';
 import { ActivityStore } from '../../../src/client/activities/store.js';
 import type { ActivityDef } from '../../../src/shared/activities/schema.js';
+import type { AbortReason } from '../../../src/shared/activities/tracker.js';
 import { JUMP, RUN, TRAP } from './fixtures.js';
+
+const zone: ActivityDef = { id: 'slide', kind: 'driftZone', name: 'Bend', path: [[0, 0], [0, 100]], width: 12, stars: [100, 300, 600] };
 
 // What stands on the screen while driving (src/client/activities/hud.ts):
 // one card at a time, the attempt under way and the line at the radar.
@@ -19,8 +22,9 @@ const card = () => ({
     stars: document.querySelectorAll('.activity-card .won').length, fresh: document.querySelectorAll('.activity-card .fresh').length
 });
 
-function drive(activity: ActivityDef, value: number, stars: 0 | 1 | 2 | 3, clean = true): void {
-    hud.result(activity, value, stars, clean, store.enter('bulli-bay', { activity, value, stars, clean }));
+function drive(activity: ActivityDef, value: number, stars: 0 | 1 | 2 | 3, clean = true, ended?: AbortReason): void {
+    const result = { activity, value, stars, clean, ...(ended ? { ended } : {}) };
+    hud.result(result, store.enter('bulli-bay', result));
 }
 
 beforeEach(() => {
@@ -53,6 +57,32 @@ describe('the card of a result', () => {
         expect(card()).toMatchObject({ note: 'Rough landing, no stars · next star 10 m', value: '35.0 m', stars: 0 });
     });
 
+    it('asks for a slide where someone drove straight through a drift zone', () => {
+        drive(zone, 10, 0);
+        expect(card()).toMatchObject({ title: 'Bend', value: '10 pts', note: 'Slide through the bends to score · next star 100 pts' });
+        vi.advanceTimersByTime(5_000);
+        drive(zone, 90, 0);
+        expect(card().note).not.toContain('Slide');
+    });
+
+    it('says in its first line why an attempt ended, and what a drift is short of', () => {
+        const attempt = (activity: ActivityDef, value = 0) => ({ activity, value, chain: 14, gate: 1, progress: 0.4, running: false, ticks: 60, outside: 0 });
+        hud.ended(attempt(zone, 40), 'left');
+        expect(card()).toMatchObject({ shown: true, eyebrow: 'Left the zone', title: 'Bend', note: '50 pts not counted' });
+        vi.advanceTimersByTime(2_000);
+        expect(card().shown).toBe(false);
+        hud.ended(attempt(RUN), 'left');
+        expect(card()).toMatchObject({ eyebrow: 'Left the route', title: RUN.name, note: undefined });
+        vi.advanceTimersByTime(2_000);
+        hud.ended(attempt(RUN), 'timeout');
+        expect(card().eyebrow).toBe("Time's up");
+        vi.advanceTimersByTime(2_000);
+        // The slide was good for its first star
+        drive(zone, 290, 1, true, 'left');
+        hud.record({ activity: 'slide', value: 290, stars: 1, name: 'Ada' }, zone, true);
+        expect(card()).toMatchObject({ eyebrow: 'Left the zone', value: '290 pts', stars: 1 });
+    });
+
     it('waits for the one before it, and of the same place only the newest does', () => {
         drive(TRAP, 95, 1);
         drive(JUMP, 12, 1);
@@ -80,7 +110,7 @@ describe('the card of a result', () => {
 });
 
 describe('while driving', () => {
-    const attempt = (value: number, gate = 1) => ({ activity: RUN, value, chain: 0, gate, progress: 0.25, running: true, ticks: 60 });
+    const attempt = (value: number, gate = 1) => ({ activity: RUN, value, chain: 0, gate, progress: 0.25, running: true, ticks: 60, outside: 0 });
 
     it('the clock of a run names the best star still in reach', () => {
         hud.attempt(attempt(12.34), 1_000);
@@ -93,6 +123,14 @@ describe('while driving', () => {
         expect($('.activity-live-note').textContent).toBe('Out of time · 2/2');
         hud.attempt(null, 4_000);
         expect($('.activity-live').hidden).toBe(true);
+    });
+
+    it('a drift zone calls a car back that slid out', () => {
+        const drift = { activity: zone, value: 120, chain: 0, gate: 1, progress: 0.25, running: true, ticks: 60, outside: 0 };
+        hud.attempt(drift, 1_000);
+        expect($('.activity-live-note').textContent).toBe('★★ at 300 pts');
+        hud.attempt({ ...drift, outside: 5 }, 2_000);
+        expect($('.activity-live-note').textContent).toBe('Back to the road');
     });
 
     it('the next goal stands at the radar only while nothing else does', () => {

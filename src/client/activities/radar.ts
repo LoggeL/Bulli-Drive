@@ -10,10 +10,8 @@ import { activityStore } from './store.js';
 const ICON = 13;
 const HUBCAP_REACH = 70;
 
-/** The gate to drive to, set by the drive code during a time run. */
-export const radarGoal: { x: number; z: number; on: boolean } = { x: 0, z: 0, on: false };
-
-export function activityRadarLayer(position: () => { x: number; z: number }): RadarLayer {
+/** `nextGate`: the gate to drive to during a time run. */
+export function activityRadarLayer(position: () => { x: number; z: number }, nextGate: () => { x: number; z: number } | null): RadarLayer {
     return (ctx, project, now) => {
         const { on, mapId, data, tracked } = activitySession;
         if (!on) return;
@@ -57,8 +55,9 @@ export function activityRadarLayer(position: () => { x: number; z: number }): Ra
             ctx.drawImage(atlas, (cell % COLS) * CELL, Math.floor(cell / COLS) * CELL, CELL, CELL, at.x - size / 2, at.y - size / 2, size, size);
             ctx.restore();
         }
-        if (radarGoal.on) {
-            const at = project(radarGoal.x, radarGoal.z);
+        const gate = nextGate();
+        if (gate) {
+            const at = project(gate.x, gate.z);
             ctx.fillStyle = '#e0a84a';
             ctx.beginPath();
             ctx.arc(at.x, at.y, 3.4, 0, Math.PI * 2);
