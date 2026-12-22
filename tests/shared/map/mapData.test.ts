@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { mapFor } from '../../../src/server/maps.js';
-import { LOT_MAX_RELIEF, LOT_RULES, LOT_SNAP, pieceFoundation, placeBuildings, type BuildingLot } from '../../../src/shared/map/buildings.js';
+import { LOT_MAX_RELIEF, LOT_RULES, LOT_SNAP, NO_LOTS_TAG, pieceFoundation, placeBuildings, type BuildingLot } from '../../../src/shared/map/buildings.js';
 import { pointInPolygon, polylineDistance, type Vec2 } from '../../../src/shared/map/geometry.js';
-import { heightAt, zoneAt } from '../../../src/shared/map/heightfield.js';
+import { heightAt, surfaceAt, zoneAt } from '../../../src/shared/map/heightfield.js';
 import {
     arenaFence, boundaryFence, CONTAINER_TOP, createMapData, FENCE_PIECE, FOUNTAIN_RADIUS, FOUNTAIN_TOP, heightfieldHash,
     JUMP_LANDING, JUMP_RUNUP, JUMP_SIDE, LANDMARK_PIECES, roadResetPose, zoneFence
@@ -147,6 +147,15 @@ describe('placeBuildings', () => {
         expect(placeBuildings({ net, hf, areas: [], reserved })).toEqual([]);
     });
 
+    it('puts no buildings along a paved edge tagged noLots', () => {
+        const tagged = (tags: string[]) => placeBuildings({
+            net: buildRoadNetwork(network([node('w', -90, 0), node('e', 90, 0)], [edge('main', 'w', 'e', [], { tags })])),
+            hf: makeHeightfield(() => 1), areas: [], reserved: []
+        });
+        expect(tagged(['pch']).length).toBeGreaterThan(10);
+        expect(tagged(['pch', NO_LOTS_TAG])).toEqual([]);
+    });
+
     it('drops a lot on ground that differs by more than 2.5 m under it, or in the water, or in an area', () => {
         const net = straightRoad();
         // A 3 m step 15 m north of the road: every northern house straddles it
@@ -199,6 +208,12 @@ describe('plantFits', () => {
         expect(plantFits(ctx, 0, 70, r, true)).toBe(false);
         expect(plantFits(ctx, 97, -30, r, true)).toBe(false);
     });
+
+    it('keeps off worked ground beyond the roads: concrete banks, asphalt and open gravel', () => {
+        const on = (surface: number) => plantFits({ ...ctx, hf: makeHeightfield(() => 1, () => ZONE.wild, () => surface) }, -30, 40, r, true);
+        for (const surface of [SURFACE.concrete, SURFACE.asphalt, SURFACE.gravel]) expect(on(surface), `surface ${surface}`).toBe(false);
+        for (const surface of [SURFACE.grass, SURFACE.dirt, SURFACE.rock]) expect(on(surface), `surface ${surface}`).toBe(true);
+    });
 });
 
 describe('plantFits on slopes', () => {
@@ -241,6 +256,14 @@ describe('talus at the foot of a rock face', () => {
         expect(atRockFoot(hf, -6, 30)).toBe(false);
         expect(atRockFoot(hf, -11, 30)).toBe(false);
         expect(atRockFoot(hf, 20, 30)).toBe(false);
+    });
+
+    it('scatters none on open gravel (a quarry\'s floor)', () => {
+        const gravel = makeHeightfield(height, () => ZONE.downtown, x => (x >= 0 && x < 8 ? SURFACE.rock : SURFACE.gravel));
+        const plants = placePlants({ ...ctx(), hf: gravel });
+        // Only what stands on the outermost metre of the rock itself is left
+        expect(plants.filter(p => surfaceAt(gravel, p.x, p.z) === SURFACE.gravel)).toEqual([]);
+        expect(plants.length).toBeLessThan(placePlants(ctx()).length / 2);
     });
 
     it('scatters rocks and boulders along the foot only, clear of each other and of the road', () => {

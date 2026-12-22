@@ -129,6 +129,10 @@ export function plantFits(ctx: PlantContext, x: number, z: number, r: number, co
     if (heightAt(ctx.hf, x, z) < ctx.hf.spec.waterLevel + PLANT_MIN_HEIGHT) return false;
     const surface = surfaceAt(ctx.hf, x, z);
     if (surface === SURFACE.water || surface === SURFACE.wetSand || surface === SURFACE.ice) return false;
+    // Paved ground beyond the roads (the banks of a flood channel)
+    if (surface === SURFACE.concrete || surface === SURFACE.asphalt) return false;
+    // Open gravel is worked ground (a quarry's floor and haul ways)
+    if (surface === SURFACE.gravel) return false;
     if (groundGrade(ctx.hf, x, z) > maxGrade) return false;
     if (corridor && insideCorridor(ctx.net, x, z, PLANT_CORRIDOR_MARGIN + r)) return false;
     for (const area of ctx.areas) if (!clearOfArea(area, x, z, PLANT_AREA_MARGIN + r)) return false;
@@ -199,7 +203,8 @@ function talusRocks(ctx: PlantContext, out: Plant[]): void {
             const z = toMillimetre(spec.originZ + (j + 0.1 + 0.8 * hashUnit(hashMix(h, 2))) * TALUS_CELL);
             const ground = heightAt(ctx.hf, x, z);
             if (ground < spec.waterLevel + TALUS_MIN_HEIGHT) continue;
-            if (surfaceAt(ctx.hf, x, z) === SURFACE.ice) continue;
+            const surface = surfaceAt(ctx.hf, x, z);
+            if (surface === SURFACE.ice || surface === SURFACE.gravel) continue;
             if (groundGrade(ctx.hf, x, z) > TALUS_MAX_GRADE || !atRockFoot(ctx.hf, x, z)) continue;
             const kind: PlantKind = hashUnit(hashMix(h, 3)) < 0.4 ? 'boulder' : 'rock';
             const size = toMillimetre(0.6 + 0.6 * hashUnit(hashMix(h, 4)));

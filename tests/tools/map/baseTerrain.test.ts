@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
     baseHeight, baseSample, bell, ellipseRadius, fbm, latticeValue, noiseAmplitude, parseBaseTerrain,
-    nearestWithin, polylineNearest, regionSurface, RIDGE_STEPS, ridgedFbm, smoothRidgeLine, smoothstep, terrainNoise, valueNoise, WARP_SEED_X, WARP_SEED_Z, type BaseTerrain
+    nearestWithin, polylineNearest, regionSurface, RELIEF_SEED, reliefHeight, RIDGE_STEPS, ridgedFbm, smoothRidgeLine, smoothstep, terraceHeight, terrainNoise, valueNoise, WARP_SEED_X, WARP_SEED_Z, type BaseTerrain
 } from '../../../tools/map/baseTerrain.js';
 import { FLAT_COAST } from './fixtures.js';
 
@@ -409,6 +409,62 @@ describe('noise mix, warp and regions', () => {
         expect(noiseAmplitude(n, 120, 50)).toBe(2);
         // 10 m outside: smoothstep(0.25) = 0.15625 of the way
         expect(noiseAmplitude(n, 110, 50)).toBeCloseTo(2 + 10 * 0.15625, 12);
+    });
+});
+
+describe('relief: ribs and gullies in regions', () => {
+    const square = (r: number): [number, number][] => [[-r, -r], [r, -r], [r, r], [-r, r]];
+    const relief = { wavelength: 120, octaves: 3, gain: 0.5, ridged: 0.25, regions: [{ id: 'ribs', polygon: square(200), amplitude: 8, blend: 40 }] };
+
+    it('adds its own mixed noise at the region\'s amplitude, nothing outside', () => {
+        const base = { ...FLAT_COAST, relief };
+        const seed = FLAT_COAST.seed + RELIEF_SEED;
+        const plain = fbm(37, 41, seed, 120, 3, 0.5), ridged = ridgedFbm(37, 41, seed, 120, 3, 0.5);
+        expect(reliefHeight(base, 37, 41)).toBeCloseTo(8 * (0.75 * plain + 0.25 * ridged), 12);
+        expect(reliefHeight(base, 221, 0)).toBe(0);
+        expect(reliefHeight(FLAT_COAST, 37, 41)).toBe(0);
+        // Inland it lies on top of the ground without it
+        expect(baseHeight(base, 37, 41)).toBeCloseTo(baseHeight(FLAT_COAST, 37, 41) + reliefHeight(base, 37, 41), 12);
+    });
+
+    it('stays off the beach and eases in behind it', () => {
+        // 10 m inland of the coast at x = -150, within the 30 m of beach
+        const base = { ...FLAT_COAST, relief };
+        expect(baseHeight(base, -140, 0)).toBe(baseHeight(FLAT_COAST, -140, 0));
+        // 40 m inland, half-way through the blend: like the noise, the relief
+        // fades with the blend (1/2) and once more with the land under it
+        expect(reliefHeight(base, -110, 0)).not.toBe(0);
+        expect(baseHeight(base, -110, 0) - baseHeight(FLAT_COAST, -110, 0)).toBeCloseTo(reliefHeight(base, -110, 0) / 4, 12);
+    });
+});
+
+describe('terraces', () => {
+    // Steps of 10 m from 5 m, the upper 40 % of each a riser: a tread from
+    // 5 to 11 m, then up to 15 m over ground from 11 to 15 m
+    const terrace = { id: 'benches', polygon: [[0, 0], [100, 0], [100, 100], [0, 100]] as [number, number][], step: 10, offset: 5, riser: 0.4, strength: 1, blend: 20 };
+
+    it('levels the treads and climbs over the riser with smoothstep', () => {
+        for (const land of [5, 8, 11]) expect(terraceHeight(terrace, 50, 50, land), `land ${land}`).toBeCloseTo(5, 12);
+        expect(terraceHeight(terrace, 50, 50, 13)).toBeCloseTo(10, 12);
+        // A quarter up the riser: 5 + 10 · smoothstep(0.25)
+        expect(terraceHeight(terrace, 50, 50, 12)).toBeCloseTo(5 + 10 * 0.15625, 12);
+        expect(terraceHeight(terrace, 50, 50, 15)).toBeCloseTo(15, 12);
+        // Below the offset the steps go on: the tread at -5 m
+        expect(terraceHeight(terrace, 50, 50, -1)).toBeCloseTo(-5, 12);
+    });
+
+    it('moves part of the way with less strength and eases in over the outline', () => {
+        expect(terraceHeight({ ...terrace, strength: 0.25 }, 50, 50, 9)).toBeCloseTo(9 - 0.25 * 4, 12);
+        expect(terraceHeight(terrace, 100, 50, 9)).toBeCloseTo(7, 12);
+        expect(terraceHeight(terrace, 110, 50, 9)).toBe(9);
+        expect(terraceHeight(terrace, 300, 50, 9)).toBe(9);
+    });
+
+    it('cuts the ground of the base terrain', () => {
+        // FLAT_COAST at (100 | 50): 4 + 0.02 · 250 = 9 m, on the tread at 5 m
+        const polygon: [number, number][] = [[0, -100], [300, -100], [300, 200], [0, 200]];
+        expect(baseHeight(FLAT_COAST, 100, 50)).toBeCloseTo(9, 9);
+        expect(baseHeight({ ...FLAT_COAST, terraces: [{ ...terrace, polygon }] }, 100, 50)).toBeCloseTo(5, 9);
     });
 });
 

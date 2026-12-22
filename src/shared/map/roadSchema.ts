@@ -35,6 +35,13 @@ export const RoadProfileSchema = v.strictObject({
     sidewalk: v.strictObject({ left: NonNegative, right: NonNegative }),
     // Drivable verge outside the road edge (surface of the surroundings)
     shoulder: NonNegative,
+    // Slopes beside the road, 1 : `run` (default EMBANKMENT_RUN, corridor.ts):
+    // gentler ones a car can drive up and down. `surface` paves the slopes
+    // cut into the ground (the concrete banks of a flood channel)
+    bank: v.optional(v.strictObject({
+        run: v.pipe(v.number(), v.minValue(1), v.maxValue(8)),
+        surface: v.optional(RoadSurfaceSchema)
+    })),
     // 0..1, looks only (patches, cracks, tyre tracks)
     wear: v.pipe(v.number(), v.minValue(0), v.maxValue(1)),
     // Speed (km/h) every curve of the road must allow for the weakest car

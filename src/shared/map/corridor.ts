@@ -373,6 +373,10 @@ export interface CorridorLine {
     wallRight?: ArrayLike<number>;
     surface?: ArrayLike<number>;
     surfaceHalf?: ArrayLike<number>;
+    // Run of the embankments per metre of height (default: the shaper's) and
+    // the surface ID of the slopes cut into the ground (-1: the natural one)
+    run?: ArrayLike<number>;
+    bankSurface?: ArrayLike<number>;
 }
 
 // A flat polygon (plaza, car park, pier). margin is the flat zone beyond
@@ -427,6 +431,9 @@ export class TerrainShaper {
     readonly flat: Uint8Array;
     // Stamped surface ID per grid point, -1 = none
     readonly surface: Int16Array;
+    // Surface ID a corridor paves its cut slopes with, for the corridor that
+    // sets the upper bound at the grid point, -1 = none
+    private readonly bank: Int16Array;
     private readonly blockMin: Float64Array;
     private readonly blockMax: Float64Array;
     private readonly blockCols: number;
@@ -444,6 +451,7 @@ export class TerrainShaper {
         this.hiSoft = new Float64Array(n).fill(Infinity);
         this.flat = new Uint8Array(n);
         this.surface = new Int16Array(n).fill(-1);
+        this.bank = new Int16Array(n).fill(-1);
         this.blockCols = Math.ceil(grid.cols / BLOCK);
         const blockRows = Math.ceil(grid.rows / BLOCK);
         this.blockMin = new Float64Array(this.blockCols * blockRows).fill(Infinity);
@@ -500,16 +508,24 @@ export class TerrainShaper {
         return radius < MAX_REACH ? radius : MAX_REACH;
     }
 
-    private bound(k: number, y: number, d: number, run = this.run): void {
+    private bound(k: number, y: number, d: number, run = this.run, bank = -1): void {
         const lin = d > 0 ? d / run : 0;
         const soft = embankmentOffset(d, run, this.fillet);
         const lo = y - lin, hi = y + lin;
         const loS = y - soft, hiS = y + soft;
         if (d <= 0) this.flat[k] = 1;
         if (lo > this.lo[k]) this.lo[k] = lo;
-        if (hi < this.hi[k]) this.hi[k] = hi;
+        if (hi < this.hi[k]) { this.hi[k] = hi; this.bank[k] = bank; }
         if (loS > this.loSoft[k]) this.loSoft[k] = loS;
         if (hiS < this.hiSoft[k]) this.hiSoft[k] = hiS;
+    }
+
+    /**
+     * Surface ID of the paved bank at grid point k (the flat zone and the
+     * slope a corridor with `bankSurface` cuts into the ground), -1 = none.
+     */
+    bankSurface(k: number): number {
+        return this.natural[k] > this.hi[k] ? this.bank[k] : -1;
     }
 
     /** Preliminary height at grid cell k from the bounds accumulated so far (ignoring noFill). */
@@ -545,15 +561,16 @@ export class TerrainShaper {
         for (let k0 = 0; k0 < Math.max(1, n - 1); k0 += PIECE) {
             const k1 = Math.min(n - 1, k0 + PIECE);
             let minX = Infinity, minZ = Infinity, maxX = -Infinity, maxZ = -Infinity;
-            let yMin = Infinity, yMax = -Infinity, flat = 0;
+            let yMin = Infinity, yMax = -Infinity, flat = 0, run = 0;
             for (let k = k0; k <= k1; k++) {
                 if (line.surfaceHalf) flat = Math.max(flat, line.surfaceHalf[k]);
                 minX = Math.min(minX, line.x[k]); maxX = Math.max(maxX, line.x[k]);
                 minZ = Math.min(minZ, line.z[k]); maxZ = Math.max(maxZ, line.z[k]);
                 yMin = Math.min(yMin, line.y[k]); yMax = Math.max(yMax, line.y[k]);
                 flat = Math.max(flat, line.halfLeft[k], line.halfRight[k]);
+                run = Math.max(run, line.run ? line.run[k] : this.run);
             }
-            const radius = this.reach(minX, minZ, maxX, maxZ, yMin, yMax, flat);
+            const radius = this.reach(minX, minZ, maxX, maxZ, yMin, yMax, flat, run);
             const [i0, i1] = this.span(minX - radius, maxX + radius, g.originX, g.cols);
             const [j0, j1] = this.span(minZ - radius, maxZ + radius, g.originZ, g.rows);
             for (let j = j0; j <= j1; j++) {
@@ -592,7 +609,10 @@ export class TerrainShaper {
                     const cell = j * g.cols + i;
                     const d = dist - half;
                     const nearest = t < 0.5 ? k : kn;
-                    if (d <= 0 || !(walls && walls[nearest])) this.bound(cell, y, d);
+                    if (d <= 0 || !(walls && walls[nearest])) {
+                        const run = line.run ? line.run[k] + (line.run[kn] - line.run[k]) * t : this.run;
+                        this.bound(cell, y, d, run, line.bankSurface ? line.bankSurface[nearest] : -1);
+                    }
                     if (line.surface && line.surfaceHalf && line.surface[nearest] >= 0
                         && dist <= line.surfaceHalf[nearest]) this.stamp(cell, line.surface[nearest]);
                 }
@@ -711,7 +731,7 @@ export class TerrainShaper {
                 if (hiS < this.lo[cell]) hiS = this.lo[cell];
                 if (d <= 0 && lo >= targetY - 1e-9 && hi <= targetY + 1e-9) this.flat[cell] = 1;
                 if (lo > this.lo[cell]) this.lo[cell] = lo;
-                if (hi < this.hi[cell]) this.hi[cell] = hi;
+                if (hi < this.hi[cell]) { this.hi[cell] = hi; this.bank[cell] = -1; }
                 if (loS > this.loSoft[cell]) this.loSoft[cell] = loS;
                 if (hiS < this.hiSoft[cell]) this.hiSoft[cell] = hiS;
             }
