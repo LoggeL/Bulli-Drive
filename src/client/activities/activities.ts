@@ -33,6 +33,8 @@ import { nextTarget } from './target.js';
 
 // How often the next goal is looked for (s)
 const TARGET_S = 0.4;
+// Slower than this (m/s) a car may be turning round: the goal stays the same
+const TURNING_SPEED = 6;
 
 const NO_POSITION = { x: 0, z: 0 };
 
@@ -42,6 +44,8 @@ let markers: ActivityMarkers | null = null;
 let tracker: ActivityTracker | null = null;
 let driving = false;
 let targetWait = 0;
+// What the line under the radar points to
+let aim: ActivityDef | null = null;
 // The room's clock at the last tick, -1: none
 let lastTick = -1;
 // The attempt on screen
@@ -118,6 +122,7 @@ function tick(vehicle: LocalVehicle): void {
     if (on !== driving) {
         driving = on;
         lastTick = -1;
+        aim = null;
         tracker.interrupt();
         combo.clear();
         if (!on) hud?.clear();
@@ -214,7 +219,10 @@ function frame(dt: number): void {
     targetWait -= dt;
     if (targetWait <= 0) {
         targetWait = TARGET_S;
-        hud.target(nextTarget(activitySession.data.activities, starsAt, activitySession.tracked, car.x, car.z, car.yaw));
+        const turning = aim && Math.hypot(car.vx, car.vz) < TURNING_SPEED && starsAt(aim) < 3 ? aim.id : null;
+        const target = nextTarget(activitySession.data.activities, starsAt, activitySession.tracked ?? turning, car.x, car.z, car.yaw);
+        aim = target?.activity ?? null;
+        hud.target(target);
     }
 }
 
@@ -235,6 +243,7 @@ export function mountActivities(next: MapData): void {
     combo.clear();
     driving = false;
     displayed = null;
+    aim = null;
     Object.assign(activitySession, {
         mapId: isMapId(next.mapId) ? next.mapId : DEFAULT_MAP_ID, data: activities, on: false, records: new Map(), tracked: null
     });

@@ -149,6 +149,28 @@ describe('the surfboard', () => {
     });
 });
 
+describe('the line at the radar', () => {
+    it('keeps its goal while the car turns round on the spot, not once it drives on', () => {
+        const hint = () => document.querySelector('#activity-hint')!.textContent;
+        activities.enterActivityRoom('freeroam');
+        state.bulli = { setSurfboard() { /* not here */ }, group: { position: car.state }, vehicle: { car } } as unknown as typeof state.bulli;
+        // The trap 70 m ahead, the start of the run 40 m behind
+        const look = (yaw: number, speed: number) => {
+            Object.assign(car.state, createVehicleState(), { x: 20, z: 30, yaw, vx: Math.sin(yaw) * speed, vz: Math.cos(yaw) * speed, wallTicks: 255 });
+            for (const hook of hooks.afterTick) hook({ car, net: null } as unknown as LocalVehicle);
+            for (const hook of hooks.frame) hook(0.5);
+        };
+        look(-0.5, 0);
+        expect(hint()).toContain('Quay');
+        look(2.4, 3);
+        expect(hint()).toContain('Quay');
+        look(2.4, 20);
+        expect(hint()).toContain('Loop');
+        look(-0.5, 3);
+        expect(hint()).toContain('Loop');
+    });
+});
+
 describe('a time run with the start of another one on its way', () => {
     const gate = (z: number) => ({ x: 0, z, yaw: 0, width: 12 });
     const run = (id: string, ...at: number[]): ActivityDef => ({ id, kind: 'timeRun', name: id, stars: [60, 45, 30], gates: at.map(gate) });

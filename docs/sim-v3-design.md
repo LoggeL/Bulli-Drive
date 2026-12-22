@@ -136,7 +136,7 @@ Eine Straße darf zwischen zwei Toren höchstens 60 m vom nächsten Tor wegführ
 
 **Meldungen.** Endet ein Versuch ohne Ergebnis, nennt eine kurze Karte den Grund: „Left the zone“, „Left the route“, „Time's up“ oder „Ended by the reset“. Eine Zeitfahrt, die vor dem ersten Tor endet, verschwindet ohne Karte, denn sie wurde meist nur gestreift. Wer eine Driftzone ohne Drift durchfährt und dort noch keinen Stern hat, liest „Slide through the bends to score“.
 
-**Wegweiser.** Ziele hinter dem Auto (ab 100°) zählen dreifach und 160 m für das Wenden dazu. Ein Test prüft alle Startplätze in Free Roam auf allen Karten: Der erste Wegweiser zeigt nie nach hinten.
+**Wegweiser.** Ziele hinter dem Auto (ab 100°) zählen dreifach und 160 m für das Wenden dazu. Ein Test prüft alle Startplätze in Free Roam auf allen Karten: Der erste Wegweiser zeigt nie nach hinten. Unter 22 km/h bleibt das Ziel stehen, damit es beim Wenden nicht springt.
 
 **Freischaltungen.** Sechs weitere Lackfarben (Level 2, 4, 6, 8, 10, 13) und das Surfbrett auf dem Dach (Level 3, im Codex abnehmbar). Die acht bisherigen Farben bleiben frei. Das Surfbrett sehen auch die anderen: `setPaint`, `MemberInfo` und `playerUpdated` tragen das optionale Feld `surfboard`, der Binär-Snapshot ist unverändert. Der Client meldet es in jedem Raum neu.
 
