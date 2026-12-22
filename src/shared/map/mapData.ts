@@ -152,9 +152,10 @@ export const CONTAINER_TOP = 2.6;
 // Places kept free of buildings and plants: around the jump ramps, their
 // landings and a straight run-up behind them, around the spawns. The
 // landing reaches JUMP_LANDING m beyond the ramp: 45 m with GRAVITY 20,
-// 60 m since GRAVITY 15 flies 1.33 times as far (docs/phase-1a-design.md,
-// 27; the validator checks a car at 130 km/h lands inside it)
-export const JUMP_LANDING = 60;
+// 60 m with 15, 85 m since a car flies with 9.81 (docs/sim-v3-design.md,
+// 5.8: at 130 km/h the farthest jump, the Dune Leap, goes 78 m; the
+// validator checks that every one lands inside)
+export const JUMP_LANDING = 85;
 export const JUMP_RUNUP = 30;
 export const JUMP_SIDE = 4;
 export const SPAWN_KEEP = 8;

@@ -7,8 +7,8 @@
       "id": "forge-grand-circuit",
       "name": "Forge Grand Circuit",
       "kind": "circuit",
-      "laps": 3,
-      "trackVersion": 1,
+      "laps": 1,
+      "trackVersion": 2,
       "route": [
         "ring-nw1",
         "ring-nw2",
@@ -40,7 +40,7 @@
       "name": "Arcade Dash",
       "kind": "circuit",
       "laps": 3,
-      "trackVersion": 1,
+      "trackVersion": 2,
       "route": [
         "spoke-n",
         "in-n-ne",
@@ -71,7 +71,7 @@
       "name": "Ramsen to Summit Sprint",
       "kind": "sprint",
       "laps": 1,
-      "trackVersion": 1,
+      "trackVersion": 2,
       "route": [
         "in-nw-n",
         "-spoke-n",
