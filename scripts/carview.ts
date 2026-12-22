@@ -367,22 +367,27 @@ async function drives(browser: Browser, options: BrowserContextOptions, prefix: 
 // over the kerb of the near lane. `from` and `at`: its place and the place of
 // the pictures along its way, measured from the kerb (m)
 const KERB = { x: -316, z: 620 };
-interface KerbRun { yaw: number; from: number; speed: number; gas: boolean; at: number[]; camera: () => Pose; other?: boolean }
+interface KerbRun { yaw: number; from: number; speed: number; key?: string; at: number[]; camera: () => Pose; other?: boolean }
 const east = Math.PI / 2;
 const ground = (x: number, z: number, up: number): Vec3 => [x, height(x, z) + up, z];
 const besideKerb = (): Pose => ({ position: ground(KERB.x + 0.4, KERB.z + 6.2, 0.75), lookAt: ground(KERB.x + 0.4, KERB.z, 0.55), fov: 40 });
 const KERB_RUNS: Record<string, KerbRun> = {
-    slow: { yaw: east, from: -4, speed: 2, gas: true, at: [-1.75, -1.45, -1.3, -1.1, -0.7, 0, 0.9, 1.2, 1.5, 2.6], camera: besideKerb },
+    slow: { yaw: east, from: -4, speed: 2, key: 'w', at: [-1.75, -1.45, -1.3, -1.1, -0.7, 0, 0.9, 1.2, 1.5, 2.6], camera: besideKerb },
     oblique: {
-        yaw: east - 1.05, from: -7, speed: 7, gas: false, at: [-2.4, -1.6, -1, -0.4, 0.4, 1.2, 2.2, 3.4],
+        yaw: east - 1.05, from: -7, speed: 7, at: [-2.4, -1.6, -1, -0.4, 0.4, 1.2, 2.2, 3.4],
         camera: () => ({ position: ground(KERB.x + 1.6, KERB.z + 7.5, 0.8), lookAt: ground(KERB.x - 0.2, KERB.z, 0.5), fov: 44 })
     },
     // Seen by another player
-    other: { yaw: east, from: -9, speed: 6, gas: true, at: [-1.75, -1.4, -1, 0, 1.2, 2.2], camera: besideKerb, other: true },
-    fast: { yaw: east, from: -34, speed: 16.7, gas: true, at: [-2, -1.4, -0.9, -0.3, 0.3, 0.9, 1.5, 2.1, 2.7, 3.3, 4, 5], camera: besideKerb },
+    other: { yaw: east, from: -9, speed: 6, key: 'w', at: [-1.75, -1.4, -1, 0, 1.2, 2.2], camera: besideKerb, other: true },
+    fast: { yaw: east, from: -34, speed: 16.7, key: 'w', at: [-2, -1.4, -0.9, -0.3, 0.3, 0.9, 1.5, 2.1, 2.7, 3.3, 4, 5], camera: besideKerb },
     along: {
-        yaw: 0, from: -9, speed: 9, gas: false, at: [-5, -3, -1, 0.5, 2, 3],
+        yaw: 0, from: -9, speed: 9, at: [-5, -3, -1, 0.5, 2, 3],
         camera: () => ({ position: ground(KERB.x - 1.4, KERB.z + 9, 0.7), lookAt: ground(KERB.x, KERB.z, 0.5), fov: 40 })
+    },
+    // On the handbrake: marks and smoke on both sides of the edge
+    skid: {
+        yaw: 0.35, from: -9, speed: 15, key: ' ', at: [-1, 2, 4.5],
+        camera: () => ({ position: ground(KERB.x - 2.6, KERB.z - 8.5, 2.2), lookAt: ground(KERB.x + 0.6, KERB.z + 1, 0.2), fov: 46 })
     }
 };
 
@@ -427,7 +432,7 @@ async function kerbs(browser: Browser, options: BrowserContextOptions, prefix: s
         await sleep(1200);
         await page.evaluate(other => { const w = window as any; w.__kerbOther = other; w.__kerbFrames = []; }, run.other ?? false);
         await debug(at, 'placeLocalCar', KERB.x + fx * run.from, KERB.z + fz * run.from, run.yaw, run.speed);
-        if (run.gas) await at.keyboard.down('w');
+        if (run.key) await at.keyboard.down(run.key);
         const there = async () => {
             const { x, z } = (await debug(at, 'snapshot')).v2;
             return (x - KERB.x) * fx + (z - KERB.z) * fz;
@@ -435,7 +440,7 @@ async function kerbs(browser: Browser, options: BrowserContextOptions, prefix: s
         for (let i = 0; i < 200 && await there() < last; i++) await sleep(30);
         if (run.other) await sleep(400);
         const frames = await page.evaluate(() => { const w = window as any, frames = w.__kerbFrames; w.__kerbFrames = null; return frames; }) as any[];
-        await at.keyboard.up('w');
+        if (run.key) await at.keyboard.up(run.key);
         const along = (frame: any) => (frame.x - KERB.x) * fx + (frame.z - KERB.z) * fz;
         const placed = frames.findIndex(frame => Math.abs(along(frame) - run.from) < 1.5);
         const driven = frames.slice(Math.max(0, placed));

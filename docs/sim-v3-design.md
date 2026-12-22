@@ -341,6 +341,7 @@ Auf einem Handy ist das nicht gemessen.
 | --- | --- |
 | `vehicle/carPose.ts` | `CarPose`: Lage zwischen zwei Ticks (Quaternion, auch über ±90° Pitch), Bildausgleich, Federweg und Drehzahl je Rad, Ackermann, Längsversatz des Modells |
 | `vehicle/CarModel.ts`, `GltfCarBody.ts` | `setPose(pose)` setzt Karosserie und vier Räder; Einfederung ist je Modell durch das Radhaus begrenzt |
+| `world/drawnRoads.ts`, `vehicle/kerbRide.ts` | Höhe des gezeichneten Belags, Fahrt über den Bordstein |
 | `vehicle/carLamps.ts`, `effects/lampGlow.ts` | Bremslicht, Rückfahrlicht, Blinker und ihr Schein |
 | `effects/tyreEffects.ts`, `tyreMarks.ts`, `puffs.ts`, `carEffects.ts` | Spuren, Qualm, Staub, Gras, Schnee, Spritzer, Funken, Auspuff |
 | `camera/ChaseCamera.ts`, `cameraModes.ts`, `cameraInput.ts`, `occlusion.ts` | Drei Ansichten, Umsehen, Sichtlinie |
@@ -351,6 +352,15 @@ Auf einem Handy ist das nicht gemessen.
 
 **Fremde Autos.** Im Snapshot stehen nur Lage, `rpm`, `gear` und `skid`. Die Räder stehen deshalb dort, wo der Boden unter der gezeichneten Lage ist (`probeWheels`), und ihre Drehzahl wird aus Tempo, `skid` und Pedalen geschätzt (`estimateWheelSpeeds`). Wer Effekte oder Ton für andere Autos braucht, nimmt `forEachRemoteCar` aus `net/remotes.ts`.
 
+**Bordsteine.** In der Sim ist die Straße quer eben, der Gehweg ist nur 15 cm höher gezeichnet. Damit die Räder nicht im Beton stecken, hebt der Client das gezeichnete Auto an; die Sim erfährt davon nichts.
+
+- Die Höhe liest `DrawnRoads` aus genau den Dreiecken, die `roadGeometry.ts` für die Meshes baut. Ecken, Einfahrten, Zebrastreifen und Plätze stimmen dadurch von selbst, eine zweite Rechnung gibt es nicht. Das 4-m-Raster entsteht beim Laden der Karte (Bulli Bay 34 ms, 4 MB).
+- Jedes Rad steigt auf dem Bogen seines Radius über die Kante. Der Aufbau folgt auf seinen Federn in Höhe, Nicken und Wanken und schwingt einmal nach. Ist das Radhaus voll, nimmt das Rad den Aufbau mit.
+- `rideKerbs` hebt die fertige `CarPose` vor `setPose` an. Kamera, Schatten, Leuchten, Staub, Funken und Spuren hängen an dieser Lage und passen deshalb ohne eigenen Code. Nur Spuren und Funken fragen zusätzlich `drawnGround`. `pose.airHeight` bleibt die Höhe über dem Boden der Sim.
+- Es gilt für das eigene Auto, Mitspieler, Bots und Verkehr, ab 120 m Entfernung (Handy 70, Software 45) nicht mehr. Mauerkronen, die mehr als 0,3 m über dem Boden der Sim liegen, heben kein Auto an.
+- Das eigene Auto meldet den Schlag in `events.kerb` (m/s). Daraus werden ein dumpfer Klang (höchstens alle 0,12 s, also je Achse einer) und ein Kamerastoß bis 1,6 cm (höchstens alle 0,4 s). Unter 0,25 m/s rollt das Rad still hinauf.
+- 32 Autos kosten zusammen 0,02 ms je Bild (M5 Pro, Node).
+
 **Effekte.** Zwei Draw Calls für alle Autos: ein Ringpuffer für Reifenspuren und ein Vorrat aus Billboards (480 Desktop, 220 Handy). Ohne Rauch und Spuren sind es keine. Der Schein der Rückleuchten liegt im selben Vorrat. Voll bedient werden die 10 nächsten fremden Autos (Handy 5), mit der Entfernung weniger. Nach dem Start wird nichts mehr je Bild angelegt.
 
 **Kamera.** `V`, Y am Gamepad oder der Kameraknopf wechseln zwischen nah, weit und Motorhaube, die Wahl bleibt gespeichert (`bulli-camera`). Gedrückte Maus oder rechter Stick sehen sich um. Im Flug und beim Überschlag hält die Kamera ihre Richtung. Zäune und Leitplanken verdecken nichts (alle `segment`-Collider), Häuser schon. Bei `prefers-reduced-motion` entfallen Zittern und Neigen.
@@ -359,7 +369,7 @@ Auf einem Handy ist das nicht gemessen.
 
 **Anzeigen.** Auf dem Handy ersetzt ein Feld mit Gang, km/h, Drehzahl und Boost die alte Boost-Leiste. Ein Drift lässt dort den Rahmen leuchten. Wo es und alle anderen Felder sitzen, steht in 5.9.
 
-**Ansehen.** `npm run build && npx tsx scripts/carview.ts --out=<ordner> --port=<port>`, mit `--only=drive*` für Anfahren, Vollbremsung, Drift, Sprung und Überschlag in der echten Sim und mit `--traffic --only=traffic*` für Fahrten im Verkehr. `--fake` speist erfundene Werte für einzelne Lagen ein und gehört nicht zum Spiel.
+**Ansehen.** `npm run build && npx tsx scripts/carview.ts --out=<ordner> --port=<port>`, mit `--only=drive*` für Anfahren, Vollbremsung, Drift, Sprung und Überschlag in der echten Sim und mit `--traffic --only=traffic*` für Fahrten im Verkehr. `--only=kerb*` fährt über einen Bordstein und speichert jedes gezeichnete Bild an festen Stellen. `--fake` speist erfundene Werte für einzelne Lagen ein und gehört nicht zum Spiel; Ansichten, die es brauchen, entfallen sonst mit einem Hinweis.
 
 ### 5.6 Boden, Straßen, Pflanzen, Meer
 
