@@ -3,7 +3,7 @@
 // the same for every activity of a kind.
 
 import { DT } from '../sim/constants.js';
-import type { VehicleState } from '../sim/types.js';
+import type { StepEvents, VehicleState } from '../sim/types.js';
 import { lowerIsBetter, type ActivityKind, type StarThresholds } from './schema.js';
 
 export type Stars = 0 | 1 | 2 | 3;
@@ -59,7 +59,7 @@ export function slipAngle(state: Readonly<VehicleState>): number {
 
 /** Drift points of one tick: metres slid times how far the car hangs out. */
 export function driftPoints(state: Readonly<VehicleState>): number {
-    if (!state.grounded) return 0;
+    if (!state.grounded || overturned(state)) return 0;
     const speed = Math.sqrt(state.vx * state.vx + state.vz * state.vz);
     if (speed < DRIFT_SPEED_MIN) return 0;
     const angle = slipAngle(state);
@@ -87,16 +87,21 @@ export const CAR_BREAK = 2.5;
 
 // Shorter hops are bumps in the road
 export const FLIGHT_MIN_TICKS = 15;
-// After the landing the car has to stay on its wheels, off the walls and
-// pointed where it goes for this long
+// After the landing the car has to stay upright and off the walls for this
+// long, and point where it goes at the end of it
 export const LANDING_TICKS = 40;
 export const LANDING_SLIP_MAX = 40 * Math.PI / 180;
 // cos of the tilt: about 50 degrees
 export const LANDING_UPRIGHT = 0.64;
 
-/** cos of the angle between the car's roof and straight up. */
-export function uprightness(state: Readonly<VehicleState>): number {
-    return Math.cos(state.pitch) * Math.cos(state.roll);
+/** On its side or its roof, or about to be. */
+export function overturned(state: Readonly<VehicleState>): boolean {
+    return Math.cos(state.pitch) * Math.cos(state.roll) < LANDING_UPRIGHT;
+}
+
+/** Anything of the car on the ground: a wheel, or the body it slides on after a roll. */
+export function onGround(state: Readonly<VehicleState>, events: Readonly<StepEvents>): boolean {
+    return state.grounded || events.scrape > 0;
 }
 
 // ---- Runs ----

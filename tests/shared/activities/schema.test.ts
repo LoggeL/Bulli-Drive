@@ -28,6 +28,12 @@ describe('activities.json', () => {
         expect(errors({ activities: [{ ...RUN, stars: [40, 50, 60] }] })).toEqual(['activity run: every star must be harder than the one before']);
     });
 
+    it('gives no star for a jump that does not make it over', () => {
+        const jump = { id: 'jump', kind: 'stuntJump', name: 'J', x: 0, z: 0, yaw: 0, width: 8, length: 20, clear: 28 };
+        expect(errors({ activities: [{ ...jump, stars: [28, 35, 42] }] })).toEqual([]);
+        expect(errors({ activities: [{ ...jump, stars: [20, 35, 42] }] })).toEqual(['activity jump: a star for a flight that falls short']);
+    });
+
     it('keeps activities, signs and collectibles in one name space', () => {
         expect(errors({ activities: [TRAP], signs: [{ id: 'trap', x: 1, z: 2, yaw: 0 }] })).toEqual(['activity trap: duplicate id']);
     });

@@ -53,7 +53,7 @@ for (const mapId of maps) {
             console.log(`  PROBLEM ${activity.kind} ${activity.id}: no car finished it, stars stay ${activity.stars.join('/')}`);
             continue;
         }
-        const proposed = proposeStars(activity.kind, ref);
+        const proposed = proposeStars(activity.kind, ref, activity.kind === 'stuntJump' ? activity.clear : undefined);
         const change = proposed.join('/') === activity.stars.join('/') ? 'as before' : `was ${activity.stars.join('/')}`;
         console.log(`  ${activity.kind.padEnd(10)}${activity.id.padEnd(20)}${proposed.join('/').padEnd(16)}${change.padEnd(22)}${reached}`);
         stars.set(activity.id, proposed);

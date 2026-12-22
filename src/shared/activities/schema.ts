@@ -47,6 +47,8 @@ export const StuntJumpSchema = v.strictObject({
     x: Finite, z: Finite, yaw: Finite, width: Positive, length: Positive,
     // The ramp of pois.json or map area it belongs to; without one it is a crest
     ramp: v.optional(Id),
+    // The shortest flight (m) that makes it over the gap: no star below it
+    clear: v.optional(Positive),
     stars: StarsSchema
 });
 
@@ -113,6 +115,7 @@ export function parseActivitiesFile(value: unknown): ParseResult<ActivitiesFile>
         const [one, two, three] = activity.stars;
         const rising = lowerIsBetter(activity.kind) ? one > two && two > three : one < two && two < three;
         if (!rising) errors.push(`activity ${activity.id}: every star must be harder than the one before`);
+        if (activity.kind === 'stuntJump' && activity.clear !== undefined && one < activity.clear) errors.push(`activity ${activity.id}: a star for a flight that falls short`);
     }
     return errors.length ? { ok: false, errors } : { ok: true, value: file };
 }
