@@ -296,7 +296,7 @@ Wilde Pflanzen wachsen nicht auf Beton, Asphalt und Schotter. Palmen im Gehweg s
 | `air.ts` | Luftwiderstand, Abtrieb, Lage im Sprung |
 | `hull.ts` | Karosserie am Boden, Überschlag, Aufrichten |
 | `assists.ts` | Lenkeinschlag, Gegenlenken, Schleuderschutz |
-| `gameplay.ts` | Boost-Meter, Boost-Pads, Reset |
+| `gameplay.ts` | Boost-Meter, Boost-Pads (schieben nur, wer höchstens 60° neben der Pfeilrichtung fährt oder steht), Reset |
 | `collision.ts`, `contact.ts` | Wände und Auto gegen Auto: Kreismodell wie bisher, die Impulse wirken am Kontaktpunkt auf den Starrkörper |
 
 **Getriebe.** Tasten und Daumen kennen nur Vollgas oder kein Gas. Früher schaltete das Getriebe beim Loslassen hoch und beim nächsten Gas wieder zurück: zwei bis drei Wechsel für 0,6 s ohne Gas, auf den Straßen wurde jeder vierte Wechsel sofort zurückgenommen. Jetzt gilt:

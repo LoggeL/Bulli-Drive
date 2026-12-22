@@ -257,6 +257,24 @@ describe('deterministic boost pads', () => {
         expect(insideBoostPad(pad45, 10 + 3.2 * s, 20 - 3.2 * s)).toBe(false);
     });
 
+    it.each([
+        // Angle between the car's way and the arrows (degrees), speed, pushed
+        [0, 25, true], [50, 25, true], [-50, 8, true],
+        [70, 25, false], [-90, 25, false], [90, 8, false], [180, 30, false], [180, 3, false],
+        // Standing, by its nose
+        [0, 0, true], [50, 0, true], [90, 0, false], [180, 0, false]
+    ])('at %i° to the arrows and %i m/s pushes a car: %s', (degrees, speed, pushed) => {
+        const pad: BoostPadVolume = { id: 'way', x: 0, z: 0, yaw: 0.7, width: 8, length: 8, impulseSpeed: 40, boostFill: 0.4 };
+        const world = surfaceWorld({ boostPads: [pad] }), bare = surfaceWorld({});
+        const yaw = pad.yaw + degrees * Math.PI / 180;
+        const car = spawnCar(world, 'a', 'bulli', 0, 0, yaw, speed), other = spawnCar(bare, 'a', 'bulli', 0, 0, yaw, speed);
+        stepVehicle(car, world);
+        stepVehicle(other, bare);
+        expect(car.events.boostPadTriggered).toBe(pushed);
+        if (pushed) expect(car.state.vx * Math.sin(pad.yaw) + car.state.vz * Math.cos(pad.yaw)).toBeCloseTo(40, 5);
+        else expect(car.state).toEqual(other.state);
+    });
+
     it('boosts velocity along pad heading up to impulseSpeed, refills boostMeter, and emits events', () => {
         const pad: BoostPadVolume = {
             id: 'strip-1', x: 0, z: 10, yaw: 0, width: 6, length: 10, impulseSpeed: 42, boostFill: 0.4

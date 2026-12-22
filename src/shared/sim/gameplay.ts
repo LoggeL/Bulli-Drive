@@ -60,6 +60,11 @@ function findBoostPad(pads: readonly BoostPadVolume[], x: number, z: number): nu
     return -1;
 }
 
+// A boost pad pushes a car within 60° of its arrows (cosine); the nose counts
+// like this much speed (m/s)
+const PAD_WAY = 0.5;
+const PAD_NOSE = 2;
+
 /**
  * Evaluates deterministic boost pads for a car. Applies forward speed impulse
  * along the pad's direction up to min(impulseSpeed, V_ABS), refills boostMeter,
@@ -80,6 +85,10 @@ export function stepBoostPads(car: SimCar, world: SimWorld): void {
     const px = Math.sin(pad.yaw), pz = Math.cos(pad.yaw);
     const targetSpeed = Math.min(Math.max(0, pad.impulseSpeed), V_ABS);
     const vAlong = s.vx * px + s.vz * pz;
+    // Only for a car that comes roughly the arrows' way: nobody is thrown
+    // back or off the road sideways. A standing one goes by its nose
+    const along = vAlong + PAD_NOSE * (car.rig.hx * px + car.rig.hz * pz);
+    if (along < PAD_WAY * (Math.sqrt(s.vx * s.vx + s.vz * s.vz) + PAD_NOSE)) return;
     if (vAlong < targetSpeed) {
         const dv = targetSpeed - vAlong;
         s.vx += px * dv;

@@ -249,22 +249,22 @@ describe('placing', () => {
     });
 
     it('rolls over boost pads as if they were not there', () => {
-        const pad = { id: 'pad', x: 0, z: 20, yaw: Math.PI, width: 6, length: 12, impulseSpeed: 14, boostFill: 0.5 };
+        const pad = { id: 'pad', x: 0, z: 20, yaw: 0, width: 6, length: 12, impulseSpeed: 40, boostFill: 0.5 };
         const world = createSimWorld(FLAT_TERRAIN, [], [], [pad]);
         const run = (traffic: boolean) => {
             const car = createSimCar('t', 'bulli');
-            let slowest = Infinity;
+            let fastest = 0;
             car.state.vz = 10;
             for (let i = 0; i < 240; i++) {
-                car.input.throttle = 120;
+                car.input.throttle = 60;
                 if (traffic) ignoreBoostPads(car, world);
                 stepWorld([car], world);
-                slowest = Math.min(slowest, car.state.vz);
+                fastest = Math.max(fastest, car.state.vz);
             }
-            return slowest;
+            return fastest;
         };
-        // The pad points against the car: it throws a player back
-        expect(run(false)).toBeLessThan(-10);
-        expect(run(true)).toBeGreaterThan(5);
+        // The pad shoots a player on
+        expect(run(false)).toBeGreaterThan(38);
+        expect(run(true)).toBeLessThan(20);
     });
 });
