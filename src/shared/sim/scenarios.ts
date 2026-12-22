@@ -199,7 +199,10 @@ export const SIM_SCENARIOS: SimScenario[] = [
             return {
                 world,
                 cars: [
-                    spawnCar(world, 'pickup', 'pickup', -30, 0, Math.PI / 2, 25),
+                    // 30 cm before the beetle's middle: dead centre, both of
+                    // its circles are equally deep and the last bit decides
+                    // which way it spins
+                    spawnCar(world, 'pickup', 'pickup', -30, 0.3, Math.PI / 2, 25),
                     spawnCar(world, 'beetle', 'beetle', 0, 0, 0)
                 ]
             };
