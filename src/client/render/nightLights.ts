@@ -21,7 +21,10 @@ export const NIGHT = {
     lampColor: [1, 0.74, 0.46] as const,
     lampReach: 24,
     // Low beams: light in the middle of the beam close to the car
-    beamLight: 7.5,
+    beamLight: 9,
+    // The own car's stand out more: its light is what the player drives by,
+    // and its nearest, brightest part is hidden behind the car
+    ownBeam: 2,
     beamColor: [1, 0.93, 0.82] as const,
     beamReach: 60,
     // Pools and glows are drawn up to here (m)
@@ -156,7 +159,7 @@ if ( bulliNight.x > 0.0 ) {
 		// The road lies almost along the beam; real lamps make up for it with
 		// a hot spot far ahead, here the light comes a little more from above
 		bulliLight.direction = normalize( bulliBeamUp[ bi ] * 0.4 - normalize( bulliFrom ) );
-		bulliLight.color = ${vec3(NIGHT.beamColor, NIGHT.beamLight)} * ( bulliBeamAt[ bi ].w * bulliNight.x * bulliBeam * bulliEdge * ( 0.25 + 0.75 * smoothstep( 0.5, 9.0, bulliAhead ) ) / ( 1.0 + bulliAhead * bulliAhead * 0.0045 ) );
+		bulliLight.color = ${vec3(NIGHT.beamColor, NIGHT.beamLight)} * ( bulliBeamAt[ bi ].w * bulliNight.x * bulliBeam * bulliEdge * ( 0.25 + 0.75 * smoothstep( 0.5, 9.0, bulliAhead ) ) / ( 1.0 + bulliAhead * bulliAhead * 0.0028 ) );
 		RE_Direct( bulliLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );
 	}
 }
@@ -288,7 +291,7 @@ export class NightLights {
             beam.up.set(0, 1, 0.045).normalize().applyQuaternion(_quaternion);
             const front = (car.footprint?.[1] ?? 4.2) / 2;
             beam.at.copy(group.position).addScaledVector(beam.to, front).addScaledVector(beam.up, 0.8);
-            beam.strength = Math.min(1, (90 - d) / 30);
+            beam.strength = d < 1 ? NIGHT.ownBeam : Math.min(1, (90 - d) / 30);
         }
     }
 

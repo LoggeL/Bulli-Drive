@@ -420,6 +420,7 @@ const FRAGMENT = /* glsl */`
 `;
 
 const ambient = new THREE.Color();
+const night = new THREE.Color();
 
 /** The pool on screen: one instanced mesh, one draw call, none while the air is clear. */
 export class PuffRenderer {
@@ -485,6 +486,11 @@ export class PuffRenderer {
         if (this.warmup > 0) this.warmup--;
         // The light of the haze and the sky around
         ambient.copy(WORLD_UNIFORMS.uFogColor.value).multiplyScalar(0.8);
+        // At night the haze is black far away, the smoke on the street is
+        // not: moonlight, a little greyer for the lamps around
+        night.copy(WORLD_UNIFORMS.uSkyLight.value);
+        const grey = (night.r + night.g + night.b) / 3;
+        ambient.lerp(night.setRGB((night.r + grey) / 2, (night.g + grey) / 2, (night.b + grey) / 2), WORLD_UNIFORMS.uLamps.value);
         for (const attribute of this.attributes) attribute.needsUpdate = true;
     }
 
