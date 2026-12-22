@@ -29,6 +29,7 @@ describe('parts of a merged mesh', () => {
         const standing = [look(0), look(1)];
         expect(standing[1]).toEqual({ middle: [-20, 0, 8], size: [1, 2, 3], normal: [1, 0, 0] });
         host.setAway(1, true);
+        expect(look(1).size).toEqual([0, 0, 0]);
         // Lying on its side somewhere else
         const lying = new THREE.Matrix4().makeRotationZ(Math.PI / 2).setPosition(-15, 4, 9);
         host.beginLoose();

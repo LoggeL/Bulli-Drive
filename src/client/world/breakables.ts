@@ -19,7 +19,7 @@ import type { PartHost } from './chunkedInstances.js';
 
 /** Slower than this (m/s) a car tips things over instead of breaking them. */
 export const BREAK_SPEED = 3;
-/** Things stand again after this long (s) ... */
+/** Things stand again after this long (s), long after their pieces are gone ... */
 export const RETURN_S = 60;
 /** ... out of the picture, or at least this far from the camera (m). */
 export const RETURN_FAR = 180;
@@ -283,7 +283,7 @@ export class Breakables {
         this.time += dt;
         const eye = camera.position;
         for (let c = 0; c < count; c++) this.hitBy(cars[c], dt, eye);
-        if (!this.gone.length && !this.flying && !this.moved) return;
+        if (!this.gone.length && !this.flying) return;
 
         this.frustum.setFromProjectionMatrix(_view.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
         if (this.flying) this.movePieces(dt, cars, count);
@@ -648,7 +648,6 @@ export class Breakables {
             this.setAway(item, false);
             this.gone[this.next] = this.gone[this.gone.length - 1];
             this.gone.pop();
-            for (const piece of this.pieces) if (piece.item === item) this.dropPiece(piece);
         }
     }
 

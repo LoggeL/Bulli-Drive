@@ -236,6 +236,8 @@ describe('the pieces', () => {
         expect(f.gone(f.railItems).length).toBeGreaterThan(60);
         expect(f.breakables.loose).toBeLessThanOrEqual(40);
         expect(f.rails.loose.length + f.posts.loose.length).toBe(f.breakables.loose);
+        // Of the last ones: nobody sees the pieces fly beyond bay 51, 160 m from the camera
+        expect(Math.min(...f.rails.loose.map(({ part }) => part))).toBeGreaterThan(40);
     });
 });
 
@@ -283,11 +285,10 @@ describe('standing again', () => {
         expect(f.breakables.gone).toEqual([]);
 
         const g = smashed(AWAY);
-        // By the time a rail is back both its posts have to stand
-        g.drive(null, RETURN_S + 2, AWAY, FRAME, () => {
-            for (const [i, rail] of g.railItems.entries()) if (!rail.gone) expect(g.postItems[i].gone || g.postItems[i + 1].gone).toBe(false);
-        });
-        expect(g.breakables.gone).toEqual([]);
+        // Seen along the fence: the post is not quite far away, the rail behind it is
+        g.drive(null, RETURN_S + 2, camera(1 - RETURN_FAR, 0, 0, 0), 0.1);
+        expect(g.gone(g.postItems)).toEqual([5]);
+        expect(g.gone(g.railItems)).toEqual([4, 5]);
     });
 });
 
