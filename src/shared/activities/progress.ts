@@ -62,6 +62,13 @@ export const UNLOCKS: readonly Unlock[] = [
     { level: 13, kind: 'paint', paint: 'aubergine' }
 ];
 
+/** What the next level with something to open brings, and how many new stars it takes; null with all open. */
+export function nextUnlock(xp: number): { unlock: Unlock; stars: number } | null {
+    const level = levelForXp(xp);
+    const unlock = UNLOCKS.find(entry => entry.level > level);
+    return unlock ? { unlock, stars: Math.ceil((xpForLevel(unlock.level) - xp) / XP_PER_STAR) } : null;
+}
+
 export function paintUnlocked(paint: string, level: number): boolean {
     const unlock = UNLOCKS.find(entry => entry.kind === 'paint' && entry.paint === paint);
     // A paint without an entry was always free

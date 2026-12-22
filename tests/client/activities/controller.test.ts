@@ -150,24 +150,26 @@ describe('the surfboard', () => {
 });
 
 describe('the line at the radar', () => {
-    it('keeps its goal while the car turns round on the spot, not once it drives on', () => {
-        const hint = () => document.querySelector('#activity-hint')!.textContent;
+    it('names the goal and what a star takes there, and goes on once it is done', () => {
+        const text = (part: string) => document.querySelector(`.activity-hint-${part}`)!.textContent;
+        const look = () => { for (const hook of hooks.frame) hook(0.5); };
         activities.enterActivityRoom('freeroam');
         state.bulli = { setSurfboard() { /* not here */ }, group: { position: car.state }, vehicle: { car } } as unknown as typeof state.bulli;
-        // The trap 70 m ahead, the start of the run 40 m behind
-        const look = (yaw: number, speed: number) => {
-            Object.assign(car.state, createVehicleState(), { x: 20, z: 30, yaw, vx: Math.sin(yaw) * speed, vz: Math.cos(yaw) * speed, wallTicks: 255 });
-            for (const hook of hooks.afterTick) hook({ car, net: null } as unknown as LocalVehicle);
-            for (const hook of hooks.frame) hook(0.5);
-        };
-        look(-0.5, 0);
-        expect(hint()).toContain('Quay');
-        look(2.4, 3);
-        expect(hint()).toContain('Quay');
-        look(2.4, 20);
-        expect(hint()).toContain('Loop');
-        look(-0.5, 3);
-        expect(hint()).toContain('Loop');
+        session.tracked = 'trap';
+        Object.assign(car.state, createVehicleState(), { z: 60, vz: 40, wallTicks: 255 });
+        for (const hook of hooks.afterTick) hook({ car, net: null } as unknown as LocalVehicle);
+        look();
+        expect(text('name')).toMatch(/^Quay · \d+ m$/);
+        expect(text('task')).toBe('Pass at 90 km/h for ★');
+        session.tracked = null;
+        look();
+        expect(text('name')).toContain('Quay');
+        vi.useFakeTimers();
+        drivePast();
+        vi.advanceTimersByTime(60_000);
+        vi.useRealTimers();
+        look();
+        expect(text('name')).not.toContain('Quay');
     });
 });
 
@@ -196,6 +198,15 @@ describe('a time run with the start of another one on its way', () => {
         return { hud: live.hidden ? null : live.querySelector('.activity-live-name')!.textContent, signs: drawn.run, radar };
     }
 
+    const quiet = () => document.querySelector('.activity-live')!.classList.contains('quiet');
+    const hint = () => document.querySelector<HTMLElement>('#activity-hint')!;
+    const card = () => document.querySelector<HTMLElement>('.activity-card')!;
+    const stop = () => {
+        car.events.reset = true;
+        for (const hook of hooks.afterTick) hook({ car, net: null } as unknown as LocalVehicle);
+        car.events.reset = false;
+    };
+
     beforeEach(() => {
         state.scene = { add() { /* no scene */ } } as unknown as typeof state.scene;
         activities.mountActivities({ ...mapFor('bulli-bay'), activities: RUNS } as MapData);
@@ -216,6 +227,7 @@ describe('a time run with the start of another one on its way', () => {
         const zone: ActivityDef = { id: 'zone', kind: 'speedZone', name: 'zone', path: [[0, 120], [0, 400]], width: 10, stars: [50, 70, 90] };
         activities.mountActivities({ ...mapFor('bulli-bay'), activities: { ...RUNS, activities: [...RUNS.activities, zone] } } as MapData);
         activities.enterActivityRoom('freeroam');
+        session.tracked = 'first';
         expect(northTo(150).hud).toBe('first');
         // Beside the road: out of the zone, not off the way of the run
         for (let i = 0; i < 6; i++) {
@@ -226,21 +238,39 @@ describe('a time run with the start of another one on its way', () => {
         expect(document.querySelector<HTMLElement>('.activity-card')!.hidden).toBe(true);
     });
 
-    it('says why it ended, but goes quietly when it was only driven into', () => {
-        const card = () => document.querySelector<HTMLElement>('.activity-card')!;
-        const stop = () => {
-            car.events.reset = true;
-            for (const hook of hooks.afterTick) hook({ car, net: null } as unknown as LocalVehicle);
-            car.events.reset = false;
-        };
+    it('has the whole display from its start on as the goal, and says why it ended', () => {
+        northTo(70);
         northTo(150);
+        for (const hook of hooks.frame) hook(0.5);
+        expect(quiet()).toBe(false);
+        expect(hint().hidden).toBe(true);
         stop();
         expect(shown()).toEqual({ hud: null, signs: null, radar: null });
-        expect(card().hidden).toBe(true);
-        car.state.z = 60;
-        northTo(320);
-        stop();
         expect(card().querySelector('.activity-card-eyebrow')!.textContent).toBe('Ended by the reset');
+    });
+
+    it('is no more than a line beside the goal when driven into by chance, and goes without a word', () => {
+        session.tracked = 'second';
+        expect(northTo(150)).toEqual({ hud: 'first', signs: { id: 'first', gate: 1 }, radar: null });
+        expect(quiet()).toBe(true);
+        for (const hook of hooks.frame) hook(0.5);
+        expect(hint().hidden).toBe(false);
+        expect(hint().textContent).toContain('second');
+        stop();
+        expect(shown().hud).toBeNull();
+        expect(card().hidden).toBe(true);
+    });
+
+    it('is taken for meant from its second gate on, until it is over', () => {
+        session.tracked = 'second';
+        expect(northTo(310)).toEqual({ hud: 'first', signs: { id: 'first', gate: 2 }, radar: 500 });
+        expect(quiet()).toBe(false);
+        stop();
+        expect(card().hidden).toBe(false);
+        // By chance once more
+        car.state.z = 60;
+        northTo(150);
+        expect(quiet()).toBe(true);
     });
 });
 

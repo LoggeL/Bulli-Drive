@@ -4,7 +4,7 @@ import type { ActivityDef } from '../../shared/activities/schema.js';
 import type { AbortReason, ActivityAttempt, ActivityResult } from '../../shared/activities/tracker.js';
 import type { Unlock } from '../../shared/activities/progress.js';
 import type { ActivityRecord } from '../../shared/protocol.js';
-import { clock, COMBO_LABELS, distanceText, endText, KIND_LABELS, nextGoal, points, unlockText, valueText } from './format.js';
+import { clock, COMBO_LABELS, distanceText, endText, KIND_LABELS, nextGoal, points, starTask, unlockName, unlockText, valueText } from './format.js';
 import { drawIcon, kindCell } from './icons.js';
 import type { ResultGain } from './store.js';
 
@@ -21,8 +21,12 @@ const COMBO_SHOWN = 120;
 const COMBO_END_MS = 1500;
 // The live numbers change at most this often
 const LIVE_MS = 80;
+// The next unlock is named on a card from this many stars away
+const UNLOCK_NEAR = 3;
 // A drift zone with less than this share of its first star: driven through, not tried
 const PASSED_BY = 0.15;
+
+type NextUnlock = { unlock: Unlock; stars: number };
 
 export function passedBy(activity: ActivityDef, value: number): boolean {
     return activity.kind === 'driftZone' && value < activity.stars[0] * PASSED_BY;
@@ -34,7 +38,8 @@ interface Card {
     eyebrow: string;
     title: string;
     value: string;
-    note: string;
+    /** The first part says the most: phones sideways show it alone, in place of the kind */
+    note: readonly string[];
     /** null: no stars on this card */
     stars: number | null;
     /** Stars that are new with this result */
@@ -80,7 +85,8 @@ export class ActivityHud {
     private readonly comboBar: HTMLElement;
     private readonly hint: HTMLElement | null;
     private readonly hintIcon: HTMLCanvasElement;
-    private readonly hintText: HTMLElement;
+    private readonly hintName: HTMLElement;
+    private readonly hintTask: HTMLElement;
     private readonly hintArrow: HTMLElement;
     private hintCell = -1;
 
@@ -108,9 +114,11 @@ export class ActivityHud {
         this.hint = document.getElementById('activity-hint');
         this.hintIcon = el('canvas', 'activity-icon');
         this.hintIcon.width = this.hintIcon.height = 40;
-        this.hintText = el('span', 'activity-hint-text');
+        const text = el('span', 'activity-hint-text');
+        this.hintName = el('span', 'activity-hint-name', text);
+        this.hintTask = el('span', 'activity-hint-task', text);
         this.hintArrow = el('i', 'activity-hint-arrow');
-        this.hint?.replaceChildren(this.hintIcon, this.hintText, this.hintArrow);
+        this.hint?.replaceChildren(this.hintIcon, text, this.hintArrow);
         this.clear();
     }
 
@@ -126,19 +134,24 @@ export class ActivityHud {
 
     // ---- Result cards ----
 
-    result({ activity, value, stars, clean, ended }: ActivityResult, gain: ResultGain): void {
-        const best = gain.best;
+    /** `next`: what the next level with something to open brings, and the stars it takes. */
+    result({ activity, value, stars, clean, ended }: ActivityResult, gain: ResultGain, next: NextUnlock | null = null): void {
+        const { best, before, better } = gain;
         const goal = nextGoal(activity, Math.max(stars, best?.stars ?? 0));
-        const note = !clean ? 'Rough landing, no stars'
+        const said = !clean ? 'Rough landing, no stars'
             : passedBy(activity, value) ? 'Slide through the bends to score'
-            : gain.better && gain.before ? `New best, was ${valueText(activity.kind, gain.before.value)}`
-                : gain.better && stars > 0 ? 'First best'
-                    : best && !gain.better ? `Your best ${valueText(activity.kind, best.value)}` : '';
+            // Short of the first star that is the reason, whatever was before
+            : stars === 0 ? `First star ${activity.kind === 'timeRun' ? 'in' : 'at'} ${nextGoal(activity, 0)}`
+            : next && next.stars <= UNLOCK_NEAR && stars > (before?.stars ?? 0)
+                ? `${next.stars} more ${next.stars === 1 ? 'star' : 'stars'}: ${unlockName(next.unlock)}` : '';
+        const was = !better ? best && `Your best ${valueText(activity.kind, best.value)}`
+            : before ? `New best, was ${valueText(activity.kind, before.value)}` : '';
+        const note = [said, was, goal && !said.startsWith('First') && `next star ${goal}`].filter(part => !!part) as string[];
+        if (note.length) note[0] = note[0][0].toUpperCase() + note[0].slice(1);
         this.push({
             activity, cell: kindCell(activity.kind, best?.stars ?? 0),
             eyebrow: ended ? endText(activity.kind, ended) : KIND_LABELS[activity.kind], title: activity.name, value: valueText(activity.kind, value),
-            note: [note, goal && `next star ${goal}`].filter(Boolean).join(' · '),
-            stars, fresh: Math.max(0, stars - (gain.before?.stars ?? 0)), short: stars === 0
+            note, stars, fresh: Math.max(0, stars - (gain.before?.stars ?? 0)), short: stars === 0
         });
     }
 
@@ -147,7 +160,7 @@ export class ActivityHud {
         const slid = activity.kind === 'driftZone' ? Math.floor((value + chain) / 10) * 10 : 0;
         this.push({
             activity, cell: null, eyebrow: endText(activity.kind, reason), title: activity.name, value: '',
-            note: slid > 0 ? `${points(slid)} pts not counted` : '', stars: null, fresh: 0, short: true
+            note: slid > 0 ? [`${points(slid)} pts not counted`] : [], stars: null, fresh: 0, short: true
         });
     }
 
@@ -156,7 +169,7 @@ export class ActivityHud {
         this.push({
             activity: null, cell: null, eyebrow: sign ? 'Board smashed' : 'Hubcap found',
             title: count === total ? (sign ? 'That was the last board' : 'The set is complete') : (sign ? 'One board less' : 'One more for the wall'),
-            value: `${count} / ${total}`, note: '', stars: null, fresh: 0, short: true
+            value: `${count} / ${total}`, note: [], stars: null, fresh: 0, short: true
         });
     }
 
@@ -164,7 +177,7 @@ export class ActivityHud {
         this.push({
             activity: null, cell: null, eyebrow: `Driver level ${level}`,
             title: unlocks.length ? unlocks.map(unlockText).join(', ') : 'Well driven',
-            value: '', note: unlocks.length ? 'Unlocked, find it in the codex' : '', stars: null, fresh: 0, short: false
+            value: '', note: unlocks.length ? ['Unlocked, find it in the codex'] : [], stars: null, fresh: 0, short: false
         });
     }
 
@@ -181,7 +194,7 @@ export class ActivityHud {
         this.push({
             activity, cell: kindCell(activity.kind, record.stars), eyebrow: `Room record · ${activity.name}`,
             title: `${record.name || 'A driver'}: ${valueText(activity.kind, record.value)}`,
-            value: '', note: '', stars: null, fresh: 0, short: false
+            value: '', note: [], stars: null, fresh: 0, short: false
         });
     }
 
@@ -219,9 +232,17 @@ export class ActivityHud {
             parts.push(icon);
         }
         const text = el('span', 'activity-card-text');
-        el('span', 'activity-card-eyebrow', text).textContent = card.eyebrow;
+        const eyebrow = el('span', 'activity-card-eyebrow', text);
+        eyebrow.textContent = card.eyebrow;
         el('strong', 'activity-card-title', text).textContent = card.title;
-        if (card.note) el('span', 'activity-card-note', text).textContent = card.note;
+        if (card.note.length) {
+            const note = el('span', 'activity-card-note', text);
+            const [first, ...more] = card.note;
+            el('span', '', note).textContent = first;
+            if (more.length) el('span', 'activity-card-more', note).textContent = ` · ${more.join(' · ')}`;
+            // Only the kind, which the icon says as well
+            eyebrow.classList.toggle('plain', card.activity !== null && card.eyebrow === KIND_LABELS[card.activity.kind]);
+        }
         parts.push(text);
         if (card.stars !== null || card.value) {
             const side = el('span', 'activity-card-side');
@@ -234,9 +255,10 @@ export class ActivityHud {
 
     // ---- Every frame ----
 
-    /** The attempt under way, or null. */
-    attempt(attempt: ActivityAttempt | null, now: number): void {
+    /** The attempt under way, or null. `quiet`: begun by chance, so a small line that takes the place of nothing. */
+    attempt(attempt: ActivityAttempt | null, now: number, quiet = false): void {
         this.live.hidden = !attempt;
+        this.live.classList.toggle('quiet', quiet);
         if (!attempt) {
             this.liveAt = -Infinity;
             return;
@@ -285,11 +307,11 @@ export class ActivityHud {
         }, COMBO_END_MS);
     }
 
-    /** The next thing to do close by; `turn` is the way there, relative to the car (rad, + = left). */
-    target(target: { activity: ActivityDef; stars: number; distance: number; turn: number } | null): void {
+    /** The next thing to do; `turn` is the way there, relative to the car (rad, + = left), `best` the player's result there. */
+    target(target: { activity: ActivityDef; stars: number; distance: number; turn: number } | null, best: number | null = null, next: NextUnlock | null = null): void {
         if (!this.hint) return;
         // One thing at a time: not while a result or an attempt is on screen
-        const on = target !== null && this.live.hidden && !this.shown;
+        const on = target !== null && (this.live.hidden || this.live.classList.contains('quiet')) && !this.shown;
         this.hint.hidden = !on;
         if (!on) return;
         const cell = kindCell(target.activity.kind, target.stars);
@@ -297,7 +319,10 @@ export class ActivityHud {
             this.hintCell = cell;
             drawIcon(this.hintIcon, cell);
         }
-        setText(this.hintText, `${target.activity.name} · ${distanceText(target.distance)}`);
+        setText(this.hintName, `${target.activity.name} · ${distanceText(target.distance)}`);
+        // What it takes, and what the star there would open
+        const task = starTask(target.activity, target.stars, best);
+        setText(this.hintTask, task && next?.stars === 1 ? `${task} · ${unlockName(next.unlock)}` : task ?? '');
         this.hintArrow.style.transform = `rotate(${(-target.turn * 180 / Math.PI).toFixed(0)}deg)`;
     }
 }
