@@ -550,6 +550,14 @@ export class TerrainShaper {
         return top + (bottom - top) * fz;
     }
 
+    /** Height of the flat zone (a road's, an area's) around a point, null off them. */
+    flatY(x: number, z: number): number | null {
+        const g = this.grid;
+        const i = Math.round((x - g.originX) / g.cellSize), j = Math.round((z - g.originZ) / g.cellSize);
+        if (i < 0 || j < 0 || i >= g.cols || j >= g.rows) return null;
+        return this.flat[j * g.cols + i] ? this.sampleShaped(x, z) : null;
+    }
+
     private stamp(k: number, surface: number): void {
         const current = this.surface[k];
         if (current < 0 || SURFACE_PRIORITY[surface] > SURFACE_PRIORITY[current]) this.surface[k] = surface;
@@ -734,6 +742,46 @@ export class TerrainShaper {
                 if (hi < this.hi[cell]) { this.hi[cell] = hi; this.bank[cell] = -1; }
                 if (loS > this.loSoft[cell]) this.loSoft[cell] = loS;
                 if (hiS < this.hiSoft[cell]) this.hiSoft[cell] = hiS;
+            }
+        }
+    }
+
+    /**
+     * Leads the ground smoothly up (or down) to a flat pad: over `length` m
+     * towards the point (x, z) in the middle of the pad's edge, along
+     * (ux, uz), the height goes from the shaped ground to `targetY` without
+     * an edge a car would jump off. Full effect over `halfWidth` m on both
+     * sides of the axis, gone `side` m further out. Where the axis meets a
+     * flat zone (a road) on the way, it starts from its height there. Flat
+     * zones and corridor bounds keep what they have.
+     */
+    addRunUp(x: number, z: number, ux: number, uz: number, targetY: number, halfWidth: number, length: number, side: number): void {
+        const g = this.grid;
+        const reach = halfWidth + side;
+        let start: number | null = null;
+        for (let back = 0; back < length && start === null; back += g.cellSize / 2) {
+            start = this.flatY(x - ux * back, z - uz * back);
+            if (start !== null) length = back;
+        }
+        if (length <= 0) return;
+        const ex = x - ux * length, ez = z - uz * length;
+        const padX = reach * Math.abs(uz), padZ = reach * Math.abs(ux);
+        const [i0, i1] = this.span(Math.min(x, ex) - padX, Math.max(x, ex) + padX, g.originX, g.cols);
+        const [j0, j1] = this.span(Math.min(z, ez) - padZ, Math.max(z, ez) + padZ, g.originZ, g.rows);
+        for (let j = j0; j <= j1; j++) {
+            const dz = g.originZ + j * g.cellSize - z;
+            for (let i = i0; i <= i1; i++) {
+                const dx = g.originX + i * g.cellSize - x;
+                const back = -(dx * ux + dz * uz), across = Math.abs(dx * uz - dz * ux);
+                if (back < 0 || back >= length || across >= reach) continue;
+                const cell = j * g.cols + i;
+                // The bounds of a flat zone leave no room and keep its height
+                if (this.lo[cell] > this.hi[cell]) continue;
+                const a = 1 - back / length, b = across <= halfWidth ? 1 : 1 - (across - halfWidth) / side;
+                const h = this.cellShaped(cell), from = start ?? h;
+                const lead = from + (targetY - from) * a * a * (3 - 2 * a);
+                const y = Math.max(this.lo[cell], Math.min(this.hi[cell], h + (lead - h) * b * b * (3 - 2 * b)));
+                this.lo[cell] = this.hi[cell] = this.loSoft[cell] = this.hiSoft[cell] = y;
             }
         }
     }

@@ -392,14 +392,16 @@ describe('biome features and flagship Logge Forge easter-egg catalog', () => {
         expect([...usedTextures].sort()).toEqual([...BILLBOARD_TEXTURES].sort());
     }, 20_000);
 
-    it('gates tropical palms and lake-ice trees out of alpen-pass and pins bulli-bay BAKE_VERSION=4 worldHash', () => {
+    it('gates tropical palms and lake-ice trees out of alpen-pass and pins the bulli-bay worldHash', () => {
         const bulli = builtMap('bulli-bay');
         // Updated for BAKE_VERSION=4 polish: corridorLine retaining-wall flat clamp (+0.8 m beyond sidewalk),
         // addArea boundary surface stamping, deepened 2.0 m kit foundations (0.3 m beach_w8_f1) + LOT_MAX_RELIEF=2.2
         // restoring hillside residential density (359 -> 430 buildings, 0 floating/buried).
         // mapVersion 5: the open world's new roads and ground (docs/sim-v3-design.md, 5). Three street palms
         // gave way to them: at the mouth of Mission Channel, over the channel and at the airfield's gate.
-        expect(bulli.worldHash).toBe('1b550b14');
+        // BAKE_VERSION 5 and landing zones for 9.81 m/s² (docs/sim-v3-design.md, 5.8): the ground leads up to
+        // every jump ramp, 85 m beyond it stay free (155 m at the canal, whose ramp moved 1 m north)
+        expect(bulli.worldHash).toBe('3c004f8c');
         expect(bulli.plants.filter(p => p.kind === 'palm')).toHaveLength(128);
 
         const alpen = builtMap('alpen-pass');

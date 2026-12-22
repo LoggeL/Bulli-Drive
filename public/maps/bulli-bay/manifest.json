@@ -1,8 +1,8 @@
 {
   "mapId": "bulli-bay",
   "mapVersion": 5,
-  "bakeVersion": 4,
-  "sourceHash": "d8e8235b3f71123dcadf8b8c046803d1",
+  "bakeVersion": 5,
+  "sourceHash": "f2e3ba9768469bc010965e2c9e14a261",
   "grid": {
     "cols": 1001,
     "rows": 1001,
@@ -17,13 +17,13 @@
   "files": {
     "terrain": {
       "path": "terrain.bhf",
-      "hash": "1f0bcfd406011b58",
+      "hash": "5415819264b52ce3",
       "bytes": 3068567,
-      "gzipBytes": 430554,
-      "brotliBytes": 361776,
+      "gzipBytes": 430685,
+      "brotliBytes": 363542,
       "layers": {
-        "heights": 349327,
-        "surface": 11851,
+        "heights": 351058,
+        "surface": 11859,
         "zones": 265
       }
     }

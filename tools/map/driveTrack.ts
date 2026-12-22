@@ -17,7 +17,7 @@ import { createBotCourse } from '../../src/shared/race/drivingLine.js';
 import { advanceProgress, createRaceProgress, resetBeforeNextGate } from '../../src/shared/race/progress.js';
 import { createRaceWorld } from '../../src/shared/race/raceWorld.js';
 import type { BotLevel, TrackDef } from '../../src/shared/race/types.js';
-import type { CarClassId } from '../../src/shared/sim/types.js';
+import type { CarClassId, VehicleState } from '../../src/shared/sim/types.js';
 import { createSimCar, spawnVehicle } from '../../src/shared/sim/vehicle.js';
 import { stepWorld } from '../../src/shared/sim/world.js';
 
@@ -45,9 +45,11 @@ export interface DriveResult {
 
 /**
  * One bot alone from grid slot 0 until the finish (or `maxSeconds`), as the
- * phase 2 bot tests race it. Deterministic for a seed.
+ * phase 2 bot tests race it. Deterministic for a seed. disturb: called
+ * before every tick of the race, may push the car about.
  */
-export function driveTrack(map: MapData, track: MapTrackDef, car: CarClassId, level: BotLevel = 'medium', seed = 1, maxSeconds = 900): DriveResult {
+export function driveTrack(map: MapData, track: MapTrackDef, car: CarClassId, level: BotLevel = 'medium', seed = 1, maxSeconds = 900,
+    disturb?: (s: VehicleState, passed: number) => void): DriveResult {
     const def = track as unknown as TrackDef;
     const world = createRaceWorld(map, def);
     // The race world's ramps: the map's first, then the track's
@@ -65,6 +67,7 @@ export function driveTrack(map: MapData, track: MapTrackDef, car: CarClassId, le
     let lastRamp = -1, lastRampTick = -Infinity;
     let resets = 0, missedGates = 0, missed = false, topSpeed = 0, air = 0, takeoff: Flight | null = null;
     for (let t = 1; t < START_TICKS + TICK_RATE * maxSeconds && progress.status === 'racing'; t++) {
+        if (t >= START_TICKS) disturb?.(sim.state, progress.passed);
         // A missed gate: the reset puts the car back before it (RaceBot)
         if (progress.missedGate) driver.requestReset();
         driver.drive(sim.state, sim.params, t, START_TICKS, [], sim.input);

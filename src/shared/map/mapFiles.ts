@@ -113,7 +113,10 @@ export const PoisFileSchema = v.strictObject({
         id: Id,
         x: Finite, z: Finite, yaw: Finite,
         width: Positive, length: Positive, height: Positive,
-        look: v.picklist(RAMP_LOOKS)
+        look: v.picklist(RAMP_LOOKS),
+        // Metres beyond the lip kept free of buildings and plants instead of
+        // JUMP_LANDING (mapData.ts): a longer run-out
+        landing: v.optional(v.pipe(v.number(), v.minValue(85), v.maxValue(250)))
     }))),
     // Breakwaters: a rock armour along each line (plants.ts moleRocks); the
     // spit under it is base.json's (moles)

@@ -194,11 +194,17 @@ function runWay(map: MapData, gates: readonly { x: number; z: number; yaw: numbe
     return [...way, ...(runUp(map.net, gates[gates.length - 1], 0, 60) ?? [])];
 }
 
-// Straight at the ramp, from as far back as the ground allows
+// Straight at the ramp, from as far back as the ground allows, over ramps
+// in a row before it, but not against or half onto one beside the way
 function jumpWay(map: MapData, jump: StuntJumpDef): Way {
     const sin = Math.sin(jump.yaw), cos = Math.cos(jump.yaw);
+    const inRow = (r: { x: number; z: number; yaw: number; width: number }) => Math.cos(r.yaw - jump.yaw) > 0.99
+        && Math.abs((r.x - jump.x) * cos - (r.z - jump.z) * sin) < r.width / 2 - 1.4;
+    const onRamp = (x: number, z: number) => map.ramps.some(r => r.id !== jump.ramp && !inRow(r)
+        && Math.hypot(r.x - x, r.z - z) < Math.hypot(r.length, r.width) / 2 + 2);
+    const blocked = (x: number, z: number) => groundProblem(map, x, z, 1.4) !== null || onRamp(x, z);
     let back = jump.length / 2;
-    while (back < 170 && !groundProblem(map, jump.x - sin * (back + 3), jump.z - cos * (back + 3), 1.4)) back += 1.5;
+    while (back < 170 && !blocked(jump.x - sin * (back + 3), jump.z - cos * (back + 3))) back += 1.5;
     return [[jump.x - sin * back, jump.z - cos * back], [jump.x + sin * 260, jump.z + cos * 260]];
 }
 

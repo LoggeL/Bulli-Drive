@@ -82,6 +82,37 @@ describe('Bulli Bay: the free jumps at real gravity', () => {
         expect(short.surface).toBe(SURFACE.concrete);
         expect(short.distance).toBeGreaterThan(15);
     });
+
+    it('canal-leap leaves 90 m of clear, even ground straight on after the landing at 130 km/h', () => {
+        const ramp = map.ramps.find(r => r.id === 'canal-leap')!;
+        const lands = flight('canal-leap', 130).distance;
+        const found = new Int32Array(map.simWorld.colliders.length);
+        const blocked: string[] = [];
+        for (let d = lands; d <= lands + 90; d++) {
+            const z = ramp.z + ramp.length / 2 + d;
+            // A car and a bit: 1.5 m to each side of the ramp's middle
+            const count = map.simWorld.grid.query(ramp.x - 1.5, z - 1, ramp.x + 1.5, z + 1, found);
+            for (let k = 0; k < count; k++) {
+                const c = map.simWorld.colliders[found[k]];
+                if (c.kind !== 'segment' && Math.hypot(c.x - ramp.x, c.z - z) < 1.5 + (c.kind === 'circle' ? c.r : Math.min(c.hw, c.hd))) blocked.push(`${c.kind} ${d.toFixed(0)} m on`);
+            }
+            const grade = (heightAt(map.hf, ramp.x, z + 2) - heightAt(map.hf, ramp.x, z - 2)) / 4;
+            expect(Math.abs(grade), `${d.toFixed(0)} m on`).toBeLessThan(0.08);
+        }
+        expect(blocked).toEqual([]);
+    });
+
+    it.each(map.ramps.filter(r => !r.id.startsWith('arena-')).map(r => r.id))('%s has no edge in the last 25 m before its foot', id => {
+        // A change of grade by k within 4 m throws a car at 25 m/s up with
+        // 25·k m/s; 0.24 (6 m/s) is the way down the dune to the Dune Crest,
+        // everywhere else 0.08 (2 m/s, 0.2 m high) at most
+        const ramp = map.ramps.find(r => r.id === id)!;
+        const ux = Math.sin(ramp.yaw), uz = Math.cos(ramp.yaw);
+        const h = (back: number) => heightAt(map.hf, ramp.x - ux * (ramp.length / 2 + back), ramp.z - uz * (ramp.length / 2 + back));
+        let kink = 0;
+        for (let back = 0; back <= 25; back++) kink = Math.max(kink, Math.abs(h(back - 4 < 0 ? 0 : back - 4) - 2 * h(back) + h(back + 4)) / 4);
+        expect(kink).toBeLessThan(id === 'dune-crest' ? 0.24 : 0.08);
+    });
 });
 
 describe('Bulli Bay: crests of the new roads', () => {

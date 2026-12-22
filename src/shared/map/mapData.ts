@@ -44,6 +44,8 @@ export type RampLook = 'steel' | 'earth' | 'sand' | 'wood';
 export interface MapRamp extends RampDef {
     id: string;
     look: RampLook;
+    // Metres beyond the lip kept free, JUMP_LANDING without
+    landing?: number;
 }
 
 /** A landmark or prop from pois.json with the kit piece that stands for it. */
@@ -387,20 +389,21 @@ function boxCollider(box: OBox, top: number): ColliderInput {
 // yaws snap onto the nearest axis within 1° (A31): the sim builds a ramp's
 // edge walls as axis-aligned boxes.
 function mapRamps(pois: PoisFile): MapRamp[] {
-    const jumps: MapRamp[] = (pois.jumps ?? []).map(({ id, x, z, yaw, width, length, height, look }) =>
-        ({ id, x, z, yaw: snapYaw(yaw, AXIS_SNAP), width, length, height, look }));
+    const jumps: MapRamp[] = (pois.jumps ?? []).map(({ id, x, z, yaw, width, length, height, look, landing }) =>
+        ({ id, x, z, yaw: snapYaw(yaw, AXIS_SNAP), width, length, height, look, ...(landing === undefined ? {} : { landing }) }));
     const arena: MapRamp[] = pois.arena.ramps.map((ramp, i) =>
         ({ id: `arena-ramp-${i + 1}`, ...ramp, yaw: snapYaw(ramp.yaw, AXIS_SNAP), look: 'steel' as const }));
     return [...jumps, ...arena];
 }
 
 /** A ramp with its straight run-up behind it and the ground beyond its front edge where cars land. */
-export function jumpZone(ramp: RampDef): OBox {
+export function jumpZone(ramp: RampDef & { landing?: number }): OBox {
     const [ux, uz] = yawAxis(ramp.yaw);
-    const forward = (JUMP_LANDING - JUMP_RUNUP) / 2;
+    const landing = ramp.landing ?? JUMP_LANDING;
+    const forward = (landing - JUMP_RUNUP) / 2;
     return {
         x: ramp.x + ux * forward, z: ramp.z + uz * forward,
-        hw: ramp.width / 2 + JUMP_SIDE, hd: ramp.length / 2 + (JUMP_LANDING + JUMP_RUNUP) / 2,
+        hw: ramp.width / 2 + JUMP_SIDE, hd: ramp.length / 2 + (landing + JUMP_RUNUP) / 2,
         ux, uz
     };
 }

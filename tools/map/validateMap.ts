@@ -1051,8 +1051,9 @@ export function checkPois(net: RoadNetwork, hf: Heightfield, map: MapFile, pois:
         // The ground kept free of buildings and plants (jumpZone) holds the
         // landing of a fast car too
         const clear = rampFlight(jump, lip, JUMP_CLEAR_SPEED / KMH_PER_MS, hf);
-        if (clear.distance + JUMP_CLEAR_MARGIN > JUMP_LANDING) {
-            findings.push(finding(check, `${label}: a car at ${JUMP_CLEAR_SPEED} km/h flies ${clear.distance.toFixed(0)} m, beyond the ${JUMP_LANDING} m kept free for the landing (less ${JUMP_CLEAR_MARGIN} m)`, jump));
+        const landing = jump.landing ?? JUMP_LANDING;
+        if (clear.distance + JUMP_CLEAR_MARGIN > landing) {
+            findings.push(finding(check, `${label}: a car at ${JUMP_CLEAR_SPEED} km/h flies ${clear.distance.toFixed(0)} m, beyond the ${landing} m kept free for the landing (less ${JUMP_CLEAR_MARGIN} m)`, jump));
         }
     }
 

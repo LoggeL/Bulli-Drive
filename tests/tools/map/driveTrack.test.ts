@@ -10,7 +10,7 @@ import { driveTrack } from '../../../tools/map/driveTrack.js';
 import { loadMapBundle } from '../../../tools/map/mapBundle.js';
 import { validateMap } from '../../../tools/map/validateMap.js';
 
-// The race bots of phase 2 with the v2 sim in the race worlds of Bulli Bay
+// The race bots with the current sim in the race worlds of Bulli Bay
 // (tools/map/driveTrack.ts: the baked ground with its surfaces, every
 // collider of the map, the track's ramps and hints): every track, the
 // bonus ones too, can be finished, every ramp throws the car into the air,
@@ -42,18 +42,29 @@ const trackOf = (id: string) => tracks.find(([trackId]) => trackId === id)![2];
 
 describe('missed gates', () => {
     it('put the bot back before the gate, as the race room does, and the race goes on', () => {
-        // Regression lock (seed 13, found in a sweep of seeds 1-120 after
-        // GRAVITY 15 and the crests of docs/phase-1a-design.md 27; seed 11
-        // after the suspension of 26, seed 7 before it): the easy Beetle
-        // drives past a gate of the Coast Sprint outside. The race room
-        // holds reset at once and puts it back before the gate: one reset,
-        // 67.4 s, a few seconds longer than the 61.3 s of seed 1.
-        const result = driveTrack(map, trackOf('coast-sprint'), 'beetle', 'easy', 13);
+        // The bots of today miss no gate by themselves (0 in the 630 solo races of scripts/race-sim.ts), so
+        // 10 m before the third gate of the Dune Rally the car is pushed
+        // 12 m to the side, past the post. The race room holds reset at once
+        // and puts it back before the gate: one reset, and the time grows by
+        // the way back and the standing start, not by a stuck bot's minutes
+        const track = trackOf('dune-rally');
+        const gate = track.gates[2];
+        const away = (s: { x: number; z: number }) => (gate.x - s.x) * Math.sin(gate.yaw) + (gate.z - s.z) * Math.cos(gate.yaw);
+        let pushed = false;
+        const result = driveTrack(map, track, 'beetle', 'easy', 1, 900, (s, passed) => {
+            if (pushed || passed !== 2 || away(s) > 10) return;
+            pushed = true;
+            s.x += 12 * Math.cos(gate.yaw);
+            s.z -= 12 * Math.sin(gate.yaw);
+        });
+        const clean = driveTrack(map, track, 'beetle', 'easy', 1);
+        expect(clean.missedGates).toBe(0);
+        expect(pushed).toBe(true);
         expect(result.missedGates).toBe(1);
         expect(result.resets).toBe(1);
         expect(result.time).not.toBeNull();
-        expect(result.time!).toBeLessThan(70);
-        expect(result.maxLineDistance).toBeLessThan(25);
+        expect(result.time!).toBeGreaterThan(clean.time! + 2);
+        expect(result.time!).toBeLessThan(clean.time! + 15);
     });
 
     it('stay out of the Dune Rally for the easy bots: they take its dirt bends slower than the grip allows', () => {
@@ -72,9 +83,8 @@ describe('missed gates', () => {
 
 describe('flights', () => {
     it('count a flight over the finish line: the medium Sport jumps the Ridge Climb\'s last ramp across it', () => {
-        // The last ramp stands 33 m before the finish; with GRAVITY 15 the
-        // Sport (137 km/h there) is still in the air when it crosses the
-        // line and the race ends (docs/phase-1a-design.md, 27)
+        // The last ramp stands 33 m before the finish; the Sport is still in
+        // the air when it crosses the line and the race ends
         const result = driveTrack(map, trackOf('hill-sprint'), 'sport', 'medium', 1);
         const last = result.flights.filter(f => f.ramp === 2);
         expect(last).toHaveLength(1);
@@ -109,11 +119,12 @@ describe.each(tracks)('%s', (_id, route, track) => {
         });
         // Crests of the terrain lift the car since the suspension
         // (docs/phase-1a-design.md, 26), the designed crests and bumps of 27
-        // for 0.1-0.6 s: the longest is the medium Bulli's 0.55 s over the
-        // bumps of the Oak Canyon Trail (Grand Tour) and the dune humps of
-        // the Beach Trail (Dune Rally) at 150-160 km/h
+        // for 0.1-0.6 s. A flight over the same crest lasts as long as
+        // gravity is weaker: the bound of 39 ticks at 15 m/s² is 39 · 15 / 9.81
+        // = 60 now. The longest is the medium Bulli's 0.75 s over the bumps of
+        // the Oak Canyon Trail (Grand Tour)
         for (const flight of result.flights.filter(f => f.ramp < 0)) {
-            expect(flight.ticks, `terrain at ${flight.x.toFixed(0)}, ${flight.z.toFixed(0)}`).toBeLessThan(39);
+            expect(flight.ticks, `terrain at ${flight.x.toFixed(0)}, ${flight.z.toFixed(0)}`).toBeLessThan(60);
         }
     });
 

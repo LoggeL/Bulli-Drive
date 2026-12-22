@@ -847,17 +847,20 @@ describe('Bulli Bay', () => {
     });
 
     it('keeps a 30 m run-up behind and the landing zone beyond every jump free of buildings and plants', () => {
-        // 60 m of landing since GRAVITY 15 (45 m before, docs/phase-1a-design.md 27)
-        expect(JUMP_LANDING).toBe(60);
+        // 85 m of landing since the sim falls with 9.81 (60 m with 15): off
+        // the Dune Leap a car at 130 km/h flies 78 m, and 5 m more are its length
+        expect(JUMP_LANDING).toBe(85);
         expect(JUMP_RUNUP).toBe(30);
         expect(JUMP_SIDE).toBe(4);
         for (const ramp of map.ramps) {
-            // From 30 m behind the ramp's rear edge to 60 m beyond its front
-            // edge, 4 m to each side: centred 15 m ahead, 45 m either way
+            // From 30 m behind the ramp's rear edge to 85 m beyond its front
+            // edge (155 m at the canal-leap, whose cars come down fast), 4 m to
+            // each side: centred 27.5 m (62.5 m) ahead, 57.5 m (92.5 m) either way
             const fx = Math.sin(ramp.yaw), fz = Math.cos(ramp.yaw);
+            const [ahead, half] = ramp.id === 'canal-leap' ? [62.5, 92.5] : [27.5, 57.5];
             const zone = {
-                x: ramp.x + fx * 15, z: ramp.z + fz * 15,
-                hw: ramp.width / 2 + 4, hd: ramp.length / 2 + 45, ux: fx, uz: fz
+                x: ramp.x + fx * ahead, z: ramp.z + fz * ahead,
+                hw: ramp.width / 2 + 4, hd: ramp.length / 2 + half, ux: fx, uz: fz
             };
             for (const plant of map.plants) expect(boxContains(zone, plant.x, plant.z), `${plant.kind} at ${plant.x}, ${plant.z} on ${ramp.id}`).toBe(false);
             for (const lot of map.buildings) expect(boxesOverlap(zone, placementBox(lot)), `${lot.edge} on ${ramp.id}`).toBe(false);
