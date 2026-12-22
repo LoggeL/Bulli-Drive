@@ -70,6 +70,8 @@ export const WORLD_UNIFORMS = {
     uTime: { value: 0 },
     // Lamps, lit windows and headlights: 0 by day, 1 after dusk
     uLamps: { value: 0 },
+    // 0 while the sun or its afterglow light the world, 1 once only the moon does
+    uNight: { value: 0 },
     // Weight of the sky's light on the ground against how bright the sky looks
     uShade: { value: 1 },
     // Least part of the sky's light that ground and walls take (daylight.ts skyShare)
@@ -124,6 +126,7 @@ export function applyLight(key: KeyLight, a: LightStage, b: LightStage, t: numbe
     WORLD_UNIFORMS.uShade.value = a.shade + (b.shade - a.shade) * t;
     WORLD_UNIFORMS.uSkyShare.value = a.skyShare + (b.skyShare - a.skyShare) * t;
     WORLD_UNIFORMS.uLamps.value = key.lamps;
+    WORLD_UNIFORMS.uNight.value = key.night;
 
     if (!ctx) return;
     const fogColor = WORLD_UNIFORMS.uFogColor.value;

@@ -123,6 +123,24 @@ describe('lights in the shaders', () => {
         expect(aLight.getW(19)).toBeGreaterThan(0);
     });
 
+    it('take the colour out of the dark by moonlight, not while the lamps come on at dusk', () => {
+        const chunks = THREE.ShaderChunk as unknown as Record<string, string>;
+        // Unlit materials use the chunk as well and must not meet the uniform
+        expect(chunks.opaque_fragment.trimStart()).toMatch(/^#ifdef BULLI_NIGHT\n[^]*bulliMoonlit\[ 0 \][^]*#endif/);
+        const night = new NightLights(new THREE.Scene(), 'mobile');
+        WORLD_UNIFORMS.uLamps.value = 1;
+        const moonlit = [0, 0.4, 1].map(share => {
+            WORLD_UNIFORMS.uNight.value = share;
+            night.update(camera(), new THREE.Vector3(), []);
+            return NIGHT_UNIFORMS.bulliMoonlit.value[0];
+        });
+        expect(moonlit).toEqual([0, 0.4, 1].map(Math.fround));
+        // Back to day: off again although nothing else is updated then
+        WORLD_UNIFORMS.uLamps.value = WORLD_UNIFORMS.uNight.value = 0;
+        night.update(camera(), new THREE.Vector3(), []);
+        expect(NIGHT_UNIFORMS.bulliMoonlit.value[0]).toBe(0);
+    });
+
     it('gives the beams to the nearest cars, the own one first, and not to hidden ones', () => {
         WORLD_UNIFORMS.uLamps.value = 1;
         const scene = new THREE.Scene(), cam = camera();

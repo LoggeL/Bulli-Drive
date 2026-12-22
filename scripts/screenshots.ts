@@ -157,6 +157,14 @@ async function place(page: Page, x: number, z: number, angle: number): Promise<v
         (window as unknown as { __bulliDebug: Debug }).__bulliDebug.placeLocalCar(x, z, angle), { x, z, angle });
 }
 
+// The server keeps the car of a closed page standing for a while: out of the
+// way, or the next player's car would stand inside it, in another paint
+async function leave(page: Page): Promise<void> {
+    await place(page, MAIN.x - 60, MAIN.z - 200, MAIN.yaw);
+    await sleep(600);
+    await page.context().close();
+}
+
 async function setCamera(page: Page, pose: CameraPose | null): Promise<void> {
     await page.evaluate(pose =>
         (window as unknown as { __bulliDebug: Debug }).__bulliDebug.setCameraOverride(pose), pose);
@@ -190,7 +198,11 @@ async function join(browser: Browser, contextOptions: BrowserContextOptions, bas
     page.on('console', message => { if (message.type() === 'error') log(`console.error: ${message.text()}`); });
 
     // The Bulli, as every view expects
-    await page.addInitScript(() => localStorage.setItem('bulli-car-type', 'bulli'));
+    await page.addInitScript(() => {
+        localStorage.setItem('bulli-car-type', 'bulli');
+        // Without a wish the server draws a paint at random
+        localStorage.setItem('bulli-paint', 'sea');
+    });
     await page.goto(pagePath);
     await page.locator('#loading-screen').waitFor({ state: 'detached', timeout: 90_000 });
     await page.locator('#splash-name-input').fill(name);
@@ -460,7 +472,7 @@ async function captureDesktop(browser: Browser, baseURL: string, options: Option
     // Avenue, the cross street ahead has to stay readable
     await chase('corner', [-400, -30, Math.PI / 4], 1500);
 
-    await page.context().close();
+    await leave(page);
 }
 
 async function captureMobile(browser: Browser, baseURL: string, options: Options, stats: ShotStats[]): Promise<void> {
@@ -475,7 +487,7 @@ async function captureMobile(browser: Browser, baseURL: string, options: Options
         await place(page, MAIN.x, MAIN.z, MAIN.yaw);
         await settle(page, 2500);
         await shoot(page, options.out, view, stats, true);
-        await page.context().close();
+        await leave(page);
     }
 }
 

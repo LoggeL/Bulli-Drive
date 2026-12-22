@@ -69,10 +69,13 @@ vec4 clouds( vec3 d, vec3 light, vec3 sky ) {
 	// where it changed, there would be a line across the sky
 	float steps = mix( float( CLOUD_STEPS_LOW ), float( CLOUD_STEPS ), smoothstep( 0.06, 0.42, d.y ) );
 	float stepLength = CLOUD_DEPTH / d.y / steps;
-	float dither = fract( 52.9829189 * fract( dot( gl_FragCoord.xy, vec2( 0.06711056, 0.00583715 ) ) ) );
+	// Four starts for the steps in a square of 2 x 2 pixels, averaged over it
+	// in main(): as good as four times the steps, and no pattern to see
+	vec2 place = mod( floor( gl_FragCoord.xy ), 2.0 );
+	float dither = place.x == place.y ? 0.125 + 0.75 * place.x : 0.375 + 0.25 * place.x;
+	dither += 0.25 * ( fract( 52.9829189 * fract( dot( floor( gl_FragCoord.xy * 0.5 ), vec2( 0.06711056, 0.00583715 ) ) ) ) - 0.5 );
 	// The noise is read as coarse as the steps are and the edges are drawn
-	// softer there, which leaves little for the dither to hide
-	dither = mix( 0.5, dither, 0.2 + 0.6 * smoothstep( 0.1, 0.45, d.y ) );
+	// softer there
 	float lod = log2( max( t0 * 0.14 + stepLength * 3.0, 1.0 ) );
 	float edge = 5.0 / ( 1.0 + stepLength * 2.2 );
 	// Forward scattering lights the rims in front of the sun
@@ -179,6 +182,8 @@ void main() {
 		float toSun = dot( d, uSunPlace );
 		#ifndef SKY_SIMPLE
 		vec4 cloud = clouds( d, uSunDir, air );
+		vec2 inner = 0.5 - mod( floor( gl_FragCoord.xy ), 2.0 );
+		cloud += dFdx( cloud ) * inner.x + dFdy( cloud ) * inner.y;
 		if ( uNight > 0.0 ) {
 			c += stars( d ) * uNight * smoothstep( 0.02, 0.3, d.y );
 			// The moon with its seas

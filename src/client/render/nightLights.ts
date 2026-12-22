@@ -27,6 +27,9 @@ export const NIGHT = {
     ownBeam: 2,
     beamColor: [1, 0.93, 0.82] as const,
     beamReach: 60,
+    // Colour that is lost in the dark, from full at `dark` to none at `bright`
+    // (light of the strongest channel)
+    colors: { grey: 0.6, dark: 0.02, bright: 0.2 },
     // Pools and glows are drawn up to here (m)
     sight: { desktop: 1400, mobile: 260, software: 0 } as Record<RenderTier, number>,
     glows: 420,
@@ -56,6 +59,8 @@ const BEAM_SLOTS = Math.max(...Object.values(NIGHT.beams));
 // (lamps on 0..1, number of lamps, number of beams, the sky as bright as it
 // looks against its light on the ground, see patchMirrorLight)
 const NIGHT_STATE = new Float32Array([0, 0, 0, 1]);
+// 0 day, 1 only the moon lights the world
+const MOONLIT = new Float32Array(1);
 // View space position and strength
 const LAMP_AT = new Float32Array(LAMP_SLOTS * 4);
 // View space position and strength, forward axis, up axis
@@ -64,6 +69,7 @@ const BEAM_TO = new Float32Array(BEAM_SLOTS * 3);
 const BEAM_UP = new Float32Array(BEAM_SLOTS * 3);
 export const NIGHT_UNIFORMS = {
     bulliNight: { value: NIGHT_STATE },
+    bulliMoonlit: { value: MOONLIT },
     bulliLampAt: { value: LAMP_AT },
     bulliBeamAt: { value: BEAM_AT },
     bulliBeamTo: { value: BEAM_TO },
@@ -78,6 +84,7 @@ const LIT_SHADERS = ['standard', 'physical', 'lambert', 'phong', 'toon'] as cons
 export const NIGHT_DECLARATION = `#ifndef BULLI_NIGHT
 #define BULLI_NIGHT
 uniform vec4 bulliNight;
+uniform float bulliMoonlit[ 1 ];
 #endif`;
 
 /** What a mirrored direction (its height `up`) is worth of the environment map. */
@@ -106,6 +113,26 @@ function patchMirrorLight(chunks: Record<string, string>): void {
     )}`;
 }
 
+/**
+ * In the dark the eye sees shapes, hardly colours: what only the moon lights
+ * turns greyer, whatever a lamp reaches or glows itself keeps its colour.
+ * Without this the sea shines turquoise at midnight. BULLI_NIGHT_COLOR says
+ * how much of its colour a material keeps for itself (0..1): cars are told
+ * apart by theirs.
+ */
+function patchNightColors(chunks: Record<string, string>): void {
+    const { grey, dark, bright } = NIGHT.colors;
+    // Materials without lights share the chunk, but not the uniform
+    chunks.opaque_fragment = /* glsl */`#ifdef BULLI_NIGHT
+	#ifndef BULLI_NIGHT_COLOR
+	#define BULLI_NIGHT_COLOR 0.0
+	#endif
+	outgoingLight = mix( outgoingLight, vec3( dot( outgoingLight, vec3( 0.2126, 0.7152, 0.0722 ) ) ),
+		( 1.0 - BULLI_NIGHT_COLOR ) * bulliMoonlit[ 0 ] * ${grey.toFixed(2)} * ( 1.0 - smoothstep( ${dark.toFixed(3)}, ${bright.toFixed(3)}, max( outgoingLight.r, max( outgoingLight.g, outgoingLight.b ) ) ) ) );
+#endif
+${chunks.opaque_fragment}`;
+}
+
 /** Patches the lamps and beams into three's light chunks, before any material compiles. */
 export function patchNightLights(tier: RenderTier): boolean {
     const chunks = THREE.ShaderChunk as unknown as Record<string, string>;
@@ -115,6 +142,7 @@ export function patchNightLights(tier: RenderTier): boolean {
     const lamps = NIGHT.lamps[tier], beams = NIGHT.beams[tier];
     chunks.lights_pars_begin = `${NIGHT_DECLARATION}\n${chunks.lights_pars_begin}`;
     patchMirrorLight(chunks);
+    patchNightColors(chunks);
     if (!lamps) {
         chunks.lights_fragment_end = `${MARKER} (none)\n${chunks.lights_fragment_end}`;
         return true;
@@ -235,6 +263,7 @@ export class NightLights {
         const on = WORLD_UNIFORMS.uLamps.value;
         NIGHT_STATE[0] = on;
         NIGHT_STATE[3] = 1 / WORLD_UNIFORMS.uShade.value;
+        MOONLIT[0] = WORLD_UNIFORMS.uNight.value;
         if (this.sprites) this.sprites.mesh.visible = on > 0;
         this.nearest.length = this.beamCount = 0;
         if (on <= 0) return;

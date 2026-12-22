@@ -71,6 +71,8 @@ vec3 carMirror( vec3 light, vec3 dir, float roughness ) {
 
 function patchMirror(shader: Shader): void {
     shader.uniforms.uNoise = WORLD_UNIFORMS.uNoise;
+    // The paint stays recognizable by moonlight (nightLights.ts patchNightColors)
+    shader.fragmentShader = `#define BULLI_NIGHT_COLOR 0.75\n${shader.fragmentShader}`;
     // The first radiance read is the one of the plain reflection
     const chunk = THREE.ShaderChunk.envmap_physical_pars_fragment;
     shader.fragmentShader = shader.fragmentShader.replace('#include <envmap_physical_pars_fragment>', `${NIGHT_DECLARATION}
@@ -83,7 +85,7 @@ ${chunk.replace('return envMapColor.rgb *', 'return carMirror( envMapColor.rgb, 
 
 function patchPaint(material: THREE.Material): void {
     material.onBeforeCompile = patchMirror;
-    material.customProgramCacheKey = () => 'bulli-car-paint-v1';
+    material.customProgramCacheKey = () => 'bulli-car-paint-v2';
 }
 
 /**
@@ -104,7 +106,7 @@ function patchGlass(material: THREE.Material): void {
             gl_FragColor.a = mix( gl_FragColor.a, 1.0, fresnelGlass * 0.8 );
             #endif`);
     };
-    material.customProgramCacheKey = () => 'bulli-car-glass-v3';
+    material.customProgramCacheKey = () => 'bulli-car-glass-v4';
 }
 
 // The coloured lenses alight, and how bright they get at most. The tone curve
@@ -164,7 +166,7 @@ function patchAtlas(material: THREE.Material): void {
                     }
                 }`);
     };
-    material.customProgramCacheKey = () => 'bulli-car-atlas-lamps-v4';
+    material.customProgramCacheKey = () => 'bulli-car-atlas-lamps-v5';
 }
 
 /** Installs the game's shader patch of a car material (once per material object). */
