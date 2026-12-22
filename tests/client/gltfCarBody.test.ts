@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as THREE from 'three';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { DRAW_ORDER } from '../../src/client/render/drawOrder.js';
 import type { RenderTier } from '../../src/client/effects/renderQuality.js';
 import { VEHICLE_CLASSES } from '../../src/shared/sim/vehicleClasses.js';
 
@@ -80,6 +81,15 @@ describe('the GLB car bodies', () => {
     beforeAll(async () => {
         await models.preload([0, 1, 2]);
         expect(models.status).toBe('ready');
+    });
+
+    it('draws its solid parts after the contact shadow, or the tyres darken with the ground', () => {
+        const solid = (mesh: THREE.Mesh) => !(mesh.material as THREE.Material).transparent;
+        const parts = meshes(new CarModel(0x3366aa, 'bulli'));
+        expect(parts.filter(solid).length).toBeGreaterThan(0);
+        for (const part of parts.filter(solid)) expect(part.renderOrder, part.name).toBeGreaterThan(DRAW_ORDER.contactShadow);
+        // The glass sorts by distance with the other glass and the smoke
+        for (const part of parts.filter(part => !solid(part))) expect(part.renderOrder, part.name).toBe(0);
     });
 
     it('scales every type uniformly to the size of docs/cars.md, inside its sim hull', () => {

@@ -1,9 +1,6 @@
 {
   "global": {
     "GRAVITY": 9.81,
-    "G_SLOPE": 9.81,
-    "G_TIRE": 9.81,
-    "DRIVE_EXP": 1.1,
     "SUSP_BUMP": 0.75,
     "SUSP_REBOUND": 1.25,
     "BUMP_FROM": 0.55,

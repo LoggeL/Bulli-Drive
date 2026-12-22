@@ -11,8 +11,9 @@ import { heightAt } from '../src/shared/map/heightfield.js';
 // does in the sandbox (drive-*). Needs a build.
 //
 //   npm run build && npx tsx scripts/carview.ts --out=<dir> --port=<port>
-//       [--only=a,b] [--fake] [--traffic] [--car=bulli]
+//       [--only=a,b] [--fake] [--traffic] [--car=bulli] [--time=15]
 //
+// --time holds the clock of the day at this hour.
 // --traffic lets the server's traffic drive (off otherwise, as in every E2E
 // run) and adds the traffic views.
 // --fake loads scripts/carview/fakeChassis.js into the page: stand-in values
@@ -26,6 +27,7 @@ const args = new Map(process.argv.slice(2).map(arg => {
 const out = args.get('out') ?? 'screenshots/carview';
 const port = Number(args.get('port') ?? 8310);
 const only = args.get('only')?.split(',');
+const time = Number(args.get('time') ?? 15);
 const fake = args.has('fake');
 const withTraffic = args.has('traffic');
 const want = (name: string) => !only || only.some(part => name === part || (part.endsWith('*') && name.startsWith(part.slice(0, -1))));
@@ -64,7 +66,7 @@ async function join(browser: Browser, options: BrowserContextOptions, car = 'bul
         localStorage.setItem('bulli-car-type', car);
         localStorage.setItem('bulli-map-id', mapId);
     }, [car, mapId] as const);
-    await page.goto('/?e2e=1');
+    await page.goto(`/?e2e=1&time=${time}`);
     await page.locator('#loading-screen').waitFor({ state: 'detached', timeout: 90_000 });
     await page.locator('#splash-name-input').fill('Carview');
     const press = (selector: string) => (options.hasTouch ? page.locator(selector).tap() : page.locator(selector).click());
@@ -298,7 +300,7 @@ async function drives(browser: Browser, options: BrowserContextOptions, prefix: 
     page.on('pageerror', error => log(`page error: ${error.message}`));
     await page.addInitScript('window.__name = value => value;');
     await page.addInitScript(car => localStorage.setItem('bulli-car-type', car), args.get('car') ?? 'bulli');
-    await page.goto('/?sandbox=1&e2e=1');
+    await page.goto(`/?sandbox=1&e2e=1&time=${time}`);
     await page.waitForFunction(() => (window as any).__bulliDebug?.snapshot().local, undefined, { timeout: 90_000 });
     await page.locator('#splash-name-input').fill('Carview');
     await page.locator('#start-btn').click();

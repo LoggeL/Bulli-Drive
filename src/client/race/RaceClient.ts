@@ -19,7 +19,7 @@ import { GhostCar } from './GhostCar.js';
 import { GhostPlayback } from './ghostPlayback.js';
 import { arrowDegrees, RaceModel, type GhostMessage } from './raceModel.js';
 import { initRaceUi, renderHud, renderLobby, renderResults, type ArrowView } from './raceUi.js';
-import { lampsFor, TrackDressing } from './TrackDressing.js';
+import { lampsFor, showMapRamps, TrackDressing } from './TrackDressing.js';
 
 // The race on the client (docs/phase-2-design.md, 17): the race and time
 // trial rooms' messages and events into the model, the prediction with
@@ -113,6 +113,7 @@ class RaceClient {
         setWorldOverride(null);
         this.dressing?.dispose();
         this.dressing = null;
+        showMapRamps(null);
         setMinimapTrack(null);
         inputManager.setRaceTouch(false);
         netDriver.beforeSample = null;
@@ -133,6 +134,7 @@ class RaceClient {
             this.dressing = new TrackDressing(track);
             state.scene?.add(this.dressing.group);
         }
+        showMapRamps(track.id);
         setMinimapTrack(track);
     }
 

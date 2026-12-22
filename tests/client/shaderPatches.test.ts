@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { MAP_REGISTRY } from '../../src/shared/map/registry.js';
-import { installGrade, installHeightFog } from '../../src/client/render/look.js';
-import { patchReflectionBend, patchShadowChunks, patchShadowFilter } from '../../src/client/render/lighting.js';
+import { installGrade, installHeightFog, WORLD_UNIFORMS } from '../../src/client/render/look.js';
+import { patchReflectionBend } from '../../src/client/render/lighting.js';
+import { patchShadowChunks, patchShadowFilter, SHADOW_UNIFORMS } from '../../src/client/render/shadows.js';
 import { patchWorldMaterial } from '../../src/client/world/materials.js';
 import { groundUniforms } from '../../src/client/world/groundGlsl.js';
 import { createRoadMaterial } from '../../src/client/world/roads.js';
@@ -32,12 +33,19 @@ function count(text: string, part: string): number {
 }
 
 describe('shader patches against the installed three.js', () => {
-    it('wraps ACES with the grade and moves the fog before tone mapping', () => {
-        installGrade();
+    it('puts the tone curve into AgX and moves the fog before tone mapping', () => {
+        expect(installGrade()).toBe(true);
         installHeightFog();
-        // The original ACES is renamed and the graded one defined once
-        expect(count(chunks.tonemapping_pars_fragment, 'vec3 ACESFilmicToneMappingBase( vec3 color ) {')).toBe(1);
-        expect(count(chunks.tonemapping_pars_fragment, 'vec3 ACESFilmicToneMapping( vec3 color ) {')).toBe(1);
+        // The world is tone mapped with AgX since the light follows the day
+        // (it was ACES with a golden grade): the curve sits between AgX's
+        // contrast and its outset matrix, once, also after a second call
+        const patched = chunks.tonemapping_pars_fragment;
+        const agx = patched.slice(patched.indexOf('vec3 AgXToneMapping('));
+        const curve = agx.indexOf('// bulli: tone curve');
+        expect(curve).toBeGreaterThan(agx.indexOf('agxDefaultContrastApprox( color );'));
+        expect(curve).toBeLessThan(agx.indexOf('color = AgXOutsetMatrix * color;'));
+        expect(installGrade()).toBe(true);
+        expect(chunks.tonemapping_pars_fragment).toBe(patched);
         // Height fog mixed in linear HDR right before tone mapping, three's
         // own fog after it switched off
         expect(chunks.tonemapping_fragment.indexOf('bulliFogAmount')).toBeGreaterThanOrEqual(0);
@@ -60,15 +68,24 @@ describe('shader patches against the installed three.js', () => {
     it('fades the sun shadow at the call site of getShadow', () => {
         expect(patchShadowChunks()).toBe(true);
         const lights = chunks.lights_fragment_begin;
-        // The only directional shadow lookup is the patched one: edge fade
-        // for all, grazing and distance fade for the terrain
+        // The only lookups are the patched ones, near and far map: change
+        // over at the edge for all, grazing and distance fade for the terrain
         expect(count(lights, 'getShadow( directionalShadowMap[ i ]')).toBe(1);
-        expect(lights).toContain('bulliShadowEdge');
+        expect(count(lights, 'getShadow( directionalShadowMap[')).toBe(2);
+        expect(lights).toContain('bulliEdge');
         expect(lights).toContain('BULLI_GRAZING_SHADOW_FADE');
         expect(lights).toContain('directLight.color *= bulliShadow;');
         // Applying it twice changes nothing
         expect(patchShadowChunks()).toBe(true);
         expect(chunks.lights_fragment_begin).toBe(lights);
+        // Every program with the lookup declares its uniforms and has them:
+        // the same objects, since three hands typed arrays on as they are
+        expect(count(chunks.lights_pars_begin, 'uniform vec4 bulliShadowAtlas;')).toBe(1);
+        for (const name of ['standard', 'physical', 'lambert'] as const) {
+            const uniforms = THREE.UniformsUtils.clone(THREE.ShaderLib[name].uniforms) as Record<string, THREE.IUniform>;
+            expect(uniforms.bulliShadowFar.value, name).toBe(SHADOW_UNIFORMS.bulliShadowFar.value);
+            expect(uniforms.bulliShadowAtlas.value, name).toBe(SHADOW_UNIFORMS.bulliShadowAtlas.value);
+        }
     });
 
     it('bends the environment reflection by roughness squared', () => {
@@ -92,7 +109,8 @@ describe('shader patches against the installed three.js', () => {
             normal: 'normal = normalize( normal ); // test-normal',
             rough: 'roughnessFactor *= 1.0; // test-rough',
             metal: 'metalnessFactor *= 1.0; // test-metal',
-            emissive: 'totalEmissiveRadiance *= 1.0; // test-emissive'
+            emissive: 'totalEmissiveRadiance *= 1.0; // test-emissive',
+            light: 'reflectedLight.indirectSpecular *= 1.0; // test-light'
         });
         const shader = {
             vertexShader: THREE.ShaderLib.standard.vertexShader,
@@ -117,6 +135,9 @@ describe('shader patches against the installed three.js', () => {
         expect(f).toContain('// test-rough'); // roughnessmap_fragment
         expect(f).toContain('// test-metal'); // metalnessmap_fragment
         expect(f).toContain('// test-emissive'); // emissivemap_fragment
+        // After the lights, before the ambient occlusion
+        expect(f.indexOf('// test-light')).toBeGreaterThan(f.indexOf('#include <lights_fragment_end>'));
+        expect(f.indexOf('// test-light')).toBeLessThan(f.indexOf('#include <aomap_fragment>'));
         expect(f).toContain('backLight'); // emissivemap_fragment (translucency)
         expect(f).toContain('// test-normal'); // normal_fragment_maps
         expect(f).toContain('nonPerturbedNormal = normal;'); // normal_fragment_begin (cards)
@@ -127,10 +148,11 @@ describe('shader patches against the installed three.js', () => {
         // The material's own envMapIntensity reaches the image based light:
         // the define comes before the functions that read the uniform, and
         // the value follows the material
-        const define = f.indexOf('#define envMapIntensity bulliEnvMapIntensity');
+        const define = f.indexOf('#define envMapIntensity max( bulliEnvMapIntensity, uSkyShare )');
         expect(define).toBeGreaterThanOrEqual(0);
         expect(define).toBeLessThan(f.indexOf('#include <envmap_physical_pars_fragment>'));
         const uniforms = shader.uniforms as Record<string, THREE.IUniform>;
+        expect(uniforms.uSkyShare).toBe(WORLD_UNIFORMS.uSkyShare);
         expect(uniforms.bulliEnvMapIntensity.value).toBe(0.55);
         material.envMapIntensity = 0.3;
         expect(uniforms.bulliEnvMapIntensity.value).toBe(0.3);

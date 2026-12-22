@@ -2,11 +2,13 @@ import type * as THREE from 'three';
 import type { MapData } from '../../shared/map/mapData.js';
 import type { RoomKind } from '../../shared/protocol.js';
 import { FetchTally } from '../assets/fetchTally.js';
-import { applyMapAtmosphere, lightingTier } from '../render/lighting.js';
+import { heightAt } from '../../shared/map/heightfield.js';
+import { applyMapAtmosphere, lightingTier, setStreetLights } from '../render/lighting.js';
 import { state } from '../state.js';
 import { clearColliderTags } from './colliderTags.js';
 import { loadKit, type KitCatalog } from './kit.js';
 import { MapWorld } from './mapWorld.js';
+import { lanternOf } from './streetFurniture.js';
 import { worldMaterials } from './worldMaterials.js';
 import { WORLD_QUALITY, worldDetailFor, type WorldDetail } from './worldQuality.js';
 
@@ -67,6 +69,7 @@ export function buildMapWorld(map: MapData): MapWorld {
     const tier = lightingTier();
     detail = worldDetailFor(tier, typeof window === 'undefined' ? '' : window.location.search);
     applyMapAtmosphere(map.atmosphere);
+    setStreetLights(map.furniture.flatMap(piece => lanternOf(piece, heightAt(map.hf, piece.x, piece.z)) ?? []));
     world = new MapWorld(map, tier, worldMaterials(), WORLD_QUALITY[detail], state.renderer ?? null);
     state.scene.add(world.group);
     const built = world;

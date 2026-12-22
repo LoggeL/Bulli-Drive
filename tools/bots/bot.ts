@@ -38,7 +38,8 @@ import {
 } from '../../src/shared/protocol.js';
 import { raceGhostFloor, raceInputFilter, racePhaseAt } from '../../src/shared/race/inputFilter.js';
 import { LineDriver, type TrafficCar } from '../../src/shared/race/lineDriver.js';
-import { createCourse, createRaceProgress, trackLine, type Course, type RaceProgress } from '../../src/shared/race/progress.js';
+import { createBotCourse } from '../../src/shared/race/drivingLine.js';
+import { createRaceProgress, trackLine, type Course, type RaceProgress } from '../../src/shared/race/progress.js';
 import { createRaceWorld } from '../../src/shared/race/raceWorld.js';
 import { trackDef } from '../../src/shared/race/tracks/index.js';
 import type { BotLevel, RacePhase, TrackId } from '../../src/shared/race/types.js';
@@ -567,7 +568,7 @@ export class Bot {
             p.filterInput = (tick, input) => { raceInputFilter(this.phaseAt(tick), tick, this.race.state?.startTick ?? null, input); };
             p.ghostFloor = (tick, car) => { raceGhostFloor(this.phaseAt(tick), tick, this.race.state?.startTick ?? null, car); };
         }
-        if ((!before || before.trackId !== state.trackId) && this.map) this.raceCourse = createCourse(trackDef(this.map, state.trackId), undefined, this.map.simWorld.surfaceAt, this.map.simWorld.terrainHeight);
+        if ((!before || before.trackId !== state.trackId) && this.map) this.raceCourse = createBotCourse(trackDef(this.map, state.trackId), this.raceWorld(state.trackId));
         if (state.phase === 'countdown' && state.startTick !== null && this.raceDriverFor !== state.startTick) {
             this.raceDriverFor = state.startTick;
             this.raceDriver = null;

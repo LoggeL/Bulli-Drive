@@ -76,13 +76,13 @@ export function surfacePhysics(surface: number): SurfacePhysics {
 }
 
 /** Effective tyre grip multiplier on `surface` for vehicle params `p`. */
-export function surfaceGrip(surface: number, p: VehicleParams): number {
+export function surfaceGrip(surface: number, p: Pick<VehicleParams, 'offroadGrip'>): number {
     const props = surfacePhysics(surface);
     return props.paved ? props.grip : props.grip * p.offroadGrip;
 }
 
 /** Effective rolling resistance (m/s²) on `surface` for vehicle params `p`. */
-export function surfaceRoll(surface: number, p: VehicleParams): number {
+export function surfaceRoll(surface: number, p: Pick<VehicleParams, 'offroadDrag'>): number {
     const props = surfacePhysics(surface);
     return props.paved ? 0 : props.roll * p.offroadDrag;
 }

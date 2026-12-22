@@ -1,52 +1,30 @@
 import * as THREE from 'three';
 import { lookAzimuth } from '../../shared/map/lighting.js';
+import { sunAt } from '../../shared/map/daylight.js';
 import { MAP_REGISTRY, type MapAtmosphereSpec } from '../../shared/map/registry.js';
+import type { Rgb } from './atmosphere.js';
+import type { KeyLight, LightStage } from './daylight.js';
 
-const DEFAULT_BULLI_BAY = MAP_REGISTRY['bulli-bay'].atmosphere;
-
-// The realistic, calm sunset look of the world (graphics G1), extended for
-// multi-map uniform-driven atmosphere (Bulli Bay sunset, Portes du Bulli alpine
-// alpenglow, Kiesgrube warm quarry amber, Logge's Discovery World molten-ember
-// twilight). Height fog reads live WORLD_UNIFORMS so switching maps never
-// requires recompiling world shaders.
+// The look of the world: a calm, natural photo of the Californian coast.
+// Sun, sky, haze and shadow light come from one model of the air and follow
+// the time of day (daylight.ts, atmosphere.ts); this module hands them to the
+// shaders. All of it runs through WORLD_UNIFORMS, so neither a map switch nor
+// the passing day recompiles a program.
 //
-// Colors are linear (they may exceed 1: fog in the sun direction is HDR).
+// Colors are linear and may exceed 1 (HDR); tone mapping is AgX with a little
+// contrast and saturation, neutral white (docs/world-look.md).
 
 export const LOOK = {
-    // Degrees above the horizon and direction the sun shines from (0 = +z,
-    // 90 = +x): Bulli Bay's evening sun over the Pacific (compass 285°, 17°).
-    sunElevation: DEFAULT_BULLI_BAY.sunElevation,
-    sunAzimuth: lookAzimuth(DEFAULT_BULLI_BAY.sunAzimuth),
-    sunColor: 0xffbd88,
-    sunIntensity: 3.9,
-    exposure: 1.0,
-    // Tone mapping grade (installGrade)
-    hueKeep: 0.45,
-    saturation: 1.06,
-    // Height fog: density, height falloff (1/m), start distance (m), maximum
-    fog: { density: 0.0006, heightFalloff: 0.007, start: 100, max: 0.85 },
-    fogColor: [0.6, 0.52, 0.46] as const,
-    // Fog color looking into the sun (HDR)
-    fogSunColor: [1.25, 0.56, 0.2] as const,
-    // Sky gradient: zenith and the peach band between horizon and zenith
-    zenith: [0.09, 0.17, 0.4] as const,
-    skyMid: [0.76, 0.53, 0.42] as const,
-    // Clouds: lit from below near the sun, beige to the side, grey above
-    cloudSun: [3.2, 1.6, 0.62] as const,
-    cloudFar: [1.18, 0.76, 0.6] as const,
-    cloudTop: [0.44, 0.41, 0.42] as const,
-    cloud: 1.0,
-    cloudCoverage: 0.0,
-    sunDisk: 30,
-    // Lower half of the environment map (Victoria sunset ground, warm graded)
-    groundTint: [1.5, 0.86, 0.5] as const,
-    groundGain: 1.2,
-    // Constant ground color of the environment map without the HDRI (phones)
-    groundFallback: [0.35, 0.3, 0.26] as const,
-    // Fill light without the environment map (software tier)
-    hemiSky: 0xd4c0ae,
-    hemiGround: 0x6b5446,
-    hemiIntensity: 1.35
+    exposure: 1.4,
+    // Tone curve on AgX (installGrade): contrast as a power, saturation, and
+    // the highlights (from..to of the curve's 0..1) lifted by a share of what
+    // is left up to white: AgX squeezes them so much that sand, concrete and
+    // dry grass come out equally bright, and clouds grey
+    contrast: 1.2,
+    highlights: { lift: 0.6, from: 0.45, to: 0.95 },
+    saturation: 1.14,
+    // Haze takes the blue of the distance first and the red last, as clear air does
+    hazeSpectrum: [0.72, 1, 1.45] as const
 };
 
 /** Computes the unit vector from the scene towards the sun for compass azimuth & elevation (degrees). */
@@ -60,222 +38,154 @@ export function sunDirectionFor(compassAzimuthDeg: number, elevationDeg: number,
     ).normalize();
 }
 
-/** Unit vector from the scene towards the sun (default: Bulli Bay). */
-export const SUN_DIRECTION = sunDirectionFor(DEFAULT_BULLI_BAY.sunAzimuth, DEFAULT_BULLI_BAY.sunElevation);
+const DEFAULT_SPEC = MAP_REGISTRY['bulli-bay'].atmosphere;
+const DEFAULT_SUN = sunAt(DEFAULT_SPEC.sunPath, DEFAULT_SPEC.hour);
+
+/** Unit vector from the scene towards the sun at Bulli Bay's fixed hour. */
+export const SUN_DIRECTION = sunDirectionFor(DEFAULT_SUN.azimuth, DEFAULT_SUN.elevation);
 
 const glslFloat = (value: number) => (Number.isInteger(value) ? value.toFixed(1) : String(value));
 
+// Intensity of the sun the world's emissive leaf light was tuned for
+const LEAF_LIGHT = 3.9;
+
 /**
  * Uniforms shared by the world materials, height fog and the sky (one object
- * each, so updating a map's atmosphere reaches every compiled program with zero
+ * each, so updating the light reaches every compiled program with zero
  * shader recompilation).
  */
 export const WORLD_UNIFORMS = {
+    // Direction to and color of the key light: the sun, at night the moon.
+    // The color is relative to a day's sun, so it dims with the light.
     uSunDir: { value: SUN_DIRECTION.clone() },
-    uSunColor: { value: new THREE.Color(LOOK.sunColor) },
-    uFogColor: { value: new THREE.Color().setRGB(...LOOK.fogColor) },
-    uFogSunColor: { value: new THREE.Color().setRGB(...LOOK.fogSunColor) },
-    uFogDensity: { value: LOOK.fog.density },
-    uFogHeightFalloff: { value: LOOK.fog.heightFalloff },
-    uFogStart: { value: LOOK.fog.start },
-    uFogMax: { value: LOOK.fog.max },
+    uSunColor: { value: new THREE.Color(1, 0.88, 0.72) },
+    uFogColor: { value: new THREE.Color(0.5, 0.62, 0.75) },
+    // Haze color looking into the sun (HDR)
+    uFogSunColor: { value: new THREE.Color(0.9, 0.95, 1) },
+    // Direction to that glow on the horizon, and how narrow it is (daylight.ts LightStage.fogSpread)
+    uGlowDir: { value: SUN_DIRECTION.clone() },
+    uFogSpread: { value: 9 },
+    uFogDensity: { value: 1 / DEFAULT_SPEC.hazeLength },
+    uFogHeightFalloff: { value: DEFAULT_SPEC.hazeFalloff },
+    uFogStart: { value: DEFAULT_SPEC.hazeStart },
+    uFogMax: { value: DEFAULT_SPEC.hazeMax },
     // Tileable macro noise (generated/world_noise), assigned once it loaded
     uNoise: { value: null as THREE.Texture | null },
-    uTime: { value: 0 }
+    uTime: { value: 0 },
+    // Lamps, lit windows and headlights: 0 by day, 1 after dusk
+    uLamps: { value: 0 },
+    // 0 while the sun or its afterglow light the world, 1 once only the moon does
+    uNight: { value: 0 },
+    // Weight of the sky's light on the ground against how bright the sky looks
+    uShade: { value: 1 },
+    // Least part of the sky's light that ground and walls take (daylight.ts skyShare)
+    uSkyShare: { value: 0 },
+    // Light of the whole sky on level ground (irradiance)
+    uSkyLight: { value: new THREE.Color(0.3, 0.45, 0.8) }
 };
 
-export interface BiomeSkyTuning {
-    fogDensity: number;
-    fogHeightFalloff: number;
-    fogStart: number;
-    fogMax: number;
-    fogColor: [number, number, number];
-    fogSunColor: [number, number, number];
-    zenith: [number, number, number];
-    skyMid: [number, number, number];
-    cloudSun: [number, number, number];
-    cloudFar: [number, number, number];
-    cloudTop: [number, number, number];
-    cloudCoverage: number;
-    groundTint: [number, number, number];
-    groundGain: number;
-}
-
-const _tmpColor = new THREE.Color();
-function hexToLinearRgb(hex: number, scale = 1): [number, number, number] {
-    _tmpColor.setHex(hex, THREE.SRGBColorSpace);
-    return [_tmpColor.r * scale, _tmpColor.g * scale, _tmpColor.b * scale];
-}
-
-/**
- * Derives calibrated linear HDR sky & height-fog parameters from a map's
- * MapAtmosphereSpec. Bulli Bay ('coastal') preserves the exact G1 golden sunset
- * calibration; alpine, quarry, and forge each get a distinct vivid atmosphere.
- */
-export function atmosphereTuningFor(spec: MapAtmosphereSpec): BiomeSkyTuning {
-    const span = Math.max(200, spec.fogFar - spec.fogNear);
-    if (spec.biome === 'coastal') {
-        return {
-            fogDensity: LOOK.fog.density,
-            fogHeightFalloff: LOOK.fog.heightFalloff,
-            fogStart: LOOK.fog.start,
-            fogMax: LOOK.fog.max,
-            fogColor: [...LOOK.fogColor],
-            fogSunColor: [...LOOK.fogSunColor],
-            zenith: [...LOOK.zenith],
-            skyMid: [...LOOK.skyMid],
-            cloudSun: [...LOOK.cloudSun],
-            cloudFar: [...LOOK.cloudFar],
-            cloudTop: [...LOOK.cloudTop],
-            cloudCoverage: LOOK.cloudCoverage,
-            groundTint: [...LOOK.groundTint],
-            groundGain: LOOK.groundGain
-        };
-    }
-    if (spec.biome === 'alpine') {
-        return {
-            fogDensity: 0.00046 * (590 / span),
-            fogHeightFalloff: 0.0042,
-            fogStart: spec.fogNear,
-            fogMax: 0.72,
-            fogColor: hexToLinearRgb(spec.fogColor, 0.92),
-            fogSunColor: hexToLinearRgb(spec.skyGlow, 1.35),
-            zenith: hexToLinearRgb(spec.skyZenith, 0.95),
-            skyMid: hexToLinearRgb(spec.skyHorizon, 0.95),
-            cloudSun: [2.8, 2.25, 1.85],
-            cloudFar: [1.32, 1.35, 1.45],
-            cloudTop: [0.68, 0.74, 0.85],
-            cloudCoverage: 0.08,
-            groundTint: [0.95, 1.05, 1.18],
-            groundGain: 1.15
-        };
-    }
-    if (spec.biome === 'quarry') {
-        return {
-            fogDensity: 0.00072 * (450 / span),
-            fogHeightFalloff: 0.0085,
-            fogStart: spec.fogNear,
-            fogMax: 0.78,
-            fogColor: hexToLinearRgb(spec.fogColor, 0.85),
-            fogSunColor: hexToLinearRgb(spec.skyGlow, 1.45),
-            zenith: hexToLinearRgb(spec.skyZenith, 0.85),
-            skyMid: hexToLinearRgb(spec.skyHorizon, 0.88),
-            cloudSun: [3.0, 1.95, 0.95],
-            cloudFar: [1.25, 0.96, 0.7],
-            cloudTop: [0.58, 0.52, 0.48],
-            cloudCoverage: -0.05,
-            groundTint: [1.35, 0.95, 0.62],
-            groundGain: 1.15
-        };
-    }
-    // 'forge': Logge's Discovery World — molten-ember twilight over deep indigo zenith
-    return {
-        fogDensity: 0.00058 * (540 / span),
-        fogHeightFalloff: 0.006,
-        fogStart: spec.fogNear,
-        fogMax: 0.8,
-        // Keep distant valley haze moody plum-amber without crushing visibility
-        fogColor: hexToLinearRgb(spec.fogColor, 1.45),
-        fogSunColor: hexToLinearRgb(spec.skyGlow, 1.65),
-        zenith: hexToLinearRgb(spec.skyZenith, 1.1),
-        skyMid: hexToLinearRgb(spec.skyHorizon, 0.85),
-        cloudSun: [3.4, 1.35, 0.36],
-        cloudFar: [1.12, 0.56, 0.52],
-        cloudTop: [0.34, 0.28, 0.44],
-        cloudCoverage: 0.05,
-        groundTint: [1.42, 0.78, 0.48],
-        groundGain: 1.18
-    };
-}
-
-export interface AtmosphereContext {
+export interface LightContext {
     scene: THREE.Scene;
     sun?: THREE.DirectionalLight;
     hemi?: THREE.HemisphereLight;
     renderer?: THREE.WebGLRenderer;
-    sky?: { applyAtmosphere?: (spec: MapAtmosphereSpec) => void };
+}
+
+/** The haze of a map: how thick, where it starts, how it thins with height. */
+export function applyHaze(spec: MapAtmosphereSpec): void {
+    WORLD_UNIFORMS.uFogDensity.value = 1 / spec.hazeLength;
+    WORLD_UNIFORMS.uFogHeightFalloff.value = spec.hazeFalloff;
+    WORLD_UNIFORMS.uFogStart.value = spec.hazeStart;
+    WORLD_UNIFORMS.uFogMax.value = spec.hazeMax;
+}
+
+const lerpColor = (target: THREE.Color, a: Rgb, b: Rgb, t: number, scale = 1) => target.setRGB(
+    (a[0] + (b[0] - a[0]) * t) * scale, (a[1] + (b[1] - a[1]) * t) * scale, (a[2] + (b[2] - a[2]) * t) * scale
+);
+
+/** Splits an HDR color into a light's color (largest channel 1) and intensity. */
+export function setLight(light: { color: THREE.Color; intensity: number }, rgb: Rgb): void {
+    const peak = Math.max(rgb[0], rgb[1], rgb[2]);
+    light.intensity = peak;
+    if (peak > 0) light.color.setRGB(rgb[0] / peak, rgb[1] / peak, rgb[2] / peak);
+}
+
+/** The glow in the haze stands on the horizon below the sun, also once that has set; it is gone by the time the moon takes over. */
+export function placeGlow(key: KeyLight, target: THREE.Vector3): void {
+    sunDirectionFor(key.sunAzimuth, 0, target);
 }
 
 /**
- * Applies a map's atmospheric lighting, fog, exposure, and sky preset live via
- * WORLD_UNIFORMS (zero shader recompiles on map switch).
+ * Puts the light of a moment into the uniforms, the lights and the scene:
+ * the key light as it is now, sky and haze between two stages of the day.
  */
-export function applyMapAtmosphere(spec: MapAtmosphereSpec, ctx?: AtmosphereContext): void {
-    const tuning = atmosphereTuningFor(spec);
-    const sunDir = sunDirectionFor(spec.sunAzimuth, spec.sunElevation);
-
-    WORLD_UNIFORMS.uSunDir.value.copy(sunDir);
-    WORLD_UNIFORMS.uSunColor.value.setHex(spec.biome === 'coastal' ? LOOK.sunColor : spec.sunColor);
-    WORLD_UNIFORMS.uFogColor.value.setRGB(...tuning.fogColor);
-    WORLD_UNIFORMS.uFogSunColor.value.setRGB(...tuning.fogSunColor);
-    WORLD_UNIFORMS.uFogDensity.value = tuning.fogDensity;
-    WORLD_UNIFORMS.uFogHeightFalloff.value = tuning.fogHeightFalloff;
-    WORLD_UNIFORMS.uFogStart.value = tuning.fogStart;
-    WORLD_UNIFORMS.uFogMax.value = tuning.fogMax;
+export function applyLight(key: KeyLight, a: LightStage, b: LightStage, t: number, ctx?: LightContext): void {
+    sunDirectionFor(key.azimuth, key.elevation, WORLD_UNIFORMS.uSunDir.value);
+    WORLD_UNIFORMS.uSunColor.value.setRGB(...key.light).multiplyScalar(1 / LEAF_LIGHT);
+    placeGlow(key, WORLD_UNIFORMS.uGlowDir.value);
+    WORLD_UNIFORMS.uFogSpread.value = a.fogSpread + (b.fogSpread - a.fogSpread) * t;
+    lerpColor(WORLD_UNIFORMS.uFogColor.value, a.fog, b.fog, t);
+    lerpColor(WORLD_UNIFORMS.uFogSunColor.value, a.fogSun, b.fogSun, t);
+    lerpColor(WORLD_UNIFORMS.uSkyLight.value, a.ambient, b.ambient, t);
+    WORLD_UNIFORMS.uShade.value = a.shade + (b.shade - a.shade) * t;
+    WORLD_UNIFORMS.uSkyShare.value = a.skyShare + (b.skyShare - a.skyShare) * t;
+    WORLD_UNIFORMS.uLamps.value = key.lamps;
+    WORLD_UNIFORMS.uNight.value = key.night;
 
     if (!ctx) return;
+    const fogColor = WORLD_UNIFORMS.uFogColor.value;
+    if (ctx.scene.background instanceof THREE.Color) ctx.scene.background.copy(fogColor);
+    else ctx.scene.background = fogColor.clone();
+    // Materials without the world's uniforms fall back to the scene's fog
+    if (!(ctx.scene.fog instanceof THREE.Fog)) ctx.scene.fog = createSceneFog();
+    const fog = ctx.scene.fog as THREE.Fog;
+    fog.color.copy(fogColor);
+    fog.near = WORLD_UNIFORMS.uFogStart.value;
+    fog.far = fog.near + 1 / WORLD_UNIFORMS.uFogDensity.value;
 
-    const bgColor = new THREE.Color().setRGB(...tuning.fogColor);
-    if (ctx.scene.background instanceof THREE.Color) {
-        ctx.scene.background.copy(bgColor);
-    } else {
-        ctx.scene.background = bgColor;
-    }
-
-    if (ctx.scene.fog instanceof THREE.Fog) {
-        ctx.scene.fog.color.copy(bgColor);
-        ctx.scene.fog.near = spec.fogNear;
-        ctx.scene.fog.far = Math.max(spec.fogFar * 2, spec.fogNear + 250);
-    } else {
-        ctx.scene.fog = new THREE.Fog(bgColor, spec.fogNear, Math.max(spec.fogFar * 2, spec.fogNear + 250));
-    }
-
-    if (ctx.sun) {
-        ctx.sun.color.setHex(spec.biome === 'coastal' ? LOOK.sunColor : spec.sunColor);
-        ctx.sun.intensity = spec.biome === 'coastal' ? LOOK.sunIntensity : spec.sunIntensity;
-        ctx.sun.position.copy(ctx.sun.target.position).addScaledVector(sunDir, 240);
-    }
-
+    if (ctx.sun) setLight(ctx.sun, key.light);
     if (ctx.hemi) {
-        ctx.hemi.color.setHex(spec.biome === 'coastal' ? LOOK.hemiSky : spec.hemiSky);
-        ctx.hemi.groundColor.setHex(spec.biome === 'coastal' ? LOOK.hemiGround : spec.hemiGround);
-        ctx.hemi.intensity = spec.biome === 'coastal' ? LOOK.hemiIntensity : spec.hemiIntensity;
+        // Irradiance to the light three's hemisphere light means by intensity 1
+        const sky: Rgb = [0, 0, 0], ground: Rgb = [0, 0, 0];
+        // Brought back to white as in the environment map (skyShader.ts)
+        const whitened = ({ ambient, neutral, white }: LightStage, i: number) =>
+            ambient[i] + ((0.2126 * ambient[0] + 0.7152 * ambient[1] + 0.0722 * ambient[2]) * white[i] - ambient[i]) * neutral;
+        for (let i = 0; i < 3; i++) {
+            sky[i] = whitened(a, i) * a.shade * (1 - t) + whitened(b, i) * b.shade * t;
+            ground[i] = (a.ground[i] + (b.ground[i] - a.ground[i]) * t) * Math.PI;
+        }
+        const peak = Math.max(...sky, 1e-6);
+        ctx.hemi.intensity = peak;
+        ctx.hemi.color.setRGB(sky[0] / peak, sky[1] / peak, sky[2] / peak);
+        ctx.hemi.groundColor.setRGB(ground[0] / peak, ground[1] / peak, ground[2] / peak);
     }
-
-    if (ctx.renderer) {
-        ctx.renderer.toneMappingExposure = spec.biome === 'coastal' ? LOOK.exposure : spec.exposure;
-    }
-
-    ctx.sky?.applyAtmosphere?.(spec);
+    if (ctx.renderer) ctx.renderer.toneMappingExposure = LOOK.exposure;
 }
 
 // --- Tone mapping grade ---------------------------------------------------------
 
-const GRADE_MARKER = 'ACESFilmicToneMappingBase';
+const GRADE_MARKER = '// bulli: tone curve';
 
 /**
- * ACES with a mild grade: preserves hue in saturated highlights plus subtle
- * warm/cool split toning. Patched once before any material compiles.
+ * AgX with a little contrast and saturation: AgX rolls highlights off without
+ * turning them yellow or cyan and keeps the hues of paint and sky apart, but
+ * comes out flat by design. Patched once before any material compiles; the
+ * output pass (post/) compiles the same chunk, so both paths look alike.
  */
-export function installGrade(): void {
+export function installGrade(): boolean {
     const chunks = THREE.ShaderChunk as unknown as Record<string, string>;
-    if (chunks.tonemapping_pars_fragment.includes(GRADE_MARKER)) return;
-    chunks.tonemapping_pars_fragment = chunks.tonemapping_pars_fragment.replace(
-        'vec3 ACESFilmicToneMapping( vec3 color ) {',
-        `vec3 ${GRADE_MARKER}( vec3 color ) {`
-    ) + /* glsl */`
-vec3 ACESFilmicToneMapping( vec3 color ) {
-	vec3 c = ${GRADE_MARKER}( color );
-	float lumIn = dot( color, vec3( 0.2126, 0.7152, 0.0722 ) );
-	float lumOut = ${GRADE_MARKER}( vec3( lumIn ) ).g;
-	vec3 huePreserved = color * ( lumOut / max( lumIn, 1e-5 ) );
-	huePreserved /= max( 1.0, max( huePreserved.r, max( huePreserved.g, huePreserved.b ) ) );
-	c = mix( c, huePreserved, ${glslFloat(LOOK.hueKeep)} * smoothstep( 0.25, 0.85, lumOut ) );
-	float l = dot( c, vec3( 0.2126, 0.7152, 0.0722 ) );
-	c *= mix( vec3( 0.985, 0.99, 1.0 ), vec3( 1.03, 1.0, 0.95 ), smoothstep( 0.04, 0.55, l ) );
-	c = mix( vec3( l ), c, ${glslFloat(LOOK.saturation)} );
-	return clamp( c, 0.0, 1.0 );
-}`;
+    if (chunks.tonemapping_pars_fragment.includes(GRADE_MARKER)) return true;
+    const look = '\tcolor = AgXOutsetMatrix * color;';
+    if (!chunks.tonemapping_pars_fragment.includes(look)) {
+        console.warn('look: AgX chunk changed, tone curve not patched');
+        return false;
+    }
+    chunks.tonemapping_pars_fragment = chunks.tonemapping_pars_fragment.replace(look, /* glsl */`${GRADE_MARKER}
+	color = pow( max( color, vec3( 0.0 ) ), vec3( ${glslFloat(LOOK.contrast)} ) );
+	color += ${glslFloat(LOOK.highlights.lift)} * smoothstep( vec3( ${glslFloat(LOOK.highlights.from)} ), vec3( ${glslFloat(LOOK.highlights.to)} ), color ) * ( 1.0 - color );
+	color = mix( vec3( dot( color, vec3( 0.2126, 0.7152, 0.0722 ) ) ), color, ${glslFloat(LOOK.saturation)} );
+${look}`);
+    return true;
 }
 
 // --- Height fog -------------------------------------------------------------------
@@ -287,7 +197,7 @@ const FOG_MARKER = '// bulli: height fog';
  * material with fog enabled: denser near the ground, thinning with height,
  * brighter towards the sun, mixed in linear HDR right before tone mapping.
  * World materials bind WORLD_UNIFORMS (uFogDensity, uFogHeightFalloff,
- * uFogStart, uFogMax, uFogColor, uFogSunColor, uSunDir); unpatched materials
+ * uFogStart, uFogMax, uFogColor, uFogSunColor, uGlowDir, uFogSpread); unpatched materials
  * (uFogMax == 0) fall back cleanly to scene.fog's fogColor/fogNear/fogFar.
  */
 export function installHeightFog(): void {
@@ -313,6 +223,8 @@ export function installHeightFog(): void {
 	#endif
 	uniform vec3 uFogColor;
 	uniform vec3 uFogSunColor;
+	uniform vec3 uGlowDir;
+	uniform float uFogSpread;
 	uniform float uFogDensity;
 	uniform float uFogHeightFalloff;
 	uniform float uFogStart;
@@ -327,8 +239,11 @@ export function installHeightFog(): void {
 	#endif
 	vec3 bulliFogColor( vec3 viewDirection ) {
 		if ( uFogMax <= 0.0 ) return fogColor;
-		float s = max( dot( viewDirection, uSunDir ), 0.0 );
-		return mix( uFogColor, uFogSunColor, pow( s, 9.0 ) * 0.7 + pow( s, 90.0 ) * 0.3 );
+		// Shaders that bind the haze uniforms one by one may lack the last two
+		bool bound = uFogSpread > 0.0;
+		float s = max( dot( viewDirection, bound ? uGlowDir : uSunDir ), 1e-4 );
+		float spread = bound ? uFogSpread : 9.0;
+		return mix( uFogColor, uFogSunColor, pow( s, spread ) * 0.7 + pow( s, spread * 10.0 ) * 0.3 );
 	}
 	float bulliFogAmount( vec3 worldPosition ) {
 		float d = length( worldPosition - cameraPosition );
@@ -348,7 +263,13 @@ export function installHeightFog(): void {
     chunks.fog_fragment = '';
     chunks.tonemapping_fragment = /* glsl */`
 #ifdef USE_FOG
-	gl_FragColor.rgb = mix( gl_FragColor.rgb, bulliFogColor( normalize( vFogWorldPosition - cameraPosition ) ), bulliFogAmount( vFogWorldPosition ) );
+	{
+		// Aerial perspective: haze scatters the blue first, so the distance
+		// turns blue before it turns pale
+		float haze = bulliFogAmount( vFogWorldPosition );
+		vec3 hazeRgb = 1.0 - pow( vec3( 1.0 - haze ), vec3( ${LOOK.hazeSpectrum.map(v => v.toFixed(2)).join(', ')} ) );
+		gl_FragColor.rgb = mix( gl_FragColor.rgb, bulliFogColor( normalize( vFogWorldPosition - cameraPosition ) ), hazeRgb );
+	}
 #endif
 ` + chunks.tonemapping_fragment;
 }
@@ -356,5 +277,5 @@ export function installHeightFog(): void {
 /** Scene fog object that switches the height fog on (see installHeightFog). */
 export function createSceneFog(): THREE.Fog {
     // Near/far also drive distance fades of custom shaders (shield rim, unpatched meshes)
-    return new THREE.Fog(new THREE.Color().setRGB(...LOOK.fogColor), 250, 1400);
+    return new THREE.Fog(WORLD_UNIFORMS.uFogColor.value.clone(), 250, 1400);
 }

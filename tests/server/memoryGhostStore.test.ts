@@ -20,7 +20,7 @@ describe('ghost keys', () => {
     it('hash the shipped defaults, so live tuning in the sandbox does not change them', () => {
         const before = simHash();
         expect(before).toMatch(/^[0-9a-f]{8}$/);
-        SIM_TUNING.G_TIRE += 1;
+        SIM_TUNING.GRAVITY += 1;
         VEHICLE_CLASSES.bulli.topSpeed += 1;
         try {
             expect(simHash()).toBe(before);
@@ -33,7 +33,8 @@ describe('ghost keys', () => {
 
 describe('MemoryGhostStore memory', () => {
     it('stays within 5 MB with every personal best of 150 s runs on all six tracks and all their poses asked for', () => {
-        // 150 s (longer than any bot needs for the Grand Tour): 9000 ticks of
+        // 150 s (a hard bot in a Bulli takes 131 s on average over the six
+        // tracks, docs/sim-v3-design.md, 5.8): 9000 ticks of
         // input (4 B) and 3000 pose samples (13 B)
         const store = new MemoryGhostStore(() => new Uint8Array(3000 * 13));
         const keys = TRACK_IDS.map(trackId => ({ ...KEY, trackId }));

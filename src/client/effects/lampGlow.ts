@@ -7,11 +7,15 @@ import type { PuffPool } from './puffs.js';
 // the indicator. Read from behind only, a little larger from afar, so a
 // braking car ahead is seen in time. Sprites of the one pool (puffs.ts).
 
+// Negative shares as in the lenses (assets/carMaterials.ts LENS): they keep
+// the tone curve from bleaching the red to pink
 const COLORS = {
-    brake: [0.8, 0.012, 0.004],
+    brake: [0.8, -0.044, -0.04],
     reverse: [1, 0.93, 0.8],
-    turn: [1, 0.2, 0.008]
+    turn: [1, 0.17, -0.03]
 } as const;
+// A halo round the lens; the paint behind it stays to be seen
+const STRENGTH = 0.42;
 // Diameter (m), growth per metre of distance, end of the range (m)
 const SIZE = 0.42;
 const GROWTH = 0.006;
@@ -42,10 +46,10 @@ export function drawLampGlow(pool: PuffPool, cars: Iterable<CarModel>, eye: THRE
             const size = SIZE + distance * GROWTH;
             at.addScaledVector(look, Math.min(AHEAD, distance * 0.2) / distance);
             const turn = side > 0 ? left : right;
-            if (brake > 0.02) pool.still(at.x, at.y, at.z, size, COLORS.brake, brake * facing * 0.7);
+            if (brake > 0.02) pool.still(at.x, at.y, at.z, size, COLORS.brake, brake * facing * STRENGTH);
             // The reversing lamp below the red, the indicator above it
-            if (reverse > 0.02) pool.still(at.x, at.y - 0.05, at.z, size * 0.9, COLORS.reverse, reverse * facing * 0.7);
-            if (turn > 0.02) pool.still(at.x, at.y + 0.04, at.z, size * 0.9, COLORS.turn, turn * facing * 0.65);
+            if (reverse > 0.02) pool.still(at.x, at.y - 0.05, at.z, size * 0.9, COLORS.reverse, reverse * facing * STRENGTH);
+            if (turn > 0.02) pool.still(at.x, at.y + 0.04, at.z, size * 0.9, COLORS.turn, turn * facing * STRENGTH);
         }
     }
 }

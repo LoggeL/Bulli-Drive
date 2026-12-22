@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
+import { shopFronts, type ShopFront } from '../../src/client/camera/awnings.js';
 import { ChaseCamera, FAR_CAMERA, RACE_CAMERA, chaseHeading, type ChaseTarget } from '../../src/client/camera/ChaseCamera.js';
 import { createGroundWorld } from '../../src/shared/sim/scenarios.js';
 
@@ -174,6 +175,67 @@ describe('the ground and the houses', () => {
         const over = rig({ world: crest }).camera.position;
         const share = 5 / -over.z;
         expect(1.5 + (over.y - 1.5) * share).toBeGreaterThan(3.2);
+    });
+});
+
+describe('the awnings of the shops', () => {
+    // A front of 60 m along the z axis at x = 0, the street towards +x
+    const fronts: ShopFront[] = [{ x: 0, y: 0, z: 0, ux: 1, uz: 0, half: 30 }];
+    const world = createGroundWorld(() => 0, [{ kind: 'box', x: -10, z: 0, hw: 10, hd: 30, top: 9 }]);
+
+    // Points of the line from the camera to a point on the car inside an awning
+    // (tools/models/buildings/pieces/downtown.py: from 3.42 m at the wall its cloth
+    // falls to 2.87 m over 1.3 m, its edge hangs down to 2.62 m)
+    function covered(eye: THREE.Vector3, x: number, y: number, z: number): number {
+        let inside = 0;
+        for (let i = 0; i <= 400; i++) {
+            const t = i / 400;
+            const px = x + (eye.x - x) * t, py = y + (eye.y - y) * t, pz = z + (eye.z - z) * t;
+            if (px > 0 && px < 1.3 && Math.abs(pz) < 30 && py > 2.62 && py < 3.42 - 0.55 * px / 1.3) inside++;
+        }
+        return inside;
+    }
+
+    it.each([
+        ['along the front, a hand from the wall', 1.1, 0, -1.9],
+        ['along the front, the other way', 1.7, Math.PI, -1.9],
+        ['at an angle out of a gap', 2.2, 0.5, -1.9],
+        // Its rear stands under the awning
+        ['backed against the front', 2.6, Math.PI / 2, 1.9]
+    ])('do not hide the car %s', (_name, x, yaw, end) => {
+        const { camera, car } = rig({ world, fronts, position: new THREE.Vector3(x, 0, 0), yaw });
+        // Its middle and one end, under the roof
+        for (const [px, pz] of [[car.position.x, car.position.z], [x + Math.sin(yaw) * end, Math.cos(yaw) * end]]) {
+            expect(covered(camera.position, px, 1.6, pz)).toBe(0);
+        }
+        expect(camera.position.x).toBeGreaterThan(0);
+    });
+
+    it('hang at the front of the shops downtown, towards the street', () => {
+        // Turned by 90°: the way out is +x, so the 12 m wide front lies along z
+        const lot = { piece: 'downtown_b3_f2_a' as const, x: 5, z: 7, ux: 1, uz: 0, edge: '', side: 'left' as const, index: 0, zone: 1 };
+        const simWorld = createGroundWorld(() => 3, []);
+        expect(shopFronts({ buildings: [lot, { ...lot, piece: 'revival_b2_f1_mission' }], simWorld }))
+            .toEqual([{ x: 5, y: 3, z: 7, ux: 1, uz: 0, half: 6 }]);
+    });
+
+    it('leave the camera alone out on the street and in front of the shops', () => {
+        for (const [x, yaw] of [[7, 0], [6, -Math.PI / 2]]) {
+            const place = { position: new THREE.Vector3(x, 0, 0), yaw };
+            expect(rig({ world, fronts, ...place }).camera.position).toEqual(rig({ world, ...place }).camera.position);
+        }
+    });
+
+    it('move it aside step by step when a car drives up to them', () => {
+        const { camera, car, run } = rig({ world, fronts, position: new THREE.Vector3(1.7, 0, -50) });
+        let last = camera.position.x, step = 0;
+        run(5, () => {
+            car.position.z += 12 * DT;
+            step = Math.max(step, Math.abs(camera.position.x - last));
+            last = camera.position.x;
+        });
+        expect(last).toBeGreaterThan(2.7);
+        expect(step).toBeLessThan(0.05);
     });
 });
 
