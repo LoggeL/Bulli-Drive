@@ -270,6 +270,14 @@ Wilde Pflanzen wachsen nicht auf Beton, Asphalt und Schotter. Palmen im Gehweg s
 | `gameplay.ts` | Boost-Meter, Boost-Pads, Reset |
 | `collision.ts`, `contact.ts` | Wände und Auto gegen Auto: Kreismodell wie bisher, die Impulse wirken am Kontaktpunkt auf den Starrkörper |
 
+**Getriebe.** Tasten und Daumen kennen nur Vollgas oder kein Gas. Früher schaltete das Getriebe beim Loslassen hoch und beim nächsten Gas wieder zurück: zwei bis drei Wechsel für 0,6 s ohne Gas, auf den Straßen wurde jeder vierte Wechsel sofort zurückgenommen. Jetzt gilt:
+
+- **Gas zu:** Der Gang bleibt, bis die Drehzahlgrenze erreicht ist (`UP_SHUT`).
+- **Hochschalten:** ab 76 % der Höchstdrehzahl bei wenig Gas (`UP_LIGHT`), ab 96 % bei Vollgas (`SHIFT_UP`). Beides liegt über der Schwelle zum Zurückschalten (74 %), mehr Gas macht einen Wechsel also nicht rückgängig.
+- **In den ersten Gang** geht es erst unter 55 % seiner Höchstdrehzahl (`shiftDownSpeed`). Er ist so kurz, dass er sonst gleich wieder draußen wäre.
+
+Das braucht keinen neuen Zustand. 0,6 s ohne Gas bringen höchstens einen Wechsel, zurückgenommen werden im Mittel 1–2 % (höchstens 10 % auf einer Straße), je Minute sind es 8–10 statt 16–25 Wechsel. 0–100 und Topspeed sind gleich. Der Preis: Vollgas aus 27–36 km/h im zweiten Gang braucht bis 72 km/h bis zu 0,28 s länger, und ohne Gas bremst der Motor zwischen 40 und 100 km/h stärker (1,0–1,6 statt 0,5–1,0 m/s²).
+
 **Fahrhilfen.** Ab 3–6 m/s lenken die Räder nur so weit ein, wie die Reifen folgen. Rutscht die Hinterachse, drehen sie in die Fahrtrichtung. Gemessen wird der Schräglauf der **Hinterachse**, nicht der Schwimmwinkel am Schwerpunkt: Der liegt in einer engen langsamen Kurve schon ohne Rutschen bei 10°. ABS und Traktionshilfe sind Schlupfgrenzen im Reifen. `touch` hilft stärker als `standard`.
 
 **Fangen mit Gegenlenken.** Wer mit Tasten gegenlenkt, hält 0,2–0,3 s zu lange. Früher schwang das Auto dann auf die andere Seite, der Käfer bei 115 km/h noch nach 8 s zwischen ±20°. Jetzt dämpft `stabilityYaw` die Schräglaufrate zusätzlich (`CATCH_DAMP`), solange gegen den Rutsch gelenkt wird. Der Anteil wächst stetig mit dem Lenkeinschlag, mit dem Schräglauf von vor `CATCH_LATE` = 0,2 s (5° bis 12°) und mit dem Quadrat des Tempos zwischen 16 und 28 m/s. Es zählt der ältere Schräglauf, weil der Fahrer auf ihn antwortet: So wirkt die Dämpfung auch noch, wenn das Auto gerade durch die Gerade schwingt. Darunter und bei gezogener Handbremse wirkt nichts: Die Drifts der engen Kurven gehören dem Spieler. Das Tempo der vollen Hilfe steht in der Klasse (`catchSpeed`). Beim Käfer sind es 22 statt 28 m/s, weil er nach der Handbremse am weitesten zurückschwingt: Zwischen 85 und 112 km/h ist er nach 1,8 s ruhig (Median, vorher 2,2–3,0 s), in vier von fünf Fällen nach 2,2 s (vorher bis 8 s). Bei allen Klassen kostet das zu viele Drift-Punkte (Typ 181: ein Viertel). Alle drei Werte haben Regler unter „Assists“.
@@ -287,7 +295,9 @@ Zeit außer Kontrolle auf der ganzen Straße in %, nachgebildeter Spieler mit 23
 | nach Rechts-links bei 115 km/h unter 5° nach | 2,8 → 0,5 s | 0,3 → 0,3 s | 0,2 → 0,2 s | 8,7 → 0,3 s | 6,2 → 0,4 s |
 | Punkte in den Drift-Zonen, beste Fahrweise | −4 % | −8 % | −13 % | −4 % | ±0 % |
 
-**Hülle.** Die beiden Kollisionskreise enden vorn und hinten an den Stoßstangen der Modelle (auf 3 cm). `x, z` ist der Schwerpunkt, die Karosserie liegt davor oder dahinter: `bodyShift` ist ihre Mitte, `colliderOffset` der Abstand der Kreise davon. `hullReach` und `frontReach` geben die Reichweite. An den Ecken ist die Karosserie eckiger als die Kreise: Bei schrägem Kontakt steht sie bis 0,18 m (Typ 181: 0,29 m) in der Wand.
+**Hülle.** Die beiden Kollisionskreise enden vorn und hinten an den Stoßstangen der Modelle (auf 3 cm). `x, z` ist der Schwerpunkt, die Karosserie liegt davor oder dahinter: `bodyShift` ist ihre Mitte, `colliderOffset` der Abstand der Kreise davon. `hullReach` und `frontReach` geben die Reichweite. An den Ecken ist die Karosserie eckiger als die Kreise. Gegen glatte Seiten (Hauswand, Leitplanke) wölben sich die Kreise deshalb dorthin vor: `cornerReach` ist das Maß bei 45°, geradeaus und zur Seite ist es null. Das Modell steht bei schrägem Kontakt noch bis 0,06 m in der Wand (Typ 181: 0,14 m), vorher bis 0,18 m (0,29 m). Pfosten, Hausecken und die Stöße der Leitplanken treffen nur die Kreise, sonst hakt ein Auto beim Entlangschleifen an jedem Stoß ein.
+
+**An der Wand.** Unter 6 m/s entlang der Wand lässt ihre Reibung mit dem Quadrat des Tempos nach (`WALL_SLIDE`). Sonst hält sie ein Auto fest, das sich mit Gas und Einschlag dagegenlehnt. Nach einem Aufprall 10° neben der Senkrechten ist die Pritsche nach 3,0 s frei (vorher nie), der Bulli nach 2,1 s (4,1 s), die anderen nach 1,2–2,1 s. Ganz senkrecht hilft nur der Rückwärtsgang.
 
 **Reset.** Er führt auf die zuletzt befahrene Straße, wenn sie höchstens 100 m entfernt ist, sonst auf die nächste. `SimCar.lastRoad` merkt sie, nachgesehen wird nur beim Wechsel in ein anderes 4-m-Feld (`world.roadUnder`). Der Merker steht nicht im `VehicleState`: Die Vorhersage führt ihn im Verlauf mit wie den der Boost-Pads. So weit rutscht ein Auto am Skyline Drive höchstens den Hang hinunter; mit 60 m landete dort jeder siebte Reset auf der Straße unten.
 
@@ -302,7 +312,7 @@ Zeit außer Kontrolle auf der ganzen Straße in %, nachgebildeter Spieler mit 23
 | 0–100 km/h | 7,6 s | 8,0 s | 5,1 s | 6,8 s | 7,3 s |
 | Topspeed (Ziel) | 49,6 (50) | 46,7 (47) | 54,8 (55) | 47,8 (48) | 48,8 (49) m/s |
 | mit Boost | 70 | 67 | 75 | 68 | 69 m/s |
-| 100–0 km/h | 34,1 m | 33,8 m | 28,9 m | 31,5 m | 33,8 m |
+| 100–0 km/h | 33,5 m | 33,8 m | 28,4 m | 31,5 m | 33,8 m |
 | quer bei 20 / 40 m/s, Mittel | 0,99 / 1,09 g | 0,99 / 1,07 g | 1,20 / 1,32 g | 1,13 / 1,19 g | 1,03 / 1,11 g |
 | Rollen in der Kurve bei 40 m/s | 8,6° | 4,4° | 2,7° | 5,6° | 6,7° |
 | Rollen im harten Slalom | 11,3° | 5,5° | 3,2° | 6,6° | 7,2° |
@@ -317,7 +327,7 @@ Der Bulli bleibt in jeder Kurve und im Slalom auf den Rädern. Rutscht er quer g
 | Bulli Bay, Mittel | 0,08–0,09 ms | 0,16–0,18 ms |
 | Bulli Bay, p99 | 0,17–0,21 ms | 0,47–0,50 ms |
 
-Auf einem Handy ist das nicht gemessen.
+Mit den 3876 Hindernissen der heutigen Karte sind es auf Bulli Bay im Mittel 0,24–0,26 ms, p99 1,1–1,5 ms (Grenze 4 ms). Auf einem Handy ist das nicht gemessen.
 
 **Netz.** Der Datensatz fremder Autos hat 38 statt 41 Byte (`COMPACT_BYTES`). `decodeRemoteState(car, out, params)` braucht die Parameter der Klasse und setzt die Raddrehzahlen so, dass die Räder mitrollen. Toleranzen (`MATCH`) und Bildausgleich umfassen `pitch` und `roll`. Über ±90° `pitch` springen die Euler-Winkel. Die Interpolation übernimmt dort die neue Lage, statt das Auto durch falsche Zwischenlagen zu drehen.
 
