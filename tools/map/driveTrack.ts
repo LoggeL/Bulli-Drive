@@ -13,9 +13,9 @@ import type { MapTrackDef } from '../../src/shared/map/routeToTrack.js';
 import { mulberry32 } from '../../src/shared/math/rng.js';
 import { raceInputFilter } from '../../src/shared/race/inputFilter.js';
 import { LineDriver } from '../../src/shared/race/lineDriver.js';
-import { advanceProgress, createCourse, createRaceProgress, resetBeforeNextGate } from '../../src/shared/race/progress.js';
+import { createBotCourse } from '../../src/shared/race/drivingLine.js';
+import { advanceProgress, createRaceProgress, resetBeforeNextGate } from '../../src/shared/race/progress.js';
 import { createRaceWorld } from '../../src/shared/race/raceWorld.js';
-import { buildRacingLine } from '../../src/shared/race/racingLine.js';
 import type { BotLevel, TrackDef } from '../../src/shared/race/types.js';
 import type { CarClassId } from '../../src/shared/sim/types.js';
 import { createSimCar, spawnVehicle } from '../../src/shared/sim/vehicle.js';
@@ -47,12 +47,12 @@ export interface DriveResult {
  * One bot alone from grid slot 0 until the finish (or `maxSeconds`), as the
  * phase 2 bot tests race it. Deterministic for a seed.
  */
-export function driveTrack(map: MapData, track: MapTrackDef, car: CarClassId, level: BotLevel = 'medium', seed = 1, maxSeconds = 400): DriveResult {
+export function driveTrack(map: MapData, track: MapTrackDef, car: CarClassId, level: BotLevel = 'medium', seed = 1, maxSeconds = 900): DriveResult {
     const def = track as unknown as TrackDef;
     const world = createRaceWorld(map, def);
     // The race world's ramps: the map's first, then the track's
     const first = map.ramps.length;
-    const course = createCourse(def, buildRacingLine(def), world.surfaceAt, world.terrainHeight);
+    const course = createBotCourse(def, world);
     const sim = createSimCar('bot', car);
     const slot = track.grid[0];
     spawnVehicle(sim.state, world, slot.x, slot.z, slot.yaw);
