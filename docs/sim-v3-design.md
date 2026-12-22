@@ -289,7 +289,7 @@ Zeit außer Kontrolle auf der ganzen Straße in %, nachgebildeter Spieler mit 23
 
 **Hülle.** Die beiden Kollisionskreise enden vorn und hinten an den Stoßstangen der Modelle (auf 3 cm). `x, z` ist der Schwerpunkt, die Karosserie liegt davor oder dahinter: `bodyShift` ist ihre Mitte, `colliderOffset` der Abstand der Kreise davon. `hullReach` und `frontReach` geben die Reichweite. An den Ecken ist die Karosserie eckiger als die Kreise: Bei schrägem Kontakt steht sie bis 0,18 m (Typ 181: 0,29 m) in der Wand.
 
-**Reset.** Er führt auf die zuletzt befahrene Straße, wenn sie höchstens 60 m entfernt ist, sonst auf die nächste. `SimCar.lastRoad` merkt sie, nachgesehen wird nur beim Wechsel in ein anderes 4-m-Feld (`world.roadUnder`). Der Merker steht nicht im `VehicleState`: Die Vorhersage führt ihn im Verlauf mit wie den der Boost-Pads. Fällt ein Auto am Skyline Drive weiter als 60 m den Hang hinunter, landet es auf der Straße unten.
+**Reset.** Er führt auf die zuletzt befahrene Straße, wenn sie höchstens 100 m entfernt ist, sonst auf die nächste. `SimCar.lastRoad` merkt sie, nachgesehen wird nur beim Wechsel in ein anderes 4-m-Feld (`world.roadUnder`). Der Merker steht nicht im `VehicleState`: Die Vorhersage führt ihn im Verlauf mit wie den der Boost-Pads. So weit rutscht ein Auto am Skyline Drive höchstens den Hang hinunter; mit 60 m landete dort jeder siebte Reset auf der Straße unten.
 
 **In der Luft.** Ohne Eingabe bleibt der Drehimpuls erhalten. Lenken dreht die Nase, mit Handbremse rollt das Auto, Bremsen senkt die Nase. Gas richtet das Auto an der Flugbahn aus, auch seitlich, sonst landet es nach einer schräg genommenen Kante quer.
 

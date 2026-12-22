@@ -416,7 +416,7 @@ function spawnZone(x: number, z: number): OBox {
 
 // A car this close to the road it drove on last goes back onto that one, also
 // where another road is nearer (m): below a serpentine, beside a junction
-const LAST_ROAD_WITHIN = 60;
+const LAST_ROAD_WITHIN = 100;
 
 /**
  * The road under a car: `last`, the one it was on, as long as it is within

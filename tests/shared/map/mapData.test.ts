@@ -511,18 +511,21 @@ describe('roadResetPose', () => {
         expect(car.yaw).toBeCloseTo(0, 9);
     });
 
-    it('takes a car back onto the road it drove on last, up to 60 m away, also past a nearer one', () => {
+    it('takes a car back onto the road it drove on last, up to 100 m away, also past a nearer one', () => {
         const under = roadUnder(net);
         const index = (id: string) => net.edgeById.get(id)!.index;
         // On the north-south road at x = -70, then down beside the east-west
         // one, 8 m from it
         const last = under(-72, 60, -1);
         expect(last).toBe(index('ns'));
-        const car = pose(-50, 8, 0.3);
-        expect(reset(car, last)).toBe(true);
-        expect([car.x, car.z]).toEqual([expect.closeTo(-72.5, 6), expect.closeTo(30, 6)]);
-        // Without a last road, or 61 m from it, the nearest
-        for (const [x, road] of [[-50, -1], [-50, -2], [-70 + 61, last]]) {
+        // 90 m from it: down a mountainside
+        for (const x of [-50, 17]) {
+            const car = pose(x, 8, 0.3);
+            expect(reset(car, last)).toBe(true);
+            expect([car.x, car.z]).toEqual([expect.closeTo(-72.5, 6), expect.closeTo(30, 6)]);
+        }
+        // Without a last road, or 101 m from it, the nearest
+        for (const [x, road] of [[-50, -1], [-50, -2], [-70 + 101, last]]) {
             const other = pose(x, 8, Math.PI / 2);
             expect(reset(other, road)).toBe(true);
             expect([other.x, other.z]).toEqual([expect.closeTo(x, 6), expect.closeTo(2.5, 6)]);
