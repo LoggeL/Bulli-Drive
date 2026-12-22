@@ -79,17 +79,19 @@ export interface WaterPost {
 
 /** Where a model stands in water of this height (in its own frame): middle and radius of every separate cut. */
 export function postsAt(positions: ArrayLike<number>, index: ArrayLike<number>, level: number): WaterPost[] {
-    const posts: { x0: number; x1: number; z0: number; z1: number }[] = [];
+    let posts: { x0: number; x1: number; z0: number; z1: number }[] = [];
+    // Points within 0.45 m belong to one post; one may join two so far apart
     const cut = (x: number, z: number) => {
-        const post = posts.find(p => x > p.x0 - 0.45 && x < p.x1 + 0.45 && z > p.z0 - 0.45 && z < p.z1 + 0.45);
-        if (!post) {
-            posts.push({ x0: x, x1: x, z0: z, z1: z });
-            return;
-        }
-        post.x0 = Math.min(post.x0, x);
-        post.x1 = Math.max(post.x1, x);
-        post.z0 = Math.min(post.z0, z);
-        post.z1 = Math.max(post.z1, z);
+        const post = { x0: x, x1: x, z0: z, z1: z };
+        posts = posts.filter(p => {
+            if (x <= p.x0 - 0.45 || x >= p.x1 + 0.45 || z <= p.z0 - 0.45 || z >= p.z1 + 0.45) return true;
+            post.x0 = Math.min(post.x0, p.x0);
+            post.x1 = Math.max(post.x1, p.x1);
+            post.z0 = Math.min(post.z0, p.z0);
+            post.z1 = Math.max(post.z1, p.z1);
+            return false;
+        });
+        posts.push(post);
     };
     for (let t = 0; t < index.length; t += 3) {
         for (let e = 0; e < 3; e++) {

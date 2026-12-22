@@ -42,7 +42,10 @@ function settled(page: Page): Promise<WorldInfo> {
 // both sides, palms, the town beyond), the harbour's Harbor Boulevard with
 // its halls, a hairpin of the Ridge Road with the hills round it
 const MAIN_STREET = { x: -446, z: -20, yaw: Math.PI / 2 };
-const VIEWS = [MAIN_STREET, { x: -250, z: 298, yaw: 1.546 }, { x: 471.3, z: -390.1, yaw: -3.133 }];
+// The pier's end of Main Street: the whole street in view, the most triangles
+// and draw calls of 76 views along the town's roads (479 k, 138 calls)
+const PIER_END = { x: -515, z: -20, yaw: Math.PI / 2 };
+const VIEWS = [MAIN_STREET, PIER_END, { x: -250, z: 298, yaw: 1.546 }, { x: 471.3, z: -390.1, yaw: -3.133 }];
 const ground = (() => {
     const hf = mapFor().hf;
     return (x: number, z: number) => heightAt(hf, x, z);
