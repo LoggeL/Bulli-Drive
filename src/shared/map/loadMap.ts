@@ -26,62 +26,70 @@ export async function importMapSources(mapId: MapId): Promise<MapSources> {
     let raw: RawMapSources;
     switch (mapId) {
         case 'bulli-bay': {
-            const [roads, map, zones, pois, tracks, discoveries] = await Promise.all([
+            const [roads, map, zones, pois, tracks, discoveries, activities] = await Promise.all([
                 import('../maps/bulli-bay/roads.json'),
                 import('../maps/bulli-bay/map.json'),
                 import('../maps/bulli-bay/zones.json'),
                 import('../maps/bulli-bay/pois.json'),
                 import('../maps/bulli-bay/tracks.json'),
-                import('../maps/bulli-bay/discoveries.json')
+                import('../maps/bulli-bay/discoveries.json'),
+                import('../maps/bulli-bay/activities.json')
             ]);
             raw = {
                 roads: roads.default, map: map.default, zones: zones.default,
-                pois: pois.default, tracks: tracks.default, discoveries: discoveries.default
+                pois: pois.default, tracks: tracks.default, discoveries: discoveries.default,
+                activities: activities.default
             };
             break;
         }
         case 'alpen-pass': {
-            const [roads, map, zones, pois, tracks, discoveries] = await Promise.all([
+            const [roads, map, zones, pois, tracks, discoveries, activities] = await Promise.all([
                 import('../maps/alpen-pass/roads.json'),
                 import('../maps/alpen-pass/map.json'),
                 import('../maps/alpen-pass/zones.json'),
                 import('../maps/alpen-pass/pois.json'),
                 import('../maps/alpen-pass/tracks.json'),
-                import('../maps/alpen-pass/discoveries.json')
+                import('../maps/alpen-pass/discoveries.json'),
+                import('../maps/alpen-pass/activities.json')
             ]);
             raw = {
                 roads: roads.default, map: map.default, zones: zones.default,
-                pois: pois.default, tracks: tracks.default, discoveries: discoveries.default
+                pois: pois.default, tracks: tracks.default, discoveries: discoveries.default,
+                activities: activities.default
             };
             break;
         }
         case 'stunt-forge': {
-            const [roads, map, zones, pois, tracks, discoveries] = await Promise.all([
+            const [roads, map, zones, pois, tracks, discoveries, activities] = await Promise.all([
                 import('../maps/stunt-forge/roads.json'),
                 import('../maps/stunt-forge/map.json'),
                 import('../maps/stunt-forge/zones.json'),
                 import('../maps/stunt-forge/pois.json'),
                 import('../maps/stunt-forge/tracks.json'),
-                import('../maps/stunt-forge/discoveries.json')
+                import('../maps/stunt-forge/discoveries.json'),
+                import('../maps/stunt-forge/activities.json')
             ]);
             raw = {
                 roads: roads.default, map: map.default, zones: zones.default,
-                pois: pois.default, tracks: tracks.default, discoveries: discoveries.default
+                pois: pois.default, tracks: tracks.default, discoveries: discoveries.default,
+                activities: activities.default
             };
             break;
         }
         case 'logge-forge': {
-            const [roads, map, zones, pois, tracks, discoveries] = await Promise.all([
+            const [roads, map, zones, pois, tracks, discoveries, activities] = await Promise.all([
                 import('../maps/logge-forge/roads.json'),
                 import('../maps/logge-forge/map.json'),
                 import('../maps/logge-forge/zones.json'),
                 import('../maps/logge-forge/pois.json'),
                 import('../maps/logge-forge/tracks.json'),
-                import('../maps/logge-forge/discoveries.json')
+                import('../maps/logge-forge/discoveries.json'),
+                import('../maps/logge-forge/activities.json')
             ]);
             raw = {
                 roads: roads.default, map: map.default, zones: zones.default,
-                pois: pois.default, tracks: tracks.default, discoveries: discoveries.default
+                pois: pois.default, tracks: tracks.default, discoveries: discoveries.default,
+                activities: activities.default
             };
             break;
         }
