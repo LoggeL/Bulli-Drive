@@ -200,6 +200,22 @@ describe('time run', () => {
         expect(d.results()).toEqual([{ activity: RUN, value: 5, stars: 3, clean: true }]);
     });
 
+    it('counts a lap even when the start line lies just before the finish line', () => {
+        // Out to z = 60 and back round to the start; the finish is 2 m behind it
+        const lap: ActivityDef = {
+            id: 'lap', kind: 'timeRun', name: 'Lap', stars: [40, 30, 20],
+            gates: [{ x: 0, z: 10, yaw: 0, width: 10 }, { x: 0, z: 60, yaw: 0, width: 10 }, { x: 30, z: 30, yaw: Math.PI, width: 10 }, { x: 0, z: 12, yaw: 0, width: 10 }]
+        };
+        const d = driver({ activities: [lap] });
+        d.go(210, 0, 20);
+        d.go(90, Math.PI / 2, 20);
+        d.go(210, Math.PI, 20);
+        d.go(90, -Math.PI / 2, 20);
+        d.go(60, 0, 20);
+        expect(d.results().map(result => result.activity.id)).toEqual(['lap']);
+        expect(d.log.filter(entry => 'started' in entry)).toHaveLength(1);
+    });
+
     it('is dropped far off the way and after twice the time of the first star', () => {
         const away = driver({ activities: [RUN] });
         away.go(60, 0, 20);

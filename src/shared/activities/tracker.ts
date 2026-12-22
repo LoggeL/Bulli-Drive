@@ -27,7 +27,7 @@ interface Reach { x: number; z: number; r2: number }
 interface CompiledTrap { def: SpeedTrapDef; reach: Reach; gate: GateDef; back: GateDef }
 interface CompiledZone { def: SpeedZoneDef | DriftZoneDef; reach: Reach; line: ZoneLine; limitTicks: number }
 interface CompiledJump { def: StuntJumpDef; reach: Reach; sin: number; cos: number }
-interface CompiledRun { def: TimeRunDef; reach: Reach; gates: GateDef[]; stray2: Float64Array; limitTicks: number }
+interface CompiledRun { def: TimeRunDef; reach: Reach; gates: GateDef[]; stray2: Float64Array; limitTicks: number; loop: boolean }
 interface CompiledPickup<T> { def: T; x: number; y: number; z: number }
 
 export interface CompiledActivities {
@@ -40,6 +40,8 @@ export interface CompiledActivities {
 }
 
 const MARGIN = 6;
+// A run that ends this close (m) to its start is a lap
+const LOOP_ENDS = 40;
 
 function reachOf(points: readonly (readonly [number, number])[], extra: number): Reach {
     let x = 0, z = 0;
@@ -85,8 +87,9 @@ export function compileActivities(map: MapActivities, groundAt: (x: number, z: n
                 for (let i = 1; i < gates.length; i++) {
                     stray2[i] = (Math.hypot(gates[i].x - gates[i - 1].x, gates[i].z - gates[i - 1].z) + RUN_STRAY) ** 2;
                 }
+                const last = gates[gates.length - 1];
                 runs.push({
-                    def, gates, stray2, reach: reachOf([[gates[0].x, gates[0].z]], gates[0].width / 2),
+                    def, gates, stray2, loop: Math.hypot(last.x - gates[0].x, last.z - gates[0].z) < LOOP_ENDS, reach: reachOf([[gates[0].x, gates[0].z]], gates[0].width / 2),
                     limitTicks: Math.ceil(def.stars[0] * 2 * SIM_HZ) + RUN_GRACE_TICKS
                 });
                 break;
@@ -289,7 +292,7 @@ export class ActivityTracker {
         const { line } = zone;
         let t = crossGate(line.start, this.lastX, this.lastZ, state.x, state.z);
         const back = t < 0;
-        if (back) t = crossGate(line.endBack, this.lastX, this.lastZ, state.x, state.z);
+        if (back && !zone.def.oneWay) t = crossGate(line.endBack, this.lastX, this.lastZ, state.x, state.z);
         if (t < 0) return;
         attempt.position.segment = back ? line.x.length - 2 : 0;
         this.begin(attempt, t, back);
@@ -355,7 +358,9 @@ export class ActivityTracker {
             const run = runs[i], attempt = this.runAttempts[i];
             if (attempt.running && this.stepRun(run, attempt, state)) continue;
             if (!this.near(run.reach, state)) continue;
-            // Through the start again: the clock starts over
+            // Through the start again: the clock starts over, but not for the
+            // car that comes round to finish its lap
+            if (attempt.running && run.loop && attempt.gate === run.gates.length - 1) continue;
             const t = crossGate(run.gates[0], this.lastX, this.lastZ, state.x, state.z);
             if (t >= 0) this.begin(attempt, t, false);
         }

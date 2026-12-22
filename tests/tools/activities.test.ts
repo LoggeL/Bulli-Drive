@@ -1,0 +1,118 @@
+import { describe, expect, it } from 'vitest';
+import { mapFor } from '../../src/server/maps.js';
+import { parseActivitiesFile, type ActivityDef, type MapActivities } from '../../src/shared/activities/schema.js';
+import type { MapData } from '../../src/shared/map/mapData.js';
+import type { MapId } from '../../src/shared/map/registry.js';
+import { formatActivities, proposeStars, reference } from '../../tools/activities/calibrate.js';
+import { checkActivities, emptyRoads } from '../../tools/activities/check.js';
+import { bestResult } from '../../tools/activities/drive.js';
+import { wayToRoad } from '../../tools/activities/ground.js';
+import { roadWay } from '../../tools/activities/routes.js';
+
+// The activities of the four maps on their real ground and roads
+// (docs/sim-v3-design.md, 4): this test fails when a map changes under
+// them. Then move the entry it names in activities.json and run
+// scripts/activities-calibrate.ts again.
+
+// How many a map of its size has to offer at least
+const MAPS: Record<MapId, { activities: number; signs: number; collectibles: number }> = {
+    'bulli-bay': { activities: 30, signs: 15, collectibles: 20 },
+    'alpen-pass': { activities: 20, signs: 8, collectibles: 10 },
+    'stunt-forge': { activities: 15, signs: 6, collectibles: 10 },
+    'logge-forge': { activities: 30, signs: 12, collectibles: 20 }
+};
+
+describe.each(Object.keys(MAPS) as MapId[])('activities of %s', mapId => {
+    it('all lie on ground a car drives on, with a road leading there', () => {
+        expect(checkActivities(mapFor(mapId))).toEqual([]);
+    }, 20_000);
+
+    it('are enough for the map, of every kind, with something close to every road', () => {
+        const map = mapFor(mapId);
+        const { activities, signs, collectibles } = map.activities;
+        expect(activities.length).toBeGreaterThanOrEqual(MAPS[mapId].activities);
+        expect(signs.length).toBeGreaterThanOrEqual(MAPS[mapId].signs);
+        expect(collectibles.length).toBeGreaterThanOrEqual(MAPS[mapId].collectibles);
+        expect(new Set(activities.map(activity => activity.kind)).size).toBe(5);
+        // 300 m are 15 s at 72 km/h
+        expect(emptyRoads(map, 300)).toEqual([]);
+    }, 20_000);
+});
+
+describe('the check of the activities', () => {
+    const bay = () => mapFor('bulli-bay');
+
+    function problems(parts: Partial<MapActivities>): string[] {
+        const map: MapData = { ...bay(), activities: { activities: [], signs: [], collectibles: [], ...parts } };
+        return checkActivities(map);
+    }
+
+    const trap = (x: number, z: number, yaw: number): ActivityDef => ({ id: 't', kind: 'speedTrap', name: 'T', x, z, yaw, width: 15, stars: [1, 2, 3] });
+
+    it('finds a spot in the sea, in a house and cut off from the roads', () => {
+        // Off the pier; the lamp on the diner's lot; the lookout's rim is fine
+        expect(problems({ collectibles: [{ id: 'c', x: -900, z: 100 }] })[0]).toContain('in the water');
+        expect(problems({ signs: [{ id: 's', x: 601, z: 125, yaw: 0 }] })[0]).toContain('inside an obstacle');
+        expect(problems({ collectibles: [{ id: 'c', x: 5000, z: 0 }] })[0]).toContain('outside the map');
+    });
+
+    it('finds a trap beside its road and one that stands along it', () => {
+        // Main Street runs along z = -20
+        expect(problems({ activities: [trap(-430, -20, Math.PI / 2)] })).toEqual([]);
+        expect(problems({ activities: [trap(-430, -25, Math.PI / 2)] })[0]).toContain('beside its road');
+        expect(problems({ activities: [trap(-430, -20, 0)] })[0]).toContain('turned 90 degrees');
+    });
+
+    it('finds a jump without its ramp and a way that meets a ramp from behind', () => {
+        const jump = bay().activities.activities.find(activity => activity.id === 'jump-harbor')!;
+        expect(problems({ activities: [{ ...jump, ramp: 'gone' } as ActivityDef] })[0]).toContain('there is no ramp gone');
+        const alps = mapFor('alpen-pass');
+        // The valley jump stands on the road at (-240, 340) and rises towards +x
+        const gate = (x: number, yaw: number) => ({ x, z: 340, yaw, width: 14 });
+        const run = (gates: ReturnType<typeof gate>[]): ActivityDef => ({ id: 'r', kind: 'timeRun', name: 'R', gates, stars: [3, 2, 1] });
+        const check = (activity: ActivityDef) => checkActivities({ ...alps, activities: { activities: [activity], signs: [], collectibles: [] } });
+        expect(check(run([gate(-300, Math.PI / 2), gate(-200, Math.PI / 2)]))).toEqual([]);
+        expect(check(run([gate(-200, -Math.PI / 2), gate(-300, -Math.PI / 2)]))[0]).toContain('valley-jump works against the way');
+    });
+
+    it('measures the way over open ground to the road, and the way by road', () => {
+        // The middle of Main Street, and the plaza beside it
+        expect(wayToRoad(bay(), -430, -20)).toBe(0);
+        expect(wayToRoad(bay(), -330, -98)).toBeGreaterThan(0);
+        // Round one block of 80 by 110 m: from the middle of one side to the opposite one
+        const way = roadWay(bay().net, { x: -430, z: -20 }, { x: -430, z: 90 })!;
+        const length = way.slice(1).reduce((sum, p, i) => sum + Math.hypot(p[0] - way[i][0], p[1] - way[i][1]), 0);
+        expect(length).toBeCloseTo(190, 0);
+    });
+});
+
+describe('the calibration of the stars', () => {
+    it('goes by the slowest car, for drifts by the middle one', () => {
+        expect(reference('speedTrap', [180, null, 160, 200])).toBe(160);
+        expect(reference('timeRun', [40, 44, 38])).toBe(44);
+        expect(reference('driftZone', [0, null, 900, 2000, 3000])).toBe(2000);
+        expect(reference('stuntJump', [null, 0])).toBeNull();
+    });
+
+    it('gives round thresholds, each harder than the one before', () => {
+        // 160 km/h: 88, 120 and 147.2, down to the next five
+        expect(proposeStars('speedTrap', 160)).toEqual([85, 120, 145]);
+        // 40 s: 64, 50 and 42.4, up to the next second
+        expect(proposeStars('timeRun', 40)).toEqual([64, 50, 43]);
+        expect(proposeStars('stuntJump', 1.5)).toEqual([1, 2, 3]);
+    });
+
+    it('writes a file the parser reads back unchanged', () => {
+        const file = mapFor('stunt-forge').sources.activities!;
+        const read = parseActivitiesFile(JSON.parse(formatActivities(file)));
+        expect(read).toEqual({ ok: true, value: file });
+    });
+
+    it('drives with the real sim: a trap and a jump have a result', () => {
+        const map = mapFor('bulli-bay');
+        const find = (id: string) => map.activities.activities.find(activity => activity.id === id)!;
+        // Any car gets past 60 km/h on Main Street and flies off a ramp
+        expect(bestResult(map, find('trap-main'), 'bulli')).toBeGreaterThan(60);
+        expect(bestResult(map, find('jump-knoll'), 'bulli')).toBeGreaterThan(8);
+    }, 20_000);
+});

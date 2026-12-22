@@ -26,17 +26,18 @@ export const SpeedTrapSchema = v.strictObject({
 });
 
 // Average speed between the two ends of a stretch of road (km/h). It can be
-// driven from either end; leaving the corridor of `width` round the path ends it
+// driven from either end, unless `oneWay` (a ramp or boost pad on it works in
+// one direction only); leaving the corridor of `width` round the path ends it
 export const SpeedZoneSchema = v.strictObject({
     id: Id, kind: v.literal('speedZone'), name: Name,
-    path: Path, width: Positive,
+    path: Path, width: Positive, oneWay: v.optional(v.boolean()),
     stars: StarsSchema
 });
 
 // Drift points between the two ends of a stretch of road
 export const DriftZoneSchema = v.strictObject({
     id: Id, kind: v.literal('driftZone'), name: Name,
-    path: Path, width: Positive,
+    path: Path, width: Positive, oneWay: v.optional(v.boolean()),
     stars: StarsSchema
 });
 
