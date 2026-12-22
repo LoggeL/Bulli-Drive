@@ -30,11 +30,6 @@ export const GHOST_EXIT_TICKS = 180;
 export const SIM_TUNING = {
     // Gravity on the body, everywhere (m/s²)
     GRAVITY: 9.81,
-    // The same number for the quasi-static speed estimates outside the sim
-    // (race/racingLine.ts, map/drivability.ts); the sim itself never reads it
-    G_SLOPE: 9.81,
-    G_TIRE: 9.81,
-    DRIVE_EXP: 1.1,
     // Suspension (docs/sim-v3-design.md, 5): damping of the wheel moving up
     // and down as shares of the class's damping ratio, start of the bump
     // rubber as a share of the travel, its stiffness against the spring's
@@ -86,6 +81,11 @@ export const SIM_TUNING = {
     K_SPIN: 12,
     K_BD: 3,
     BETA_DAMP_FROM: 6 * DEG,
+    // Catching a slide at speed: extra damping of the slip angle rate while the
+    // driver steers against the slide (1/s), judged by where the slip angle will
+    // be in so many seconds, so that the car does not swing over to the other side
+    CATCH_DAMP: 6,
+    CATCH_LEAD: 0.2,
     YAW_DAMP_HIGH: 0.8,
     // Limit of the angular velocity about each axis of the body (rad/s)
     R_MAX: 9,

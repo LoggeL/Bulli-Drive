@@ -15,23 +15,23 @@ Alle fünf Autos fahren als realistische Blender-Modelle: VW T1 Samba 1963 (`bul
 
 ## Entscheidungen
 
-**Maßstab 1,15 statt Sim-Hülle ändern.** Die Sim-Hülle der Klasse `bulli` (`shared/sim/vehicleClasses.ts`: zwei Kreise mit r = 1,3 m, 0,7 m vor und hinter der Mitte, also 2,6 × 4,0 m) stammt vom alten Cartoon-Kasten (2,8 × 4,0 m plus 0,4-m-Stoßstangen). Der echte T1 misst 1,80 × 4,28 × 1,94 m. Er wird im Spiel gleichmäßig um 1,15 skaliert (`MODEL_SCALE` in `GltfCarBody.ts`) auf 2,07 × 4,92 × 2,23 m, Radradius 0,38 m:
-- Die Stoßstangen ragen 0,46 m über die Hüllenenden hinaus, wie früher die Kasten-Stoßstangen mit 0,4 m.
+**Maßstab 1,15 statt Sim-Hülle ändern.** Die Sim-Hülle der Klasse `bulli` (`shared/sim/vehicleClasses.ts`: damals zwei Kreise mit r = 1,3 m, 0,7 m vor und hinter der Mitte, also 2,6 × 4,0 m) stammt vom alten Cartoon-Kasten (2,8 × 4,0 m plus 0,4-m-Stoßstangen). Der echte T1 misst 1,80 × 4,28 × 1,94 m. Er wird im Spiel gleichmäßig um 1,15 skaliert (`MODEL_SCALE` in `GltfCarBody.ts`) auf 2,07 × 4,92 × 2,23 m, Radradius 0,38 m:
+- Die Stoßstangen ragten damit 0,46 m über die Hüllenenden hinaus und standen in jeder Wand. Seit sim v3 enden die Kollisionskreise an den Stoßstangen der Modelle (sim-v3-design.md, 5.4).
 - Seitlich bleibt die Karosserie 0,27 m innerhalb der Hülle.
 - Ein gleichmäßiger Faktor erhält die Proportionen. Ein breiter gezogener T1 hätte nicht mehr wie ein T1 ausgesehen.
-- Die Hülle bleibt unverändert, dadurch auch Fahrgefühl, Kontakte, Golden-Tests und der Netzcode.
+- Wer den Maßstab ändert, ändert auch `colliderOffset` und `bodyShift` der Klasse. `tests/client/drawnWheels.test.ts` prüft das.
 
 Im Verfolgerblick ist der Bulli damit etwas kleiner als der Kasten: 13 % statt 16 % der Bildbreite. Die Kamera bleibt, wie sie ist.
 
-**Maßstab der anderen vier.** Dieselbe Regel: ein gleichmäßiger Faktor, die Sim-Hülle bleibt. Pritsche, 356 und 181 nutzen denselben Faktor 1,15 wie der Bulli, damit die Größenverhältnisse der echten Autos untereinander erhalten bleiben. Nur der Käfer bekommt 1,10: Seine Hülle ist die kürzeste (3,5 m), bei 1,15 stünden die Stoßstangen 0,6 m über, bei 1,10 sind es 0,5 m wie beim Bulli.
+**Maßstab der anderen vier.** Dieselbe Regel: ein gleichmäßiger Faktor. Pritsche, 356 und 181 nutzen denselben Faktor 1,15 wie der Bulli, damit die Größenverhältnisse der echten Autos untereinander erhalten bleiben. Nur der Käfer bekommt 1,10 (gewählt, als seine Hülle noch 3,5 m lang war).
 
 | Auto | echt (B × L × H) | Faktor | im Spiel | Sim-Hülle (B × L) |
 |---|---|---|---|---|
-| bulli | 1,80 × 4,28 × 1,94 m | 1,15 | 2,07 × 4,92 × 2,23 m | 2,6 × 4,0 m |
-| pickup | 1,75 × 4,29 × 1,92 m | 1,15 | 2,01 × 4,92 × 2,21 m | 2,8 × 5,0 m |
-| sport | 1,67 × 4,01 × 1,31 m | 1,15 | 1,92 × 4,61 × 1,51 m | 2,4 × 4,5 m |
-| jeep | 1,64 × 3,78 × 1,50 m (Scheibe oben, Verdeck offen) | 1,15 | 1,89 × 4,35 × 1,73 m | 2,8 × 4,2 m |
-| beetle | 1,54 × 4,08 × 1,50 m | 1,10 | 1,69 × 4,49 × 1,65 m | 2,2 × 3,5 m |
+| bulli | 1,80 × 4,28 × 1,94 m | 1,15 | 2,07 × 4,92 × 2,23 m | 2,6 × 4,92 m |
+| pickup | 1,75 × 4,29 × 1,92 m | 1,15 | 2,01 × 4,92 × 2,21 m | 2,8 × 4,92 m |
+| sport | 1,67 × 4,01 × 1,31 m | 1,15 | 1,92 × 4,61 × 1,51 m | 2,4 × 4,64 m |
+| jeep | 1,64 × 3,78 × 1,50 m (Scheibe oben, Verdeck offen) | 1,15 | 1,89 × 4,35 × 1,73 m | 2,8 × 4,44 m |
+| beetle | 1,54 × 4,08 × 1,50 m | 1,10 | 1,69 × 4,49 × 1,65 m | 2,2 × 4,46 m |
 
 Der Radstand für die Lenkschätzung fremder Autos kommt jetzt aus dem Modell (Manifest `dimensions.wheelbase` × Faktor), der 356 hat 2,10 statt 2,40 m.
 
@@ -130,7 +130,7 @@ SwiftShader (Software-Tier, `npm run perf:baseline -- --clients=1 --duration=15`
 ## Tests
 
 - `tests/client/carMaterials.test.ts`: Patches überleben den Klon, eigene Lampen-Uniforms pro Auto bei gleichem Programm, Blob-Discard, Lack-Abbildung.
-- `tests/client/gltfCarBody.test.ts`: Alle fünf Typen werden gleichmäßig auf die Maße der Tabelle oben skaliert und bleiben in ihrer Sim-Hülle (Stoßstangen höchstens 0,5 m über). Jedes Auto hat eigene Materialklone, keines ist eine geteilte Vorlage. LOD nach Kameraentfernung mit 2 m Hysterese; fremde Autos auf dem Phone-Tier nur LOD1/LOD2 (LOD2 ab 14 m), ohne Schattenwurf.
+- `tests/client/gltfCarBody.test.ts`: Alle fünf Typen werden gleichmäßig auf die Maße der Tabelle oben skaliert und füllen ihre Sim-Hülle der Länge nach. Jedes Auto hat eigene Materialklone, keines ist eine geteilte Vorlage. LOD nach Kameraentfernung mit 2 m Hysterese; fremde Autos auf dem Phone-Tier nur LOD1/LOD2 (LOD2 ab 14 m), ohne Schattenwurf.
 - `tests/e2e/desktop.spec.ts`: Der Software-Tier lädt im Browser LOD1 und LOD2 aller fünf Autos über den gehashten Basis-Transcoder, das eigene Auto zeigt den GLB-Körper. `tests/e2e-render/phone-tier.spec.ts` (ohne Assets): Ohne Manifest bleibt der Bulli prozedural. `tests/e2e-render/phone-tier.spec.ts`: das Draw-Call-Budget des Phone-Tiers mit sieben fremden Autos.
 - `tests/client/modelBudgets.test.ts`: jedes Auto hat ein Modell; für die vier neuen gelten die strengeren Grenzen aus `budgets.json` (`modelTriangles`: 20k / 7k / 2k).
 - Screenshots: neue Ansichten `car-rear` (Bremslicht, Blinker, Innenraum durch die Heckscheibe) und `showroom` (alle Typen nebeneinander, dazu ein Bulli mit Surfbrett); seit „vier Autos“ zusätzlich `car-beetle`, `car-pickup`, `car-sport`, `car-jeep` (Nahansicht, bremsend, eingelenkt) und `showroom-rear` (alle Typen von hinten mit Bremslicht).

@@ -14,7 +14,7 @@ import { junctionRadius, roadSurfaceIdAt, type RoadEdgeData, type RoadNetwork, t
 import type { RoadProfile } from '../map/roadSchema.js';
 import { pointAt } from '../map/spline.js';
 import { SURFACE } from '../map/types.js';
-import { CAR_CLASS_IDS, createVehicleParams } from '../sim/vehicleClasses.js';
+import { CAR_CLASS_IDS, createVehicleParams, hullReach } from '../sim/vehicleClasses.js';
 import type { Collider, SimWorld } from '../world/colliders.js';
 import { CREST_ACCEL, DECEL, lateralLimit, roadRank, roadSpeed } from './rules.js';
 
@@ -264,7 +264,8 @@ export function colliderDistance(c: Collider, x: number, z: number): number {
  */
 export const WIDEST_HULL = (() => {
     const all = CAR_CLASS_IDS.map(id => createVehicleParams(id));
-    return { radius: Math.max(...all.map(p => p.colliderRadius)), offset: Math.max(...all.map(p => p.colliderOffset)) };
+    const radius = Math.max(...all.map(p => p.colliderRadius));
+    return { radius, offset: Math.max(...all.map(hullReach)) - radius };
 })();
 
 // Why a car cannot stand with its middle at a point of a lane, null when it can

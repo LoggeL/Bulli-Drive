@@ -100,7 +100,8 @@ export interface VehicleParams {
     antiRollFront: number; antiRollRear: number;  // anti-roll bar as a share of the axle's spring rate
     driftFill: number;      // class factor of the boost fill
     colliderRadius: number; // r of the two circles
-    colliderOffset: number; // c: circle centres at ±c along the heading
+    colliderOffset: number; // c: circle centres at ±c along the heading from the middle of the body
+    bodyShift: number;      // the middle of the body ahead of the centre of gravity (m)
     // Assist profile
     counterSteer: number;   // share of the slip angle the wheels steer against
     spinGuardAngle: number; // β0 (rad)
@@ -153,6 +154,10 @@ export interface WheelContact {
     surface: number;        // surface ID under the wheel, -1 in the air
 }
 
+// SimCar.lastRoad without a road
+export const ROAD_UNKNOWN = -1;
+export const ROAD_NONE = -2;
+
 export interface SimCar {
     id: string;
     state: VehicleState;
@@ -173,6 +178,10 @@ export interface SimCar {
     // Deterministic boost-pad cooldown (kept off VehicleState so net snapshots stay unchanged)
     boostPadCooldown: number;
     lastBoostPadId: string;
+    // The road it drove on last, for a reset (index in the map's network;
+    // ROAD_UNKNOWN: not looked yet, ROAD_NONE: none so far). No state of the
+    // tick: the prediction carries it along like the pad above
+    lastRoad: number;
     lastTickX: number;
     lastTickZ: number;
 }

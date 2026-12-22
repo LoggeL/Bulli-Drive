@@ -8,6 +8,7 @@
 import { SIM_TUNING as T } from './constants.js';
 import { loadBody, pointV, pointVelocity, syncAxes, tiltBody, turnByImpulse, turned, undersideY } from './rig.js';
 import type { SimCar } from './types.js';
+import { hullReach } from './vehicleClasses.js';
 
 const HEIGHT_WINDOW = 1.4;
 
@@ -51,10 +52,9 @@ export function resolveContact(a: SimCar, b: SimCar): void {
     const sa = a.state, sb = b.state;
     if (sa.ghostTicks > 0 || sb.ghostTicks > 0) return;
     const pa = a.params, pb = b.params;
-    const ca = pa.colliderOffset, ra = pa.colliderRadius;
-    const cb = pb.colliderOffset, rb = pb.colliderRadius;
+    const ra = pa.colliderRadius, rb = pb.colliderRadius;
     // Broad phase on the enclosing circles
-    const hull = ca + ra + cb + rb;
+    const hull = hullReach(pa) + hullReach(pb);
     const hx = sa.x - sb.x, hz = sa.z - sb.z;
     // Every test below is written so that NaN fails it: a car with a broken
     // state must not hand NaN impulses to the others
@@ -67,10 +67,10 @@ export function resolveContact(a: SimCar, b: SimCar): void {
     const reach = ra + rb;
     let pen = 0, nx = 0, nz = 0, cjx = 0, cjz = 0;
     for (let pair = 0; pair < 4; pair++) {
-        const sideA = pair < 2 ? 1 : -1;
-        const sideB = pair % 2 === 0 ? 1 : -1;
-        const aX = sa.x + sideA * ca * fax, aZ = sa.z + sideA * ca * faz;
-        const bX = sb.x + sideB * cb * fbx, bZ = sb.z + sideB * cb * fbz;
+        const ca = pa.bodyShift + (pair < 2 ? pa.colliderOffset : -pa.colliderOffset);
+        const cb = pb.bodyShift + (pair % 2 === 0 ? pb.colliderOffset : -pb.colliderOffset);
+        const aX = sa.x + ca * fax, aZ = sa.z + ca * faz;
+        const bX = sb.x + cb * fbx, bZ = sb.z + cb * fbz;
         const dx = aX - bX, dz = aZ - bZ;
         const d2 = dx * dx + dz * dz;
         if (!(d2 < reach * reach)) continue;

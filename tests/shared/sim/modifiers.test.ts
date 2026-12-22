@@ -30,7 +30,8 @@ describe('applyModifiers', () => {
     it('Mega: circles follow the scale, contact mass ×3, mass ratio cap 3.5', () => {
         const out = applyModifiers(base, { ...createVehicleModifiers(), mega: true }, MEGA_SCALE, createVehicleParams('bulli'));
         expect(out.colliderRadius).toBeCloseTo(1.3 * MEGA_SCALE, 12);
-        expect(out.colliderOffset).toBeCloseTo(0.7 * MEGA_SCALE, 12);
+        expect(out.colliderOffset).toBeCloseTo(1.16 * MEGA_SCALE, 12);
+        expect(out.bodyShift).toBeCloseTo(0.12 * MEGA_SCALE, 12);
         expect(out.contactMass).toBe(4500);
         expect(out.massRatioCap).toBe(3.5);
         // Driving behaviour stays the same

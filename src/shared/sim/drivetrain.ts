@@ -17,9 +17,11 @@ const LIMITER = 0.05;
 // Below this the clutch slips and the engine stays at it
 const CLUTCH_AT = 0.3;
 // Change up at this engine speed: throttle shut and fully open
-const UP_SHUT = 0.55, UP_OPEN = 0.96;
+const UP_SHUT = 0.55;
+export const SHIFT_UP = 0.96;
 // Change down when the lower gear would run at most at this engine speed
-const DOWN_SHUT = 0.42, DOWN_OPEN = 0.74;
+const DOWN_SHUT = 0.42;
+export const SHIFT_DOWN = 0.74;
 // With this much throttle the gearbox only changes up if the next gear can
 // hold the speed against drag, ground and slope (else at OVER_REV at the
 // latest, e.g. under boost), and down once the gear in use cannot (below
@@ -53,20 +55,23 @@ export function engineTorque(x: number): number {
     return x < 1 + LIMITER ? torque * (1 - (x - 1) / LIMITER) : 0;
 }
 
+/** What the drivetrain's formulas read of a car (also sim/limits.ts, without a whole car). */
+export type DriveParams = Pick<VehicleParams, 'topSpeed' | 'accel' | 'gear1' | 'gear2' | 'gear3' | 'gear4' | 'aeroGrip' | 'drive'>;
+
 /** Speed (m/s) at the redline in a gear (0 = reverse). */
-export function gearSpeed(p: VehicleParams, gear: number): number {
+export function gearSpeed(p: DriveParams, gear: number): number {
     if (gear <= 0) return T.REV_TOP / (1 + LIMITER);
     return p.topSpeed * (gear === 1 ? p.gear1 : gear === 2 ? p.gear2 : gear === 3 ? p.gear3 : p.gear4);
 }
 
 /** Push of the engine (m/s²) in a gear at speed v with the throttle open. */
-export function gearPush(p: VehicleParams, gear: number, v: number): number {
+export function gearPush(p: DriveParams, gear: number, v: number): number {
     const top = gearSpeed(p, gear);
     return p.accel * gearSpeed(p, 1) / top * engineTorque(v / top);
 }
 
 /** Drag factor c (1/m) with c·vtop² + rolling = push in the top gear at vtop. */
-export function dragFactor(p: VehicleParams): number {
+export function dragFactor(p: DriveParams): number {
     return Math.max(0, gearPush(p, GEARS, p.topSpeed) - T.ROLL * (1 + p.aeroGrip)) / (p.topSpeed * p.topSpeed);
 }
 
@@ -96,12 +101,12 @@ function changeGear(car: SimCar, speed: number, throttle: number, need: number, 
     }
     if (s.shiftTicks > 0) return;
     const loaded = throttle > LOAD_THROTTLE;
-    if (s.gear < GEARS && speed > gearSpeed(p, s.gear) * (UP_SHUT + (UP_OPEN - UP_SHUT) * throttle)
+    if (s.gear < GEARS && speed > gearSpeed(p, s.gear) * (UP_SHUT + (SHIFT_UP - UP_SHUT) * throttle)
         && (!loaded || gearPush(p, s.gear + 1, speed) * throttle > need || speed > gearSpeed(p, s.gear) * OVER_REV)) {
         s.gear++;
         s.shiftTicks = p.gearChange;
         ev.gearShift = s.gear;
-    } else if (s.gear > 1 && (speed < gearSpeed(p, s.gear - 1) * (DOWN_SHUT + (DOWN_OPEN - DOWN_SHUT) * throttle)
+    } else if (s.gear > 1 && (speed < gearSpeed(p, s.gear - 1) * (DOWN_SHUT + (SHIFT_DOWN - DOWN_SHUT) * throttle)
         || (loaded && speed < gearSpeed(p, s.gear - 1) * KICK_DOWN && gearPush(p, s.gear, speed) * throttle < need))) {
         s.gear--;
         s.shiftTicks = p.gearChange >> 1;
@@ -227,7 +232,7 @@ export function matchWheels(s: VehicleState, p: VehicleParams): void {
     s.wRL = (u - half * s.yawRate) * inv;
     s.wRR = (u + half * s.yawRate) * inv;
     let gear = u < -TURN_SPEED ? 0 : 1;
-    while (gear > 0 && gear < GEARS && u > gearSpeed(p, gear) * (UP_SHUT + UP_OPEN) / 2) gear++;
+    while (gear > 0 && gear < GEARS && u > gearSpeed(p, gear) * (UP_SHUT + SHIFT_UP) / 2) gear++;
     s.gear = gear;
     s.shiftTicks = 0;
     s.rpm = p.redline * Math.min(1, Math.max(IDLE, Math.abs(u) / gearSpeed(p, gear)));

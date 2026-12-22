@@ -76,7 +76,7 @@ function race(id: TrackId, seed: number): BotLog[] {
     const since = bots.map(() => S + START_GHOST_TICKS);
     const stalled = bots.map(() => 0);
     const stalledNow = bots.map(() => 0);
-    // The longest race (the Harbor Circuit, three laps) takes about 2:30
+    // The longest race (the Grand Tour) takes about 3:20, 30 s more for the last
     while (room.phase !== 'results' && room.tick < S + 15_000) {
         feed(room, player);
         room.step();

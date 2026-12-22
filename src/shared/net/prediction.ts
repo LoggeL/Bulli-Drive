@@ -10,7 +10,7 @@
 
 import { applyContactGhostFloor, copyInput, stopInput } from '../sim/inputs.js';
 import {
-    copyVehicleState, createVehicleInput, createVehicleState,
+    copyVehicleState, createVehicleInput, createVehicleState, ROAD_UNKNOWN,
     type AssistProfile, type CarClassId, type SimCar, type VehicleInput, type VehicleModifiers, type VehicleState
 } from '../sim/types.js';
 import { createSimCar, spawnVehicle } from '../sim/vehicle.js';
@@ -43,6 +43,8 @@ export interface HistoryEntry {
     // and for how many ticks that one stays off
     padId: string;
     padCooldown: number;
+    // and the road it drove on last, onto which a reset takes it back
+    road: number;
 }
 
 // Who is behind a slot of the snapshots (from roomState / playerJoined)
@@ -107,9 +109,10 @@ export function statesEqual(a: VehicleState, b: VehicleState): boolean {
 }
 
 // A state that was not predicted: put there, or the server's
-function forgetPad(e: HistoryEntry): void {
+function forgetMarks(e: HistoryEntry): void {
     e.padId = '';
     e.padCooldown = 0;
+    e.road = ROAD_UNKNOWN;
 }
 
 // Whether a car turned too far for a smooth correction. Over its nose or tail
@@ -159,7 +162,7 @@ export class Prediction {
         this.world = world;
         this.slotInfo = slotInfo;
         for (let i = 0; i < HISTORY_TICKS; i++) {
-            this.history.push({ tick: -1, seq: 0, flags: 0, input: createVehicleInput(), hasState: false, state: createVehicleState(), padId: '', padCooldown: 0 });
+            this.history.push({ tick: -1, seq: 0, flags: 0, input: createVehicleInput(), hasState: false, state: createVehicleState(), padId: '', padCooldown: 0, road: ROAD_UNKNOWN });
         }
     }
 
@@ -170,6 +173,7 @@ export class Prediction {
     setCar(car: SimCar): void {
         if (car === this.car) return;
         if (this.spawned) copyVehicleState(car.state, this.car.state);
+        car.lastRoad = this.car.lastRoad;
         this.car = car;
     }
 
@@ -221,6 +225,7 @@ export class Prediction {
         copyVehicleState(e.state, this.car.state);
         e.padId = this.car.lastBoostPadId;
         e.padCooldown = this.car.boostPadCooldown;
+        e.road = this.car.lastRoad;
         e.hasState = true;
     }
 
@@ -279,6 +284,7 @@ export class Prediction {
     spawnAt(t0: number, x: number, z: number, yaw: number): void {
         this.spawned = true;
         spawnVehicle(this.car.state, this.world, x, z, yaw);
+        this.car.lastRoad = ROAD_UNKNOWN;
         if (this.tick < 0) {
             // C has not started yet (clock sync): the car just waits there
             copyVehicleState(this.prev, this.car.state);
@@ -291,12 +297,12 @@ export class Prediction {
             const e = this.history[t0 & HISTORY_MASK];
             if (e.tick !== t0) { e.tick = t0; e.seq = this.seq; e.flags = 0; copyInput(e.input, createVehicleInput()); }
             copyVehicleState(e.state, this.car.state);
-            forgetPad(e);
+            forgetMarks(e);
             e.hasState = true;
             return;
         }
         const e0 = this.entry(t0);
-        if (e0) { copyVehicleState(e0.state, this.car.state); forgetPad(e0); e0.hasState = true; }
+        if (e0) { copyVehicleState(e0.state, this.car.state); forgetMarks(e0); e0.hasState = true; }
         this.replay(t0);
     }
 
@@ -314,6 +320,7 @@ export class Prediction {
         if (self && !this.spawned && this.adoptNext) {
             this.adoptNext = false;
             this.spawned = true;
+            this.car.lastRoad = ROAD_UNKNOWN;
             this.snapNext = true;
         }
         if (!self || !this.spawned) {
@@ -346,7 +353,8 @@ export class Prediction {
             const at = this.history[Ts & HISTORY_MASK];
             if (at.tick !== Ts) { at.tick = Ts; at.seq = this.seq; at.flags = 0; copyInput(at.input, self.input); }
             copyVehicleState(at.state, self.state);
-            forgetPad(at);
+            forgetMarks(at);
+            at.road = this.car.lastRoad;
             at.hasState = true;
             this.updateContactSet(snap, self.state);
             if (Ts < this.tick) result.contact = this.replay(Ts);
@@ -387,6 +395,7 @@ export class Prediction {
         // forgets the pad then)
         this.car.lastBoostPadId = start.padId;
         this.car.boostPadCooldown = start.padCooldown;
+        this.car.lastRoad = start.road;
         this.car.lastTickX = start.state.x;
         this.car.lastTickZ = start.state.z;
         let contact = false;

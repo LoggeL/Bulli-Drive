@@ -40,13 +40,14 @@ describe('sim conventions', () => {
     });
 
     it('ω × r and r × J match the hand calculation', () => {
-        // Same set-up: the front circles (0, 0.7) and (-1.65, 0.7) overlap by
-        // 0.75 m, n = +x, contact point (-0.925, 0.7).
+        // Same set-up: the front circles, the Bulli's at (0, 0.12 + 1.16) and
+        // the Beetle's at (-2.6 + 0.05 + 1.13, 1.28) = (-1.42, 1.28), overlap
+        // by 0.98 m, n = +x, contact point (-1.42 + 1.1 - 0.49, 1.28).
         const world = createFlatWorld();
         const car = spawnCar(world, 'a', 'bulli', 0, 0, 0);
-        const pusher = spawnCar(world, 'b', 'beetle', -2.3, 0.7, Math.PI / 2, 5);
+        const pusher = spawnCar(world, 'b', 'beetle', -2.6, 1.28, Math.PI / 2, 5);
         resolveContact(car, pusher);
-        const rA = { x: -0.925, z: 0.7 };
+        const rA = { x: -0.81, z: 1.28 };
         const Ia = 1500 * 1.42 * 1.42;
         // The bumpers are 0.5 m high, the Bulli's centre of gravity 0.6 m:
         // the hit goes 0.1 m under it and rolls the car, left side up, about
@@ -58,7 +59,7 @@ describe('sim conventions', () => {
         const K = 1 / 1500 + 1 / 900 + rAn * rAn / Ia + 0.1 * 0.1 / Iroll;
         const jn = (5 + 0.25 * 5) / K;
         expect(car.state.vx).toBeCloseTo(jn / 1500, 12);
-        expect(car.state.vz).toBe(0);
+        expect(car.state.vz).toBeCloseTo(0, 12);
         // Δω = (r × J)/I with J = (jn, 0)
         expect(car.state.yawRate).toBeCloseTo((rA.z * jn - rA.x * 0) / Ia, 12);
         expect(car.state.rollRate).toBeCloseTo(0.1 * jn / Iroll, 12);

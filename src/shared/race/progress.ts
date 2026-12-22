@@ -7,6 +7,7 @@
 import type { VehicleState } from '../sim/types.js';
 import { placeVehicle } from '../sim/vehicle.js';
 import type { SimWorld } from '../world/colliders.js';
+import type { DrivingLine } from './drivingLine.js';
 import { createProjection, lineDelta, pointAt, projectGlobal, projectNear, type Polyline, type Projection } from './geometry.js';
 import { crossGate, crossingTicks, gateArcLengths } from './gates.js';
 import { racingLine } from './racingLine.js';
@@ -33,6 +34,9 @@ export interface Course {
     // (the bots take crests before bends below lift-off with it,
     // docs/phase-1a-design.md, 27)
     heights: Float64Array | null;
+    // The room beside the line and the line the bots drive in it, null
+    // without the world (drivingLine.ts, createBotCourse)
+    lane: DrivingLine | null;
 }
 
 /**
@@ -50,7 +54,7 @@ export function createCourse(track: TrackDef, line: Polyline = racingLine(track)
     });
     const surfaces = surfaceAt ? Uint8Array.from(line.points, p => surfaceAt(p.x, p.z)) : null;
     const heights = terrainHeight ? Float64Array.from(line.points, p => terrainHeight(p.x, p.z)) : null;
-    return { track, line, gateS, legLength, surfaces, heights };
+    return { track, line, gateS, legLength, surfaces, heights, lane: null };
 }
 
 export interface RaceProgress {

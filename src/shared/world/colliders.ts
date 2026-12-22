@@ -220,8 +220,11 @@ export interface SimWorld {
     // The reset target: the racing line of a race world
     // (docs/phase-2-design.md, 5.6), the nearest road of a map
     // (docs/phase-3-design.md, 8.3). Returns false to reset in place; a
-    // world without it resets in place.
-    resetPose?: (s: VehicleState) => boolean;
+    // world without it resets in place. road: the one the car drove on last
+    // (SimCar.lastRoad), which a map prefers.
+    resetPose?: (s: VehicleState, road?: number) => boolean;
+    // The road at (x, z), -1 = none; `last` is the one the car was on so far
+    roadUnder?: (x: number, z: number, last: number) => number;
     // Race world only: the slipstream step in stepWorld
     slipstream?: boolean;
     bound: number;               // terrain.size/2 - 2 = 498 (the old client clamp)

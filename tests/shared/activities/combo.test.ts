@@ -103,9 +103,10 @@ describe('combo chain', () => {
     it('pays a near miss once, by how close and how fast it was', () => {
         go(1, 20);
         // Circles of 1.3 m each: a gap of 0.6 m, half of what counts, at full speed
+        // (to half a point: they pass between two ticks)
         go(120, 20, { others: [other('a', 3.2, 30, -10)] });
         expect(log).toEqual([['action', 'nearMiss']]);
-        expect(combo.points).toBeCloseTo(200, 3);
+        expect(combo.points).toBeCloseTo(200, 0);
         // Too far to the side
         go(120, 20, { others: [other('b', 3.9, 30, -10)] });
         expect(log).toEqual([['action', 'nearMiss'], ['paid', 200]]);

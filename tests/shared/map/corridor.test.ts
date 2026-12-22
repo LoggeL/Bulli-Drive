@@ -974,4 +974,56 @@ describe('TerrainShaper: C1 embankment fillets, continuous noFill & structure pa
             }
         }
     });
+
+    it('leaves the rounded bank of a channel as it is below a ramp\'s pad', () => {
+        // A channel on 0 cut into ground on 20 m, flat to z = 9, its banks 1:1.5
+        // with a fillet of 2 m; a pad on 10 m with its edge at z = 24, where the
+        // straight bank reaches 15/1.5 = 10. Between them, at z = 22, the bank
+        // is (13 - 2/2)/1.5 = 8 m high; the pad's own slope would hold 8.44 there
+        const shaper = new TerrainShaper(GRID, plane(() => 20), 1.5, 2);
+        shaper.addLine(straight(-100, 0, 100, 0, () => 0));
+        shaper.addPad({ x: 0, z: 30, hw: 4, hd: 4, ux: 0, uz: 1 }, 10, 2, 1.2, true, true);
+        const { heights, conflicts } = shaper.finish();
+        expect(conflicts.count).toBe(0);
+        expect(at(heights, 0, 22)).toBeCloseTo(8, 9);
+        for (const z of [24, 30, 36]) expect(at(heights, 0, z), `pad ${z}`).toBe(10);
+    });
+
+    it('leads up to a ramp\'s pad over the run-up without an edge, and fades out beside it', () => {
+        // Level ground at 0, the pad's edge at z = 0 on 2 m, driven towards +z
+        // over 20 m, full effect 4 m to each side, gone 8 m further out.
+        // Smoothstep a²(3 - 2a): half way (a = 0.5) half the height, 4 m before
+        // the edge (a = 0.8) 0.896 of it
+        const shaper = new TerrainShaper(GRID, plane(() => 0));
+        shaper.addRunUp(0, 0, 0, 1, 2, 4, 20, 8);
+        const { heights, conflicts } = shaper.finish();
+        expect(conflicts.count).toBe(0);
+        expect(at(heights, 0, 0)).toBeCloseTo(2, 9);
+        expect(at(heights, 0, -4)).toBeCloseTo(2 * 0.896, 9);
+        expect(at(heights, 4, -10)).toBeCloseTo(1, 9);
+        expect(at(heights, 0, -20)).toBe(0);
+        // Half way out beside it half of that, then nothing; nothing before the edge
+        expect(at(heights, -8, -10)).toBeCloseTo(0.5, 9);
+        expect(at(heights, 12, -10)).toBe(0);
+        expect(at(heights, 0, 2)).toBe(0);
+    });
+
+    it('starts the run-up at the height of a road on the way and leaves the road alone', () => {
+        // A road on 3 m along z = -30, its flat zone from -39 to -21: the
+        // first grid point on it from z = 0 is at -22, so 22 m from 3 m down
+        // to the pad on 0. 10 m before the pad a = 12/22:
+        // y = 3 - 3·a²(3 - 2a) = 3 - 3·0.568 = 1.296
+        const shaper = new TerrainShaper(GRID, plane(() => -5));
+        shaper.addLine(straight(-100, -30, 100, -30, () => 3));
+        shaper.addRunUp(0, 0, 0, 1, 0, 4, 40, 6);
+        const { heights } = shaper.finish();
+        expect(at(heights, 0, -10)).toBeCloseTo(1.296, 3);
+        for (let z = -38; z <= -22; z += 2) expect(at(heights, 0, z), `z ${z}`).toBe(3);
+        // Down all the way, never steeper than 1.5 · 3/22
+        for (let z = -22; z < 0; z += 2) {
+            const step = at(heights, 0, z) - at(heights, 0, z + 2);
+            expect(step, `z ${z}`).toBeGreaterThan(0);
+            expect(step / 2, `z ${z}`).toBeLessThan(1.5 * 3 / 22 + 1e-9);
+        }
+    });
 });

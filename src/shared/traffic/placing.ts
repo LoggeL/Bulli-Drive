@@ -3,6 +3,7 @@
 
 import type { SimCar } from '../sim/types.js';
 import { spawnVehicle } from '../sim/vehicle.js';
+import { frontReach } from '../sim/vehicleClasses.js';
 import type { SimWorld } from '../world/colliders.js';
 import type { LaneGraph } from './laneGraph.js';
 import { DECEL, stopSpeed } from './rules.js';
@@ -22,7 +23,7 @@ export function placeOnLane(car: SimCar, graph: LaneGraph, world: SimWorld, lane
     }
     // and for the line at its end, whatever the light shows
     if (l.control === 'stop' || l.control === 'signal') {
-        const toLine = l.stopAt - l.s[k] - car.params.colliderOffset - car.params.colliderRadius;
+        const toLine = l.stopAt - l.s[k] - frontReach(car.params);
         if (toLine > 0) speed = Math.min(speed, stopSpeed(toLine));
     }
     if (ways === 0) speed = Math.min(speed, stopSpeed(l.length - l.s[k]));

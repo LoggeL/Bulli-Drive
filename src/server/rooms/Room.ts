@@ -27,7 +27,7 @@ import { matchWheels } from '../../shared/sim/drivetrain.js';
 import { applyContactGhostFloor, copyInput, stopInput } from '../../shared/sim/inputs.js';
 import { createVehicleInput, type CarClassId, type SimCar, type VehicleInput } from '../../shared/sim/types.js';
 import { createSimCar, placeVehicle, spawnVehicle } from '../../shared/sim/vehicle.js';
-import { createVehicleParams, isCarClassId } from '../../shared/sim/vehicleClasses.js';
+import { createVehicleParams, hullReach, isCarClassId } from '../../shared/sim/vehicleClasses.js';
 import { stepWorld } from '../../shared/sim/world.js';
 import type { SimWorld } from '../../shared/world/colliders.js';
 import type { MapData, SpawnSlot } from '../../shared/map/mapData.js';
@@ -571,11 +571,11 @@ export abstract class Room {
 
     private overlapsOtherCar(m: RoomMember): boolean {
         const a = m.car!;
-        const ra = a.params.colliderOffset + a.params.colliderRadius;
+        const ra = hullReach(a.params);
         for (const other of this.sorted) {
             const b = other.car;
             if (other === m || !b || !other.alive) continue;
-            const reach = ra + b.params.colliderOffset + b.params.colliderRadius;
+            const reach = ra + hullReach(b.params);
             const dx = a.state.x - b.state.x, dz = a.state.z - b.state.z;
             if (dx * dx + dz * dz < reach * reach) return true;
         }
