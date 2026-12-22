@@ -30,7 +30,9 @@ export const CENTRE_CODE: Record<RoadProfile['markings']['center'], number> = {
     none: 0, dashedWhite: 1, dashedYellow: 2, solidYellow: 3, doubleYellow: 4
 };
 // Flags of roadA.w
-export const ROAD_FLAG = { edges: 1, parallelParking: 2, angledParking: 4, parkingLot: 8 } as const;
+export const ROAD_FLAG = { edges: 1, parallelParking: 2, angledParking: 4, parkingLot: 8, wear: 16, kerbLeft: 256, kerbRight: 512 } as const;
+// The profile's wear in roadA.w: 0 to this many times ROAD_FLAG.wear
+export const WEAR_STEPS = 15;
 // Codes at an edge end (start and end of roadB.y): stop line, crosswalk
 export const END_CODE = { stop: 1, crosswalk: 2 } as const;
 
@@ -205,6 +207,9 @@ function edgeAttributes(net: RoadNetwork, edge: RoadEdgeData, start: number, end
     if (m.edges) flags |= ROAD_FLAG.edges;
     if (m.parking === 'parallel') flags |= ROAD_FLAG.parallelParking;
     if (m.parking === 'angled') flags |= ROAD_FLAG.angledParking;
+    flags += ROAD_FLAG.wear * Math.round(p.wear * WEAR_STEPS);
+    if (p.curb.left) flags |= ROAD_FLAG.kerbLeft;
+    if (p.curb.right) flags |= ROAD_FLAG.kerbRight;
     const lanes = m.lanes === 'dashed' ? p.lanes : [1, 1];
     const paved = p.surface === 'asphalt' || p.surface === 'concrete';
     return {

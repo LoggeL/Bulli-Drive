@@ -1,4 +1,5 @@
 import type { RenderTier } from '../effects/renderQuality.js';
+import type { CoverQuality } from './groundCover.js';
 import type { CellDistances } from './kitCells.js';
 import { TERRAIN_GRID } from './terrain.js';
 import type { TerrainGridConfig } from './terrainGrid.js';
@@ -22,6 +23,8 @@ export interface WorldQuality {
     sight: { trees: number; scatter: number; rocks: number; rails: number; furniture: number; furnitureNear: number };
     // Share of the client's scatter that is drawn
     scatter: number;
+    // Grass, bushes and stones around the camera (null: none)
+    cover: CoverQuality | null;
 }
 
 export const WORLD_QUALITY: Record<WorldDetail, WorldQuality> = {
@@ -30,14 +33,26 @@ export const WORLD_QUALITY: Record<WorldDetail, WorldQuality> = {
         terrain: TERRAIN_GRID.high,
         kit: { lod0: 60, lod1: 180, sight: 4000, hysteresis: 8, shadowReach: 110, nearLod: 0 },
         sight: { trees: 1200, scatter: 260, rocks: 700, rails: 900, furniture: 300, furnitureNear: 70 },
-        scatter: 1
+        scatter: 1,
+        cover: {
+            grass: { cell: 5, sight: 30, perCell: 250 },
+            meadow: { cell: 12, sight: 88, perCell: 300, scale: 1.45 },
+            bushes: { cell: 40, sight: 250, perCell: 72 }, bushNear: 70,
+            stones: { cell: 10, sight: 50, perCell: 90 }
+        }
     },
     mid: {
         detail: 'mid',
         terrain: TERRAIN_GRID.mid,
         kit: { lod0: 45, lod1: 140, sight: 1600, hysteresis: 8, shadowReach: 90, nearLod: 0 },
         sight: { trees: 700, scatter: 180, rocks: 450, rails: 500, furniture: 220, furnitureNear: 50 },
-        scatter: 0.75
+        scatter: 0.75,
+        cover: {
+            grass: { cell: 5, sight: 22, perCell: 160 },
+            meadow: { cell: 12, sight: 60, perCell: 190, scale: 1.5 },
+            bushes: { cell: 40, sight: 170, perCell: 56 }, bushNear: 45,
+            stones: null
+        }
     },
     low: {
         detail: 'low',
@@ -46,7 +61,13 @@ export const WORLD_QUALITY: Record<WorldDetail, WorldQuality> = {
         // near cells are the small ones, so fewer pieces cast shadows
         kit: { lod0: 50, lod1: 110, sight: 650, hysteresis: 6, shadowReach: 60, nearLod: 1, midLod: 2 },
         sight: { trees: 500, scatter: 120, rocks: 300, rails: 320, furniture: 160, furnitureNear: 35 },
-        scatter: 0.55
+        scatter: 0.55,
+        cover: {
+            grass: { cell: 5, sight: 17, perCell: 90, scale: 1.15 },
+            meadow: { cell: 10, sight: 46, perCell: 80, scale: 1.55 },
+            bushes: { cell: 40, sight: 130, perCell: 40 }, bushNear: 28,
+            stones: null
+        }
     },
     software: {
         detail: 'software',
@@ -56,7 +77,8 @@ export const WORLD_QUALITY: Record<WorldDetail, WorldQuality> = {
         // rasterizer pays for every vertex
         kit: { lod0: -1, lod1: 250, sight: 220, hysteresis: 6, shadowReach: 0, nearLod: 2 },
         sight: { trees: 220, scatter: 60, rocks: 160, rails: 200, furniture: 90, furnitureNear: 0 },
-        scatter: 0.3
+        scatter: 0.3,
+        cover: null
     }
 };
 

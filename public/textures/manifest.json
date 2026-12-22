@@ -3,6 +3,16 @@
  "_doc": "Written by tools/textures/build.mjs. KTX2 files are encoded with flipY (sample like TextureLoader JPG/PNG). kind: color = sRGB, data/normal = linear.",
  "flipY": true,
  "textures": {
+  "generated/asphalt_grain": {
+   "file": "generated/asphalt_grain.webp",
+   "kind": "data",
+   "width": 512,
+   "height": 512,
+   "encoding": "webp",
+   "bytes": 116794,
+   "hash": "5e3687d8ec14f060",
+   "source": "tools/textures/landscape.py"
+  },
   "generated/fan_fronds": {
    "file": "generated/fan_fronds.ktx2",
    "kind": "color",
@@ -13,6 +23,46 @@
    "hash": "68dd0b9d9269b1b0",
    "sourceHash": "f51f693fd2588049",
    "settings": "1:color:1024"
+  },
+  "generated/grass_atlas": {
+   "file": "generated/grass_atlas.webp",
+   "kind": "data",
+   "width": 1024,
+   "height": 512,
+   "encoding": "webp",
+   "bytes": 122946,
+   "hash": "7a66f4eb8ab3d182",
+   "source": "tools/textures/landscape.py"
+  },
+  "generated/ground_cover": {
+   "file": "generated/ground_cover.webp",
+   "kind": "data",
+   "width": 512,
+   "height": 512,
+   "encoding": "webp",
+   "bytes": 55484,
+   "hash": "e98fb348adcf60cb",
+   "source": "tools/textures/landscape.py"
+  },
+  "generated/ground_relief": {
+   "file": "generated/ground_relief.webp",
+   "kind": "data",
+   "width": 512,
+   "height": 512,
+   "encoding": "webp",
+   "bytes": 107008,
+   "hash": "602b01d003728063",
+   "source": "tools/textures/landscape.py"
+  },
+  "generated/leaf_atlas": {
+   "file": "generated/leaf_atlas.webp",
+   "kind": "data",
+   "width": 1024,
+   "height": 1024,
+   "encoding": "webp",
+   "bytes": 543218,
+   "hash": "294f1042c8232d47",
+   "source": "tools/textures/landscape.py"
   },
   "generated/palm_fronds": {
    "file": "generated/palm_fronds.ktx2",
@@ -46,6 +96,16 @@
    "hash": "e5373d6313bda3af",
    "sourceHash": "63c5deb790ee9ecd",
    "settings": "1:normal:256"
+  },
+  "generated/road_wear": {
+   "file": "generated/road_wear.webp",
+   "kind": "data",
+   "width": 1024,
+   "height": 1024,
+   "encoding": "webp",
+   "bytes": 263976,
+   "hash": "0eccc15e5ae06a4a",
+   "source": "tools/textures/landscape.py"
   },
   "generated/rock_albedo": {
    "file": "generated/rock_albedo.ktx2",
@@ -435,6 +495,30 @@
   "world_noise": {
    "texture": "generated/world_noise",
    "note": "tileable macro variation noise"
+  },
+  "asphalt_grain": {
+   "texture": "generated/asphalt_grain",
+   "note": "albedo factor, normal x y"
+  },
+  "road_wear": {
+   "texture": "generated/road_wear",
+   "note": "fine cracks, crazed cracks, stains"
+  },
+  "ground_cover": {
+   "texture": "generated/ground_cover",
+   "note": "bushes from above: height, normal x y"
+  },
+  "ground_relief": {
+   "texture": "generated/ground_relief",
+   "note": "eroded slopes: normal x y, water runs"
+  },
+  "grass_atlas": {
+   "texture": "generated/grass_atlas",
+   "note": "4 x 2 tufts: shade, cut-out, accent"
+  },
+  "leaf_atlas": {
+   "texture": "generated/leaf_atlas",
+   "note": "4 x 4 leaf clusters: shade, cut-out, leaf age"
   }
  }
 }

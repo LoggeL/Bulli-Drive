@@ -3,9 +3,11 @@ import { heightAt, type Heightfield } from '../../shared/map/heightfield.js';
 import type { MapAtmosphereSpec } from '../../shared/map/registry.js';
 import { SURFACE } from '../../shared/map/types.js';
 import type { RenderTier } from '../effects/renderQuality.js';
-import { biomePbr, biomeTexture } from './biomeTextures.js';
+import type { MapData } from '../../shared/map/mapData.js';
+import { biomeTexture } from './biomeTextures.js';
+import { FETCH_FRAGMENT, GROUND_DECL, groundTexture, groundUniforms } from './groundGlsl.js';
+import { buildGroundLayers, type GroundLayers } from './groundLayers.js';
 import { patchWorldMaterial } from './materials.js';
-import { buildTerrainSplat } from './terrainSplat.js';
 import {
     createLevelArrays, fillLevelIndex, fillLevelVertices, horizonHeight, levelCentre, levelSpacing, levelSquare,
     type HeightFn, type LevelArrays, type TerrainGridConfig
@@ -15,9 +17,9 @@ import { worldTexture } from './textures.js';
 // The ground of the curated map (docs/phase-3-design.md E7, 8.1 and 9): the
 // clipmap rings of terrainGrid.ts as one mesh per level, re-filled on the
 // CPU when the camera has moved a few spacings, and the terrain material:
-// dry golden grass with scrub, earth and rock on slopes, blended with sand,
-// wet sand, earth, gravel, rock and lawns from the baked surface layer
-// (terrainSplat.ts), darker under the water.
+// straw to green grass by moisture and slope, bare earth, rock where it is
+// steep, the verges of the roads, sand and lawns, from the layers of
+// groundLayers.ts; bushes and gullies far away, darker under the water.
 
 // Rings per detail level (world/quality.ts names them): level 0 spacing,
 // cells from the centre to the border, levels. The outermost level reaches
@@ -35,121 +37,223 @@ const UV_PERIOD = 6;
 // Linear RGB of the flat colours of the software tier (sRGB hex)
 const lin = (hex: number) => new THREE.Color(hex).toArray().map(v => v.toFixed(4)).join(', ');
 
-function splatTexture(data: Uint8Array, width: number, height: number, name: string, mipmaps: boolean): THREE.DataTexture {
-    const texture = new THREE.DataTexture(data, width, height, THREE.RGBAFormat, THREE.UnsignedByteType);
-    texture.name = name;
-    texture.wrapS = texture.wrapT = THREE.ClampToEdgeWrapping;
-    texture.magFilter = THREE.LinearFilter;
-    // Far rings sample a smooth average (no flicker); software WebGL would
-    // build the mip chain on the CPU at every page load
-    texture.minFilter = mipmaps ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter;
-    texture.generateMipmaps = mipmaps;
-    texture.colorSpace = THREE.NoColorSpace;
-    texture.needsUpdate = true;
-    return texture;
-}
-
-const SPLAT_DECL = /* glsl */`
-uniform sampler2D tSplatA;
-uniform sampler2D tSplatB;
-uniform vec4 uSplatFrame;
-uniform float uHasSea;
-uniform vec2 uSnowLine;
-uniform float uUseElevSnow;
+// Mean linear albedo of the tiling maps: a map divided by its mean is pure
+// detail, the colour comes from the ground functions (groundGlsl.ts)
+const TERRAIN_DECL = (biome: string, lean: boolean) => /* glsl */`
+${FETCH_FRAGMENT}${GROUND_DECL}
+#define GROUND_${biome.toUpperCase()}
+${lean ? '#define GROUND_LEAN' : ''}
+varying vec3 vWNormal;
+uniform sampler2D tThatch;
+uniform sampler2D tSand;
+uniform sampler2D tGrass;
+uniform sampler2D tGravel;
+uniform sampler2D tRock;
+uniform sampler2D tCover;
+uniform sampler2D tRelief;
+#ifndef GROUND_LEAN
+uniform sampler2D tThatchNormal;
+#endif
+#if defined( GROUND_ALPINE ) || defined( GROUND_FORGE )
+uniform sampler2D tSnow;
+uniform sampler2D tIce;
+#endif
+uniform vec3 uRockTint;
+uniform vec2 uCanopyShade;
+uniform vec2 uBushRange;
 float terrainWet = 0.0;
 float terrainIce = 0.0;
-vec2 terrainSplatUv( vec3 wp ) {
-	return ( ( wp.xz - uSplatFrame.xy ) * uSplatFrame.z + 0.5 ) / uSplatFrame.w;
+float terrainRough = 0.94;
+// Tilt of the normal, world space (x, z)
+vec2 terrainTilt = vec2( 0.0 );
+vec2 groundTurn( vec2 p ) {
+	return vec2( 0.819 * p.x - 0.574 * p.y, 0.574 * p.x + 0.819 * p.y );
 }`;
 
-// The full shading (desktop and phones): textures per layer, plus optional snow & ice
+// The full shading (desktop and phones): what grows and lies on the ground
+// from its layers, slope, height and moisture; bushes and gullies far away
+// from two textures seen from above, where no geometry stands for them
 const TERRAIN_COLOR = /* glsl */`
 	{
 		vec3 nw = normalize( vWNormal );
 		float slope = 1.0 - abs( nw.y );
+		float grade = length( nw.xz ) / max( 0.15, abs( nw.y ) );
+		vec2 p = vWPos.xz;
+		float viewD = length( vWPos - cameraPosition );
+		float close = 1.0 - smoothstep( 14.0, 60.0, viewD );
 		// Organic noise perturbation breaks up 2 m splat grid staircases
-		vec2 splatJitter = ( texture2D( uNoise, vWPos.xz / 29.0 ).rg - 0.5 ) * 2.6
-		                 + ( texture2D( uNoise, vWPos.xz / 7.5 ).ba - 0.5 ) * 0.7;
-		vec2 suv = terrainSplatUv( vWPos + vec3( splatJitter.x, 0.0, splatJitter.y ) );
-		vec4 sa = texture2D( tSplatA, suv );
-		vec4 sb = texture2D( tSplatB, suv );
-		// Elevation + noise + north-aspect snowline on alpine/Mount Aftermovie maps
-		// replaces razor-straight axis-aligned snow rectangles while preserving lake ice
+		vec4 n29 = texture2D( uNoise, p / 29.0 );
+		vec4 n7 = texture2D( uNoise, p / 7.5 );
+		vec4 n140 = texture2D( uNoise, p / 140.0 + 0.3 );
+		vec2 splatJitter = groundJitter( n29, n7 );
+		vec2 suv = groundUv( p + splatJitter );
+		vec4 sa = texture( tGround, vec3( suv, 0.0 ) );
+		vec4 sb = texture( tGround, vec3( suv, 1.0 ) );
+		vec2 guv = groundUv( p );
+		vec4 mask = texture( tGround, vec3( guv, 2.0 ) );
+		vec4 land = texture( tGround, vec3( guv, 3.0 ) );
+		float north = clamp( -nw.z * 2.6, -1.0, 1.0 );
+
+		// Slopes cut by water, at two sizes: the light finds the gullies,
+		// the green follows them
+		vec4 relief = texture2D( tRelief, p / 780.0 );
+		vec2 cut = ( relief.rg - 0.5 ) * 1.7;
+		float runs = relief.b;
+		#ifndef GROUND_LEAN
+		vec4 relief2 = texture2D( tRelief, groundTurn( p ) / 233.0 + 0.41 );
+		cut += ( vec2( 0.819 * relief2.r + 0.574 * relief2.g, -0.574 * relief2.r + 0.819 * relief2.g ) - vec2( 0.6965, 0.1225 ) ) * 0.9;
+		runs = max( runs, relief2.b * 0.6 );
+		#endif
+		float road = smoothstep( 1.0, 7.0, min( groundDistance( mask.r ), groundDistance( mask.g ) ) );
+		float hill = smoothstep( 0.05, 0.3, grade ) * road * ( 1.0 - sb.g );
+		terrainTilt = cut * hill * mix( 0.42, 0.95, smoothstep( 60.0, 500.0, viewD ) );
+		float wet = clamp( mask.a + runs * hill * 0.3, 0.0, 1.0 );
+
+		// Grass: straw to lush, over thatch
+		float green = groundGreen( p, wet, sb.g, north );
+		float shade = n29.b * 0.5 + n7.g * 0.5;
+		vec3 grass = grassTone( green, clamp( ( shade - 0.5 ) * 1.5 + 0.5, 0.0, 1.0 ) );
+		vec3 dry = texture2D( tThatch, p / 4.6 ).rgb;
+		vec3 dryFar = texture2D( tThatch, groundTurn( p ) / 15.0 ).rgb;
+		dry = groundDetail( mix( dryFar, dry, 0.25 + 0.75 * close ), vec3( 0.422, 0.3, 0.2 ) );
+		vec3 lush = groundDetail( texture2D( tGrass, p / 3.7 ).rgb, vec3( 0.316, 0.233, 0.103 ) );
+		grass *= mix( dry, lush, smoothstep( 0.35, 0.8, green ) );
+
+		// Bare earth where it is steep, trodden or thin
+		vec3 sandTex = groundDetail( texture2D( tSand, p / 3.1 ).rgb, vec3( 0.276, 0.24, 0.19 ) );
+		vec3 soil = uSoil * sandTex * mix( 0.78, 1.18, n7.r ) * mix( 1.0, 0.72, wet * wet );
+		float bare = groundBare( p, n29, n7, grade, green );
+		diffuseColor.rgb = mix( grass, soil, bare * ( 1.0 - sb.g * 0.8 ) );
+
+		// Under a crown: litter, thin grass
+		float crown = land.r;
+		vec3 litter = soil * vec3( 0.72, 0.66, 0.6 );
+		diffuseColor.rgb = mix( diffuseColor.rgb, litter, crown * 0.6 * smoothstep( 0.2, 0.6, n7.g + crown * 0.3 ) * close );
+
+		// Trodden earth and gravel of the surface layer
+		vec3 gravel = uGravel * groundDetail( texture2D( tGravel, p / 1.9 ).rgb, vec3( 0.407, 0.285, 0.179 ) );
+		diffuseColor.rgb = mix( diffuseColor.rgb, soil * 1.25, smoothstep( 0.15, 0.75, sa.b + ( n7.r - 0.44 ) * 0.4 * step( 0.02, sa.b ) ) * min( 1.0, sa.b * 3.0 ) );
+		diffuseColor.rgb = mix( diffuseColor.rgb, gravel * mix( 0.85, 1.12, n29.g ), smoothstep( 0.2, 0.7, sa.a + ( n7.b - 0.49 ) * 0.4 * step( 0.02, sa.a ) ) * min( 1.0, sa.a * 3.0 ) );
+
+		// The verge: gravel off the road's edge, then earth, then grass that
+		// comes in and out; along a kerb only a line of dust
+		float town = smoothstep( 0.35, 0.65, land.g );
+		float fray = groundFray( p );
+		float edge = groundDistance( mask.r ) + fray * ( 1.0 - town );
+		float dust = 1.0 - smoothstep( mix( 1.0, 0.15, town ), mix( 3.0, 0.5, town ), edge );
+		float stones = ( 1.0 - smoothstep( 0.25, 1.35, edge ) ) * ( 1.0 - town );
+		float trackEdge = groundDistance( mask.g ) + fray * 0.8;
+		dust = max( dust, 0.85 * ( 1.0 - smoothstep( 0.2, 1.7, trackEdge ) ) );
+		float natural = 1.0 - clamp( sa.r + sb.a, 0.0, 1.0 );
+		diffuseColor.rgb = mix( diffuseColor.rgb, soil * 1.12, dust * 0.8 * natural );
+		diffuseColor.rgb = mix( diffuseColor.rgb, gravel, stones * 0.85 * natural );
+
+		// Dry and wet sand, the sea floor (ignored on ice and dry maps)
+		vec3 sand = vec3( 0.53, 0.445, 0.33 ) * sandTex * mix( 0.9, 1.06, n29.b );
+		diffuseColor.rgb = mix( diffuseColor.rgb, sand, smoothstep( 0.12, 0.88, sa.r + ( n7.g - 0.485 ) * 0.5 * step( 0.02, sa.r ) * step( sa.r, 0.98 ) ) );
 		float iceMask = min( sb.a, sa.g );
-		float snowNoise = ( texture2D( uNoise, vWPos.xz / 170.0 ).r - 0.5 ) * 12.0
-		                + ( texture2D( uNoise, vWPos.xz / 43.0 ).g - 0.5 ) * 4.5;
-		float elevSnow = smoothstep( uSnowLine.x, uSnowLine.y, vWPos.y + snowNoise - nw.z * 5.0 );
-		float snowOnly = uUseElevSnow > 0.5 ? elevSnow : sb.a * ( 1.0 - sa.g );
-		float snowIce = clamp( max( snowOnly, iceMask ), 0.0, 1.0 );
-		float iceFrac = snowIce > 0.004 ? clamp( iceMask / snowIce, 0.0, 1.0 ) : 0.0;
-		float covered = clamp( sa.r + sa.b + sa.a + sb.r + sb.b + sb.g + snowIce, 0.0, 1.0 );
-		float grass = 1.0 - covered;
-		// Golden grass with olive chaparral: denser on the shaded north
-		// slopes (north = -z) and in patches, thinning on the sunny south
-		// slopes and the crests; soft, grainy edges instead of hard blobs
-		float n = texture2D( uNoise, vWPos.xz / 240.0 ).r * 0.6 + texture2D( uNoise, vWPos.xz / 64.0 ).g * 0.4;
-		float north = clamp( -nw.z / max( 0.05, length( nw.xz ) ), -1.0, 1.0 ) * smoothstep( 0.03, 0.25, slope );
-		float grain = texture2D( uNoise, vWPos.xz / 5.0 ).g - 0.5;
-		float scrub = smoothstep( 0.3, 0.6, n + north * 0.16 + grain * 0.14 ) * grass;
-		diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.05, 0.085, 0.03 ) * ( 0.6 + 0.8 * texture2D( uNoise, vWPos.xz / 4.0 ).r ), scrub * 0.5 );
-		float fine = texture2D( uNoise, vWPos.xz / 9.0 ).b;
-		diffuseColor.rgb *= mix( 0.85, 1.1, fine );
-		float bare = smoothstep( 0.56, 0.76, texture2D( uNoise, vWPos.xz / 140.0 + 0.3 ).a * 0.5 + texture2D( uNoise, vWPos.xz / 33.0 ).r * 0.5 - north * 0.08 + grain * 0.1 );
-		diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.4, 0.31, 0.21 ), bare * 0.4 * grass );
-		// Lawns / meadows
-		vec3 lawn = texture2D( tGrass, vWPos.xz / 5.0 ).rgb * vec3( 0.92, 1.0, 0.86 );
-		lawn *= mix( 0.85, 1.1, texture2D( uNoise, vWPos.xz / 23.0 ).g );
-		float lawnMask = sb.g * smoothstep( 0.25, 0.6, texture2D( uNoise, vWPos.xz / 47.0 ).r + sb.g * 0.3 );
-		diffuseColor.rgb = mix( diffuseColor.rgb, lawn, lawnMask * 0.85 );
-		// Earth (fire roads, trampled ground, under the roads): darker and
-		// redder than the sand; gravel; dry sand pale and cool against it
-		vec3 sandTex = texture2D( tSand, vWPos.xz / 4.0 ).rgb;
-		vec3 earth = sandTex * vec3( 0.62, 0.47, 0.35 ) * mix( 0.85, 1.1, texture2D( uNoise, vWPos.xz / 7.0 ).r );
-		diffuseColor.rgb = mix( diffuseColor.rgb, earth, clamp( sa.b + sb.b * 0.85, 0.0, 1.0 ) );
-		vec3 gravel = texture2D( tGravel, vWPos.xz / 3.0 ).rgb * vec3( 0.9, 0.88, 0.85 );
-		diffuseColor.rgb = mix( diffuseColor.rgb, gravel, sa.a );
-		vec3 sand = sandTex * vec3( 1.3, 1.45, 1.55 ) * mix( 0.94, 1.06, texture2D( uNoise, vWPos.xz / 31.0 ).b );
-		diffuseColor.rgb = mix( diffuseColor.rgb, sand, sa.r );
-		// Wet sand at the water line and the sea floor (ignored on ice and dry maps)
-		float wetFlag = sa.g * ( 1.0 - snowIce );
-		terrainWet = wetFlag * smoothstep( -0.6, 1.2, vWPos.y + ( texture2D( uNoise, vWPos.xz / 13.0 ).r - 0.5 ) * 0.8 ) + wetFlag * smoothstep( 0.15, -0.15, vWPos.y );
+		float wetFlag = sa.g * ( 1.0 - iceMask );
+		terrainWet = wetFlag * smoothstep( 1.25, -0.1, vWPos.y + ( n29.r - 0.44 ) * 0.9 );
 		terrainWet = clamp( terrainWet * uHasSea, 0.0, 1.0 );
-		diffuseColor.rgb *= mix( vec3( 1.0 ), vec3( 0.6, 0.62, 0.64 ), terrainWet );
+		diffuseColor.rgb *= mix( vec3( 1.0 ), vec3( 0.46, 0.46, 0.47 ), terrainWet );
 		float under = smoothstep( 0.0, -7.0, vWPos.y ) * uHasSea;
 		diffuseColor.rgb = mix( diffuseColor.rgb, diffuseColor.rgb * vec3( 0.42, 0.56, 0.55 ), under );
-		// Snow and frozen lake ice (active when snowIce > 0)
-		if ( snowIce > 0.004 ) {
-			terrainIce = iceMask;
-			vec3 snowCol = texture2D( tSnow, vWPos.xz / 4.0 ).rgb * mix( 0.94, 1.06, texture2D( uNoise, vWPos.xz / 19.0 ).r );
-			vec3 iceCol = texture2D( tIce, vWPos.xz / 4.0 ).rgb * vec3( 0.9, 0.97, 1.06 );
-			diffuseColor.rgb = mix( diffuseColor.rgb, mix( snowCol, iceCol, iceFrac ), snowIce );
-		}
-		// Rock on steep slopes and on the rock layer (triplanar, a coarse and a
-		// fine scale): grey sandstone in strata
-		vec3 blend = pow( abs( nw ), vec3( 4.0 ) );
-		blend /= ( blend.x + blend.y + blend.z );
-		vec3 rockColor = texture2D( tRock, vWPos.zy / 23.0 ).rgb * blend.x + texture2D( tRock, vWPos.xy / 23.0 ).rgb * blend.z + texture2D( tRock, vWPos.xz / 23.0 ).rgb * blend.y;
-		rockColor = mix( rockColor, texture2D( tRock, vWPos.zy / 7.0 ).rgb * blend.x + texture2D( tRock, vWPos.xy / 7.0 ).rgb * blend.z + texture2D( tRock, vWPos.xz / 7.0 ).rgb * blend.y, 0.35 );
-		// Grey, a touch cool: the evening sun warms it (look.ts)
-		rockColor = mix( rockColor, vec3( dot( rockColor, vec3( 0.3, 0.59, 0.11 ) ) ), 0.65 ) * vec3( 0.94, 0.96, 1.02 );
-		// Strata 2 to 6 m thick, dipping and wandering over the face; lighter
-		// and darker patches over 30 to 60 m; streaks run down from the edge
-		float strata = texture2D( uNoise, vec2( vWPos.y / 48.0 + texture2D( uNoise, vWPos.xz / 170.0 ).r * 0.15, ( vWPos.x - vWPos.z ) / 1400.0 ) ).r;
-		float bands = texture2D( uNoise, vWPos.xz / 55.0 + vWPos.y / 110.0 ).b;
-		float streaks = texture2D( uNoise, vec2( ( vWPos.x + vWPos.z ) / 19.0, vWPos.y / 260.0 ) ).g;
-		rockColor *= mix( 0.62, 1.2, smoothstep( 0.25, 0.75, strata ) ) * mix( 0.8, 1.15, bands ) * mix( 0.85, 1.05, streaks );
-		float rockMask = smoothstep( 0.22, 0.42, slope + ( texture2D( uNoise, vWPos.xz / 60.0 ).g - 0.5 ) * 0.25 ) * ( 1.0 - sa.r * 0.7 - snowIce * 0.55 );
-		rockMask = max( rockMask, sb.r * 0.9 );
+
+		// Rock where it is steep and where the surface layer has it: side
+		// projections in two sizes, beds that dip and wander over the face
+		float rockEdge = grade + ( n29.g - 0.485 ) * 0.7 + ( n7.r - 0.44 ) * 0.3;
+		#ifdef GROUND_QUARRY
+		float rockMask = smoothstep( 0.42, 0.8, rockEdge );
+		#else
+		float rockMask = smoothstep( 0.8, 1.15, rockEdge );
+		rockMask = max( rockMask, smoothstep( 0.35, 0.75, sb.r + ( n7.g - 0.485 ) * 0.8 ) * step( 0.02, sb.r ) * smoothstep( 0.15, 0.5, rockEdge ) );
+		#endif
+		rockMask *= 1.0 - sa.r * 0.7;
+		float along = smoothstep( 0.35, 0.65, abs( nw.x ) / ( abs( nw.x ) + abs( nw.z ) + 1e-4 ) );
+		vec2 face = vec2( mix( p.x, p.y, along ), vWPos.y );
+		vec3 rockColor = mix( texture2D( tRock, vec2( p.x, vWPos.y ) / 13.0 ).rgb, texture2D( tRock, vec2( p.y, vWPos.y ) / 13.0 ).rgb, along );
+		#ifndef GROUND_LEAN
+		vec3 rockFine = mix( texture2D( tRock, vec2( p.x, vWPos.y ) / 4.1 ).rgb, texture2D( tRock, vec2( p.y, vWPos.y ) / 4.1 ).rgb, along );
+		rockColor = mix( rockColor, rockFine, 0.45 );
+		#endif
+		rockColor = mix( rockColor, vec3( dot( rockColor, vec3( 0.3, 0.59, 0.11 ) ) ), 0.45 ) * uRockTint;
+		float beds = texture2D( uNoise, vec2( vWPos.y / 38.0 + n140.r * 0.22, ( p.x - p.y ) / 1300.0 ) ).r;
+		rockColor *= mix( 0.7, 1.24, smoothstep( 0.25, 0.7, beds ) ) * mix( 0.8, 1.15, n140.b ) * ( 1.0 - 0.3 * runs );
+		vec4 crag = texture2D( tRelief, vec2( face.x, face.y * 0.7 ) / 61.0 );
+		terrainTilt += ( crag.r - 0.5 ) * 1.5 * rockMask * mix( vec2( 1.0, 0.0 ), vec2( 0.0, 1.0 ), along );
 		diffuseColor.rgb = mix( diffuseColor.rgb, rockColor, rockMask );
+		terrainRough = mix( terrainRough, 0.88, rockMask );
+
+		// Chaparral from above: round bushes with a lit and a shaded side,
+		// woods of them far away; near the camera real bushes stand there
+		// (groundCover.ts) and only their dark footing is left
+		float open = natural * ( 1.0 - clamp( sa.a + sa.b, 0.0, 1.0 ) ) * smoothstep( 0.6, 4.0, edge ) * smoothstep( 0.3, 2.0, trackEdge ) * mask.b * ( 1.0 - rockMask * 0.75 );
+		float want = groundBushes( p, land.b, wet, north ) * open;
+		float level = mix( 0.95, 0.1, want );
+		vec2 away = uSunDir.xz / max( 0.3, uSunDir.y );
+		vec4 bush = texture2D( tCover, p / 48.0 );
+		float bushMask = smoothstep( level, level + 0.2, bush.r );
+		float bushShade = smoothstep( level, level + 0.25, texture2D( tCover, ( p + away * 0.75 ) / 48.0 ).r );
+		vec4 wood = texture2D( tCover, groundTurn( p ) / 290.0 + 0.23 );
+		float woodMask = smoothstep( level, level + 0.22, wood.r + ( bush.r - 0.2 ) * 0.35 );
+		float small = 1.0 - smoothstep( 260.0, 900.0, viewD );
+		float far = smoothstep( 90.0, 420.0, viewD );
+		float bushes = max( bushMask * small, woodMask * far );
+		// Where a bush is smaller than a pixel only their share is left
+		bushes = mix( want * 0.5, bushes, 0.35 + 0.65 * max( small, 0.7 ) );
+		float standIn = smoothstep( uBushRange.x, uBushRange.y, viewD );
+		vec3 leaves = mix( vec3( 0.052, 0.066, 0.026 ), vec3( 0.092, 0.1, 0.043 ), n29.b * 0.6 + bush.r * 0.5 );
+		float step1 = step( 0.001, want );
+		diffuseColor.rgb *= 1.0 - 0.42 * bushShade * ( 1.0 - bushMask ) * small * mix( 0.35, 1.0, standIn ) * step1;
+		diffuseColor.rgb = mix( diffuseColor.rgb, leaves, bushes * mix( 0.3, 0.94, standIn ) * step1 );
+		vec2 domes = ( bush.gb - 0.5 ) * bushMask * small * 1.6 + ( vec2( 0.819 * wood.g + 0.574 * wood.b, -0.574 * wood.g + 0.819 * wood.b ) - vec2( 0.6965, 0.1225 ) ) * woodMask * far * 1.5;
+		terrainTilt += domes * standIn * step1;
+
+		// Snow and frozen lake ice
+		#if defined( GROUND_ALPINE ) || defined( GROUND_FORGE )
+		{
+			float elevSnow = groundSnow( p, vWPos.y, nw.z );
+			float snowOnly = uUseElevSnow > 0.5 ? elevSnow : sb.a * ( 1.0 - sa.g );
+			// It slides off steep rock and lies on ledges
+			snowOnly *= 1.0 - 0.85 * smoothstep( 0.75, 1.25, rockEdge + ( beds - 0.44 ) * 0.8 );
+			// Bushes, tufts and stones break through a thin cover
+			snowOnly = smoothstep( 0.08, 0.7, snowOnly - ( n7.g - 0.485 ) * 0.5 * ( 1.0 - snowOnly ) - bushes * 0.35 );
+			float snowIce = clamp( max( snowOnly, iceMask ), 0.0, 1.0 );
+			float iceFrac = snowIce > 0.004 ? clamp( iceMask / snowIce, 0.0, 1.0 ) : 0.0;
+			terrainIce = iceMask;
+			vec3 snowCol = mix( vec3( 0.8, 0.83, 0.87 ), vec3( 0.88, 0.9, 0.92 ), n29.r ) * mix( vec3( 1.0 ), texture2D( tSnow, p / 4.0 ).rgb / vec3( 0.71, 0.78, 0.87 ), 0.6 );
+			vec3 iceCol = texture2D( tIce, p / 4.0 ).rgb * mix( vec3( 0.55, 0.68, 0.76 ), vec3( 0.95, 0.98, 1.0 ), smoothstep( 0.35, 0.75, n29.g + ( n7.r - 0.44 ) * 0.5 ) );
+			diffuseColor.rgb = mix( diffuseColor.rgb, mix( snowCol, iceCol, iceFrac ), snowIce );
+			terrainTilt *= 1.0 - 0.6 * snowIce;
+			terrainRough = mix( terrainRough, 0.72, snowIce );
+			bare *= 1.0 - snowIce;
+		}
+		#else
+		float elevSnow = 0.0;
+		#endif
+
+		// Trees shade the ground beyond the shadow map: their crowns, moved
+		// along the sun
+		float canopy = texture( tGround, vec3( groundUv( p + away * 6.0 ), 3.0 ) ).r;
+		float shadeFar = smoothstep( uCanopyShade.x, uCanopyShade.y, viewD ) * step( 0.02, uSunDir.y );
+		diffuseColor.rgb *= 1.0 - ( 0.55 * canopy * shadeFar + 0.22 * crown );
+
+		// Coarse grain close to the camera
+		#ifndef GROUND_LEAN
+		if ( viewD < 45.0 ) {
+			vec2 grain = texture2D( tThatchNormal, p / 2.3 ).xy * 2.0 - 1.0;
+			terrainTilt += grain * vec2( 1.0, 1.0 ) * 0.55 * ( 1.0 - smoothstep( 15.0, 45.0, viewD ) ) * ( 1.0 - terrainWet );
+		}
+		#endif
 	}`;
 
 // Software WebGL (a CPU rasterizer): the same layers as flat colours
 function softwareColor(): string {
     return /* glsl */`
 	{
-		vec2 suv = terrainSplatUv( vWPos );
-		vec4 sa = texture2D( tSplatA, suv );
-		vec4 sb = texture2D( tSplatB, suv );
+		vec2 suv = groundUv( vWPos.xz );
+		vec4 sa = texture( tGround, vec3( suv, 0.0 ) );
+		vec4 sb = texture( tGround, vec3( suv, 1.0 ) );
 		float iceMask = min( sb.a, sa.g );
 		float snowOnly = uUseElevSnow > 0.5 ? smoothstep( uSnowLine.x, uSnowLine.y, vWPos.y ) : sb.a * ( 1.0 - sa.g );
 		float snowIce = clamp( max( snowOnly, iceMask ), 0.0, 1.0 );
@@ -167,100 +271,73 @@ function softwareColor(): string {
 	}`;
 }
 
-// The dry grass set of public/textures (the normal map on desktops only)
-function pbr(name: 'grass_dry') {
-    return {
-        map: worldTexture(`pbr/${name}_albedo`, { fallback: 0x9c8c62 }),
-        normalMap: () => worldTexture(`pbr/${name}_normal`),
-        arm: worldTexture(`pbr/${name}_arm`)
-    };
-}
-
 export interface TerrainTextures {
-    splatA: THREE.DataTexture;
-    splatB: THREE.DataTexture;
+    ground: THREE.DataArrayTexture;
+    layers: GroundLayers;
 }
 
-export function createTerrainTextures(hf: Heightfield, tier: RenderTier): TerrainTextures {
-    const splat = buildTerrainSplat(hf);
-    const mipmaps = tier !== 'software';
-    return {
-        splatA: splatTexture(splat.a, splat.width, splat.height, 'terrain-splat-a', mipmaps),
-        splatB: splatTexture(splat.b, splat.width, splat.height, 'terrain-splat-b', mipmaps)
-    };
+/** The ground's layers of the map (groundLayers.ts) on the GPU. */
+export function createTerrainTextures(map: MapData, hf: Heightfield, tier: RenderTier): TerrainTextures {
+    const layers = buildGroundLayers(map, hf);
+    return { ground: groundTexture(layers, tier !== 'software'), layers };
 }
+
+// Tint of the rock per biome
+const ROCK_TINT: Record<MapAtmosphereSpec['biome'], [number, number, number]> = {
+    coastal: [0.96, 0.94, 0.95], alpine: [0.9, 0.92, 0.96], quarry: [1.02, 0.92, 0.84], forge: [0.7, 0.68, 0.7]
+};
+
+// Where the shade of the trees comes from their crowns in the ground layers
+// instead of the shadow map: fades in over these camera distances (m), the
+// counterpart of LIGHTING.terrainShadowFade (render/lighting.ts)
+export const CANOPY_SHADE = { from: 55, to: 110 };
 
 export function createTerrainMaterial(
     tier: RenderTier,
     hf: Heightfield,
     textures: TerrainTextures,
-    atmosphere?: MapAtmosphereSpec
+    atmosphere?: MapAtmosphereSpec,
+    // Where the bushes of groundCover.ts thin out (m): there the painted
+    // ones take over
+    bushRange = { from: 55, to: 150 }
 ): THREE.Material {
-    const spec = hf.spec;
     const biome = atmosphere?.biome ?? 'coastal';
-    const hasSea = atmosphere?.hasSea ?? true;
-    const snowLine = biome === 'alpine'
-        ? new THREE.Vector2(26, 44)
-        : biome === 'forge'
-            ? new THREE.Vector2(65, 83)
-            : new THREE.Vector2(9999, 10000);
-    const useElevSnow = biome === 'alpine' || biome === 'forge' ? 1 : 0;
-    const uniforms: Record<string, THREE.IUniform> = {
-        tSplatA: { value: textures.splatA },
-        tSplatB: { value: textures.splatB },
-        uSplatFrame: { value: new THREE.Vector4(spec.originX, spec.originZ, 1 / spec.cellSize, spec.cols) },
-        uHasSea: { value: hasSea ? 1 : 0 },
-        uSnowLine: { value: snowLine },
-        uUseElevSnow: { value: useElevSnow }
-    };
+    const uniforms: Record<string, THREE.IUniform> = groundUniforms(textures.ground, hf.spec, atmosphere);
     if (tier === 'software') {
         const material = new THREE.MeshLambertMaterial({ color: 0xffffff });
-        return patchWorldMaterial(material, { uniforms, decl: SPLAT_DECL, color: softwareColor() });
+        return patchWorldMaterial(material, { uniforms, decl: FETCH_FRAGMENT + GROUND_DECL, color: softwareColor() });
     }
-    const normals = tier === 'desktop';
-    const baseSand = worldTexture('pbr/sand_albedo', { fallback: 0xc9b596 });
-    const baseGrass = worldTexture('pbr/grass_albedo', { fallback: 0x6f7a44 });
-    const baseGravel = worldTexture('pbr/roof_gravel_albedo', { fallback: 0x8f887d });
-    const baseRock = worldTexture('generated/rock_albedo');
-
-    const tGrass = biome === 'forge' ? biomeTexture('tulip_meadow_albedo') : baseGrass;
-    const tGravel = biome === 'quarry' ? biomeTexture('quarry_gravel_albedo') : baseGravel;
-    const tRock = biome === 'quarry'
-        ? biomeTexture('quarry_red_rock_albedo')
-        : biome === 'alpine' || biome === 'forge'
-            ? biomeTexture('alpine_rock_albedo')
-            : baseRock;
-    const tSnow = biome === 'coastal' ? baseSand : biomeTexture('alpine_snow_albedo');
-    const tIce = biome === 'coastal' ? baseSand : biomeTexture('alpine_ice_albedo');
-
+    const desktop = tier === 'desktop';
     Object.assign(uniforms, {
-        tSand: { value: baseSand },
-        tGrass: { value: tGrass },
-        tGravel: { value: tGravel },
-        tRock: { value: tRock },
-        tSnow: { value: tSnow },
-        tIce: { value: tIce }
+        tThatch: { value: worldTexture('pbr/grass_dry_albedo', { fallback: 0x9c8c62 }) },
+        tSand: { value: worldTexture('pbr/sand_albedo', { fallback: 0xc9b596 }) },
+        tGrass: { value: worldTexture('pbr/grass_albedo', { fallback: 0x6f7a44 }) },
+        tGravel: { value: biomeTexture('quarry_gravel_albedo') },
+        tRock: {
+            value: biome === 'quarry' ? biomeTexture('quarry_red_rock_albedo')
+                : biome === 'coastal' ? worldTexture('generated/rock_albedo') : biomeTexture('alpine_rock_albedo')
+        },
+        tCover: { value: worldTexture('generated/ground_cover') },
+        tRelief: { value: worldTexture('generated/ground_relief') },
+        uRockTint: { value: new THREE.Vector3(...ROCK_TINT[biome]) },
+        uBushRange: { value: new THREE.Vector2(bushRange.from, bushRange.to) },
+        uCanopyShade: { value: new THREE.Vector2(CANOPY_SHADE.from, CANOPY_SHADE.to) }
     });
-    const baseSet = biome === 'quarry' ? biomePbr('quarry_gravel') : pbr('grass_dry');
-    const material = new THREE.MeshStandardMaterial({
-        map: baseSet.map,
-        ...(normals ? { normalMap: baseSet.normalMap() } : {}),
-        aoMap: baseSet.arm,
-        roughnessMap: baseSet.arm,
-        roughness: 1,
-        metalness: 0,
-        envMapIntensity: biome === 'alpine' ? 0.65 : 0.5
-    });
+    if (desktop) uniforms.tThatchNormal = { value: worldTexture('pbr/grass_dry_normal') };
+    if (biome === 'alpine' || biome === 'forge') {
+        uniforms.tSnow = { value: biomeTexture('alpine_snow_albedo') };
+        uniforms.tIce = { value: biomeTexture('alpine_ice_albedo') };
+    }
+    const material = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 0, envMapIntensity: biome === 'alpine' ? 0.7 : 0.6 });
     const patched = patchWorldMaterial(material, {
-        macro: 0.16,
-        macroScale: 80,
         uniforms,
         vertexDecl: 'varying vec3 vWNormal;',
         vertex: 'vWNormal = normalize( mat3( modelMatrix ) * objectNormal );',
-        decl: SPLAT_DECL + '\nvarying vec3 vWNormal;\nuniform sampler2D tSand;\nuniform sampler2D tGrass;\nuniform sampler2D tGravel;\nuniform sampler2D tRock;\nuniform sampler2D tSnow;\nuniform sampler2D tIce;',
+        decl: TERRAIN_DECL(biome, !desktop),
         color: TERRAIN_COLOR,
-        // Wet sand is glossy; frozen lake ice is mirror-slick
-        rough: 'roughnessFactor = mix( mix( roughnessFactor, 0.32, terrainWet ), 0.16, terrainIce );'
+        // Wet sand mirrors the sky; frozen lake ice is slick
+        rough: 'roughnessFactor = mix( mix( terrainRough, 0.12, terrainWet ), 0.18, terrainIce );',
+        normal: 'normal = normalize( normal + ( viewMatrix * vec4( terrainTilt.x, 0.0, terrainTilt.y, 0.0 ) ).xyz );'
     });
     // Tree shadows fade on grazing slopes and in the distance (lighting.ts)
     patched.defines = { ...patched.defines, BULLI_GRAZING_SHADOW_FADE: '' };

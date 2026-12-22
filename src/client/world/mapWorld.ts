@@ -24,6 +24,9 @@ import type { WorldMaterials } from './materials.js';
 import { createPalmField, type PalmField, type PalmSpot } from './palms.js';
 import { alongPolyline, polylineLength, postsAlong, railPieces } from './railings.js';
 import { railSpots } from './viewpoint.js';
+import { GroundCover } from './groundCover.js';
+import { groundUniforms } from './groundGlsl.js';
+import { heightTexture } from './heightMap.js';
 import { createRoads } from './roads.js';
 import { mailboxSpots, ranchFences, scatterDecor, type DecorSpot } from './scatter.js';
 import { createSea } from './sea.js';
@@ -137,6 +140,12 @@ function sunshadeGeometry(canopy: number, stripe: number): THREE.BufferGeometry 
     return batch.build()!;
 }
 
+// The painted bushes of the terrain take over where the real ones thin out
+function bushRange(quality: WorldQuality): { from: number; to: number } {
+    const sight = quality.cover?.bushes?.sight ?? 0;
+    return { from: sight * 0.5, to: sight * 0.95 + 1 };
+}
+
 export class MapWorld {
     readonly group = new THREE.Group();
     readonly terrain: TerrainField;
@@ -149,6 +158,8 @@ export class MapWorld {
     private readonly terrainMaterial: THREE.Material;
     private readonly seaMesh: THREE.Mesh | null = null;
     private readonly roadsGroup: THREE.Group;
+    private readonly heights: THREE.DataTexture | null = null;
+    private readonly cover: GroundCover | null = null;
     private readonly plantsGroup = new THREE.Group();
     private readonly propsGroup = new THREE.Group();
     private readonly palms: PalmField;
@@ -191,8 +202,8 @@ export class MapWorld {
         const ground = (x: number, z: number) => heightAt(hf, x, z);
         const decks = groundUnderDecks(hf);
 
-        this.terrainTextures = createTerrainTextures(decks, tier);
-        this.terrainMaterial = createTerrainMaterial(tier, decks, this.terrainTextures, map.atmosphere);
+        this.terrainTextures = createTerrainTextures(map, decks, tier);
+        this.terrainMaterial = createTerrainMaterial(tier, decks, this.terrainTextures, map.atmosphere, bushRange(quality));
         this.terrain = new TerrainField(hf, quality.terrain, this.terrainMaterial, decks);
         this.group.add(this.terrain.group);
 
@@ -201,7 +212,7 @@ export class MapWorld {
             this.group.add(this.seaMesh);
         }
 
-        this.roadsGroup = createRoads(map.net, ground, tier, map.atmosphere.biome, spec);
+        this.roadsGroup = createRoads(map.net, ground, tier, groundUniforms(this.terrainTextures.ground, spec, map.atmosphere), map.atmosphere.biome, spec);
         this.group.add(this.roadsGroup);
 
         this.kitGroup.name = 'kit';
@@ -210,6 +221,12 @@ export class MapWorld {
         this.occupied = occupiedCells(this.kitInstances, this.originX, this.originZ);
         for (const lot of map.buildings) markColliderAt('building', lot.x, lot.z);
         for (const structure of map.structures) markColliderAt(structure.kind === 'container' ? 'container' : 'landmark', structure.x, structure.z);
+
+        if (quality.cover && tier !== 'software') {
+            this.heights = heightTexture(decks);
+            this.cover = new GroundCover(decks, this.terrainTextures.layers, this.heights, groundUniforms(this.terrainTextures.ground, spec, map.atmosphere), quality.cover, tier);
+            this.group.add(this.cover.group);
+        }
 
         const plants = this.plantsGroup;
         plants.name = 'plants';
@@ -843,6 +860,7 @@ export class MapWorld {
         const key = this.view.update(camera);
         for (const instances of this.instanced) instances.update(this.view, key, x, z);
         this.updateKit(x, z);
+        this.cover?.update(camera);
     }
 
     /** Animates hero monuments, boost pads, discovery beacons, and FX bursts around `focusPos`. */
@@ -850,6 +868,7 @@ export class MapWorld {
         if (this.disposed) return;
         this.heroPropsLayer.update(dt, elapsedSec, focusPos);
         this.discoveryRenderer.update(dt, elapsedSec, focusPos);
+        this.cover?.pressAt(focusPos.x, focusPos.y, focusPos.z);
     }
 
     /** Updates discovered POI state & optional pinned guidance beacon. */
@@ -886,6 +905,10 @@ export class MapWorld {
             const hTex = this.seaMesh.userData.heightTexture as THREE.Texture | undefined;
             hTex?.dispose();
         }
+
+        // The ground cover and its heights
+        this.cover?.dispose();
+        this.heights?.dispose();
 
         // 3. Roads: per-map road meshes and road layer materials
         const disposedGeoms = new Set<THREE.BufferGeometry>();

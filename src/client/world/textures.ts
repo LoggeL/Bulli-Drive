@@ -1,9 +1,12 @@
 import * as THREE from 'three';
 import { FetchTally } from '../assets/fetchTally.js';
 import { getKTX2Loader } from '../assets/gltfLoader.js';
+import { mipChain, type CutOut } from './pictures.js';
 import { placeholderTexel } from './texturePlaceholders.js';
 
-// KTX2 world textures from public/textures (tools/textures/build.mjs).
+// KTX2 world textures from public/textures (tools/textures/build.mjs), and
+// the landscape's data textures drawn by tools/textures/landscape.py, WebP
+// files whose mip levels are computed here (pictures.ts).
 //
 // worldTexture() hands out a placeholder right away, so the world materials
 // and meshes can be built synchronously when the server's 'init' arrives;
@@ -34,6 +37,8 @@ export interface WorldTextureOptions {
     anisotropy?: number;
     // sRGB color of the placeholder of a color texture (default by name)
     fallback?: number;
+    // An atlas with a cut-out mask: every mip level keeps its coverage
+    cutOut?: CutOut;
 }
 
 const BASE = `${import.meta.env.BASE_URL}textures/`;
@@ -92,6 +97,36 @@ function placeholder(name: string, fallback?: number): THREE.CompressedTexture {
     return texture;
 }
 
+// A WebP data texture: decoded, turned upside down (like the KTX2 files, v
+// runs up) and with its mip levels, in the same form as the placeholder, so
+// a restored context gets the kept levels uploaded again
+async function loadPicture(url: string, cutOut?: CutOut): Promise<THREE.CompressedTexture> {
+    const response = await fetch(url);
+    if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
+    const bitmap = await createImageBitmap(await response.blob(), { colorSpaceConversion: 'none' });
+    const { width, height } = bitmap;
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const context = canvas.getContext('2d', { willReadFrequently: true });
+    if (!context) throw new Error(`${url}: no 2D canvas`);
+    context.drawImage(bitmap, 0, 0);
+    bitmap.close();
+    const pixels = context.getImageData(0, 0, width, height).data;
+    canvas.width = canvas.height = 0;
+    const data = new Uint8Array(pixels.length);
+    const row = width * 4;
+    for (let y = 0; y < height; y++) data.set(pixels.subarray(y * row, (y + 1) * row), (height - 1 - y) * row);
+    const texture = new THREE.CompressedTexture(
+        mipChain(data, width, height, cutOut) as unknown as ImageData[],
+        width, height, THREE.RGBAFormat as unknown as THREE.CompressedPixelFormat, THREE.UnsignedByteType
+    );
+    texture.colorSpace = THREE.NoColorSpace;
+    texture.minFilter = THREE.LinearMipmapLinearFilter;
+    texture.magFilter = THREE.LinearFilter;
+    return texture;
+}
+
 /**
  * Placeholder for the manifest texture `name` (e.g. 'pbr/asphalt_albedo').
  * The same name returns the same texture.
@@ -114,7 +149,10 @@ export function worldTexture(name: string, options: WorldTextureOptions = {}): T
             const entry = list.textures[name];
             if (!entry) throw new Error(`texture ${name} is not in the manifest`);
             textureTally.expect(name, entry.bytes);
-            const file = await loader.loadAsync(`${BASE}${entry.file}?v=${entry.hash}`, textureTally.listener(name));
+            const url = `${BASE}${entry.file}?v=${entry.hash}`;
+            const file = entry.file.endsWith('.webp')
+                ? await loadPicture(url, options.cutOut)
+                : await loader.loadAsync(url, textureTally.listener(name));
             textureTally.fetched(name);
             copyInto(texture, file);
             loaded.add(texture);
