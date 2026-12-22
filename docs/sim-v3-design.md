@@ -154,11 +154,13 @@ Gemessen mit nachgebildeten Fahrern, vorher und nachher:
 
 | | Bulli Bay | Alpenpass | Stunt-Forge | Logge-Forge |
 | --- | --- | --- | --- | --- |
-| Zielwechsel je Minute, ziellos | 12,8 → 4,7 | 6,2 → 1,5 | 2,6 → 1,0 | 5,9 → 1,5 |
+| Zielwechsel je Minute, ziellos | 12,8 → 4,4 | 6,2 → 1,4 | 2,6 → 1,0 | 5,9 → 1,5 |
 | zurück zum eben verlassenen Ziel | 20 → 0 % | 31 → 0 % | 35 → 0 % | 53 → 0 % |
 | längste Zeit mit Ziel hinter dem Auto | 6 → 6 s | 12 → 6 s | 38 → 5 s | 49 → 7 s |
-| Sterne in 5 min, der Zeile nach | 6,1 → 14,6 | 9,4 → 11,8 | 7,5 → 11,9 | 5,6 → 11,6 |
-| davon in Minute 2 bis 5, je Minute | 1,0 → 3,0 | 1,6 → 2,4 | 1,6 → 2,3 | 0,9 → 2,2 |
+| Ziel erreicht, der Zeile nach | 20 → 81 % | 23 → 70 % | 30 → 81 % | 23 → 64 % |
+| Sterne in 5 min | 6,1 → 13,1 | 9,4 → 10,6 | 7,5 → 13,5 | 5,6 → 12,8 |
+| davon in Minute 2 bis 5, je Minute | 1,0 → 2,6 | 1,6 → 2,1 | 1,6 → 2,8 | 0,9 → 2,4 |
+| längste Zeit ohne neuen Stern (Median) | 186 → 67 s | 107 → 72 s | 117 → 92 s | 147 → 97 s |
 
 **Freischaltungen.** Sechs weitere Lackfarben (Level 2, 4, 6, 8, 10, 13) und das Surfbrett auf dem Dach (Level 3, im Codex abnehmbar). Die acht bisherigen Farben bleiben frei. Das Surfbrett sehen auch die anderen: `setPaint`, `MemberInfo` und `playerUpdated` tragen das optionale Feld `surfboard`, der Binär-Snapshot ist unverändert. Der Client meldet es in jedem Raum neu.
 
@@ -183,7 +185,8 @@ Die Schwellen im Repo stammen aus der Vierrad-Physik (5.4). Nach der Änderung d
 - `dune-leap`: Der gerade Anlauf ist nur 55 m lang, mehr als etwa 80 km/h sind ohne Boost nicht zu erreichen.
 - Driftzonen, erster bewusster Versuch ohne Übung (nachgebildeter Fahrer mit Handbremse): In Quarry Haul, Summit Switchback und Skyline Grade bringt nur etwa jeder zweite einen Stern, in den übrigen Zonen auf Bulli Bay drei von vier und mehr. Meist ist das Auto zu schnell für die erste Kehre.
 - Der Weg zum Ziel ist nur gerechnet, nicht angezeigt. Der Pfeil zeigt in Luftlinie zum Anlauf. Kommt man über Kreuzungen, zeigt er kurz an der Straße vorbei.
-- Wer ziellos fährt, hat das Ziel auf Bulli Bay ein Fünftel der Zeit im Rücken, je höchstens 6 s. Kürzer ginge es nur mit mehr als 5 Wechseln je Minute.
+- Wer ziellos fährt, hat das Ziel auf Bulli Bay ein Fünftel der Zeit im Rücken, je höchstens 7 s. Kürzer ginge es nur mit mehr als 5 Wechseln je Minute.
+- Der Grand Tour folgt man zufällig recht leicht bis zum zweiten Tor, denn sie teilt sich die Bergstraße mit anderen Zielen. Danach verdeckt sie den Wegweiser, bis man sie 80 m weit verlässt.
 - Die Grand Tour startet nicht, solange man dem Race to the Summit folgt, denn ihr Starttor liegt auf dessen Strecke.
 - Der Koppelzaun am East Ranch Trail hat keine Kollision. Die Tafeln stehen dahinter auf der Weide.
 - Rekorde gelten, solange der Raum besteht.
