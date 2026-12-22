@@ -24,6 +24,7 @@ import type { WorldMaterials } from './materials.js';
 import { createPalmField, type PalmField, type PalmSpot } from './palms.js';
 import { alongPolyline, polylineLength, postsAlong, railPieces } from './railings.js';
 import { railSpots } from './viewpoint.js';
+import { BUSH_CELL, createBushMaterial, leafBushGeometry } from './bushes.js';
 import { GroundCover } from './groundCover.js';
 import { groundUniforms } from './groundGlsl.js';
 import { heightTexture } from './heightMap.js';
@@ -31,6 +32,8 @@ import { createRoads } from './roads.js';
 import { mailboxSpots, ranchFences, scatterDecor, type DecorSpot } from './scatter.js';
 import { createSea } from './sea.js';
 import { createTerrainMaterial, createTerrainTextures, groundUnderDecks, TerrainField, type TerrainTextures } from './terrain.js';
+import { TreeField } from './trees.js';
+import { treeSpots } from './treeSpecies.js';
 import { shrubGeometry, treeCardGeometry, treeCardInstances, type TreeSpot } from './vegetation.js';
 import { WORLD_QUALITY, type WorldQuality } from './worldQuality.js';
 
@@ -160,6 +163,7 @@ export class MapWorld {
     private readonly roadsGroup: THREE.Group;
     private readonly heights: THREE.DataTexture | null = null;
     private readonly cover: GroundCover | null = null;
+    private trees: TreeField | null = null;
     private readonly plantsGroup = new THREE.Group();
     private readonly propsGroup = new THREE.Group();
     private readonly palms: PalmField;
@@ -231,7 +235,7 @@ export class MapWorld {
         const plants = this.plantsGroup;
         plants.name = 'plants';
         this.group.add(plants);
-        this.addTrees(plants);
+        this.addTrees(plants, renderer);
         this.palms = createPalmField(M, this.palmSpots(), tier, renderer);
         plants.add(this.palms.group);
         this.decor = scatterDecor(map, quality.scatter);
@@ -515,9 +519,15 @@ export class MapWorld {
         });
     }
 
-    private addTrees(group: THREE.Group): void {
+    private addTrees(group: THREE.Group, renderer: THREE.WebGLRenderer | null): void {
         const hf = this.map.hf;
-        for (const [kind, seed] of [['oak', 11], ['cypress', 12]] as const) {
+        if (this.tier !== 'software') {
+            const spots = treeSpots(this.map);
+            for (const spot of spots) markColliderAt('tree', spot.x, spot.z);
+            this.trees = new TreeField(spots, this.quality.trees, this.tier);
+            group.add(this.trees.group);
+            if (renderer) this.trees.prepare(renderer).catch(error => console.warn('Tree pictures failed', error));
+        } else for (const [kind, seed] of [['oak', 11], ['cypress', 12]] as const) {
             const spots: TreeSpot[] = [];
             for (const plant of this.map.plants) {
                 if (plant.kind !== kind) continue;
@@ -540,32 +550,8 @@ export class MapWorld {
     private addScatter(group: THREE.Group): void {
         const sight = this.quality.sight.scatter;
         const byKind = (kind: DecorSpot['kind']) => this.decor.filter(spot => spot.kind === kind);
-        // Chaparral: the bush cards of the tree atlas, low and wide
-        const chaparral = byKind('chaparral').map(spot => ({ x: spot.x, y: spot.y + 0.3, z: spot.z, scale: spot.size }));
-        if (chaparral.length) {
-            const instances = new ChunkedInstances(treeCardGeometry('bush'), this.M.tree, treeCardInstances('bush', chaparral, 13), sight, 'scatter-chaparral', 0, this.grid);
-            instances.mesh.receiveShadow = true;
-            this.instanced.push(instances);
-            group.add(instances.mesh);
-        }
-        const shrub = (kind: DecorSpot['kind'], card: 0 | 1, tint: (seed: number) => THREE.Color, heightScale = 0.9) => {
-            const spots = byKind(kind);
-            if (!spots.length) return;
-            const q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
-            const specs = spots.map(spot => {
-                q.setFromAxisAngle(up, spot.seed * Math.PI * 2);
-                s.set(spot.size, spot.size * heightScale, spot.size);
-                return { matrix: new THREE.Matrix4().compose(p.set(spot.x, spot.y - 0.08, spot.z), q, s), color: tint(spot.seed) };
-            });
-            const instances = new ChunkedInstances(shrubGeometry(card), this.M.shrub, specs, sight, `scatter-${kind}`, 0, this.grid);
-            instances.mesh.receiveShadow = true;
-            this.instanced.push(instances);
-            group.add(instances.mesh);
-        };
-        shrub('shrub', 1, seed => new THREE.Color().setRGB(0.8 + seed * 0.2, 0.85 + seed * 0.15, 0.75));
-        shrub('flowers', 0, seed => new THREE.Color().setRGB(0.85 + seed * 0.15, 0.85 + seed * 0.1, 0.85));
-        // Dune grass: the green card, low, bleached
-        shrub('duneGrass', 1, seed => new THREE.Color().setRGB(1.05 + seed * 0.2, 1.0 + seed * 0.15, 0.62), 0.55);
+        if (this.tier === 'software') this.addShrubCards(group);
+        else this.addBushes(group);
         // Sunshades on the beach, merged (a few dozen)
         const shades = byKind('sunshade');
         if (shades.length) {
@@ -597,6 +583,70 @@ export class MapWorld {
         }));
         if (mailboxes.length) this.addInstanced(group, mailboxGeometry(), mailboxes, sight, 'scatter-mailboxes', false);
         this.addRanchFences(group);
+    }
+
+    // The planted bushes as domes of leaf clusters (bushes.ts): wild ones in
+    // one draw, flowering ones of the gardens in another. Dune grass grows
+    // with the ground cover
+    private addBushes(group: THREE.Group): void {
+        const desktop = this.tier === 'desktop';
+        const q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
+        const add = (name: string, spots: DecorSpot[], cell: number, bloom: [number, number, number], look: (spot: DecorSpot) => { radius: number; high: number; color: [number, number, number] }) => {
+            if (!spots.length) return;
+            const specs = spots.map(spot => {
+                const { radius, high, color } = look(spot);
+                q.setFromAxisAngle(up, spot.seed * Math.PI * 2);
+                s.set(radius, radius * high, radius * (0.8 + 0.35 * ((spot.seed * 7.7) % 1)));
+                return { matrix: new THREE.Matrix4().compose(p.set(spot.x, spot.y - 0.12 * radius, spot.z), q, s), color: new THREE.Color().setRGB(...color, THREE.LinearSRGBColorSpace) };
+            });
+            const instances = new ChunkedInstances(leafBushGeometry(cell, desktop ? 18 : 9, desktop ? 1 : 1.3, 11), createBushMaterial(bloom), specs, this.quality.sight.scatter, name, 0, this.grid);
+            instances.mesh.castShadow = desktop;
+            instances.mesh.receiveShadow = true;
+            this.instanced.push(instances);
+            group.add(instances.mesh);
+        };
+        const of = (...kinds: DecorSpot['kind'][]) => this.decor.filter(spot => kinds.includes(spot.kind));
+        add('scatter-chaparral', of('chaparral', 'shrub'), BUSH_CELL.chaparral, [0.16, 0.14, 0.05], spot => {
+            const t = spot.seed;
+            // Coyote brush, toyon, sage
+            const color: [number, number, number] = t < 0.4 ? [0.062, 0.08, 0.028] : t < 0.75 ? [0.085, 0.112, 0.036] : [0.125, 0.135, 0.082];
+            return spot.kind === 'chaparral' ? { radius: spot.size * 3.6, high: 0.95, color } : { radius: spot.size * 0.62, high: 1, color };
+        });
+        add('scatter-flowers', of('flowers'), BUSH_CELL.blossoms, [0.42, 0.045, 0.16], spot => ({
+            radius: spot.size * 0.6, high: 1.05, color: [0.075, 0.105, 0.034]
+        }));
+    }
+
+    // Software WebGL: crossed cards of the old atlases
+    private addShrubCards(group: THREE.Group): void {
+        const sight = this.quality.sight.scatter;
+        const byKind = (kind: DecorSpot['kind']) => this.decor.filter(spot => spot.kind === kind);
+        // Chaparral: the bush cards of the tree atlas, low and wide
+        const chaparral = byKind('chaparral').map(spot => ({ x: spot.x, y: spot.y + 0.3, z: spot.z, scale: spot.size }));
+        if (chaparral.length) {
+            const instances = new ChunkedInstances(treeCardGeometry('bush'), this.M.tree, treeCardInstances('bush', chaparral, 13), sight, 'scatter-chaparral', 0, this.grid);
+            instances.mesh.receiveShadow = true;
+            this.instanced.push(instances);
+            group.add(instances.mesh);
+        }
+        const shrub = (kind: DecorSpot['kind'], card: 0 | 1, tint: (seed: number) => THREE.Color, heightScale = 0.9) => {
+            const spots = byKind(kind);
+            if (!spots.length) return;
+            const q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
+            const specs = spots.map(spot => {
+                q.setFromAxisAngle(up, spot.seed * Math.PI * 2);
+                s.set(spot.size, spot.size * heightScale, spot.size);
+                return { matrix: new THREE.Matrix4().compose(p.set(spot.x, spot.y - 0.08, spot.z), q, s), color: tint(spot.seed) };
+            });
+            const instances = new ChunkedInstances(shrubGeometry(card), this.M.shrub, specs, sight, `scatter-${kind}`, 0, this.grid);
+            instances.mesh.receiveShadow = true;
+            this.instanced.push(instances);
+            group.add(instances.mesh);
+        };
+        shrub('shrub', 1, seed => new THREE.Color().setRGB(0.8 + seed * 0.2, 0.85 + seed * 0.15, 0.75));
+        shrub('flowers', 0, seed => new THREE.Color().setRGB(0.85 + seed * 0.15, 0.85 + seed * 0.1, 0.85));
+        // Dune grass: the green card, low, bleached
+        shrub('duneGrass', 1, seed => new THREE.Color().setRGB(1.05 + seed * 0.2, 1.0 + seed * 0.15, 0.62), 0.55);
     }
 
     private addInstanced(group: THREE.Group, geometry: THREE.BufferGeometry, specs: InstanceSpec[], sight: number, name: string, cast: boolean): void {
@@ -860,6 +910,7 @@ export class MapWorld {
         const key = this.view.update(camera);
         for (const instances of this.instanced) instances.update(this.view, key, x, z);
         this.updateKit(x, z);
+        this.trees?.update(camera);
         this.cover?.update(camera);
     }
 
@@ -954,6 +1005,7 @@ export class MapWorld {
 
         // 6. Palms (geometries, depth materials, impostor render target, WebGL context listeners)
         this.palms.dispose();
+        this.trees?.dispose();
 
         // 7. Hero monuments, billboards, ground decals, boost pads, and discovery beacons
         this.heroPropsLayer.dispose();
@@ -977,6 +1029,7 @@ export class MapWorld {
     /** Changes the detail level (distances and sights; the terrain keeps its rings). */
     setQuality(quality: WorldQuality): void {
         this.quality = quality;
+        this.trees?.setQuality(quality.trees);
         this.instanced.forEach(instances => {
             const name = instances.mesh.name;
             if (name.startsWith('furniture')) {

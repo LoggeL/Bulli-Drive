@@ -427,6 +427,38 @@ def leaf_cluster(rng, leaves, length, width, twigs, hang=0.0, spread=0.42, flat=
     return cell.result(4)
 
 
+def foliage(rng, sprays, per, length, width, spread=0.415, pointed=0.6, accents=None, up=0.0):
+    """A patch of a crown seen from outside: many small sprays of leaves in a ragged round shape with a few holes, the deep ones dark."""
+    cell = Cell(256, 256)
+    lobes = [(rng.uniform(0, TAU), rng.uniform(0.05, 0.13), k) for k in (2, 3, 5, 7)]
+    holes = [(0.5 + math.cos(a) * r, 0.5 + math.sin(a) * r, rng.uniform(0.012, 0.034)) for a, r in zip(rng.uniform(0, TAU, 7), rng.uniform(0.17, 0.36, 7))]
+    parts = []
+    while len(parts) < sprays:
+        a, r = rng.uniform(0, TAU), rng.random() ** 0.62
+        edge = spread * (0.88 + sum(h * math.sin(k * a + q) for q, h, k in lobes))
+        edge = min(edge, 0.45)
+        x, y = 0.5 + math.cos(a) * r * edge, 0.5 + math.sin(a) * r * edge
+        if any(math.hypot(x - hx, y - hy) < hr for hx, hy, hr in holes):
+            continue
+        parts.append((rng.random(), x, y, a + rng.normal(0, 0.7), r))
+    for depth, x, y, a, r in sorted(parts):
+        a += (math.pi / 2 - a) * up
+        light = 0.4 + 0.52 * depth
+        run = length * per * 0.3
+        w = 0.0035
+        dx, dy = math.cos(a), math.sin(a)
+        cell.poly([(x - dy * w, y + dx * w), (x + dy * w, y - dx * w), (x + dx * run, y + dy * run)], 0.35 + 0.3 * light, 1.0)
+        for k in range(per):
+            t = (k + rng.random()) / per
+            side = 1 if k % 2 else -1
+            b = a + side * rng.uniform(0.35, 1.2) * (1 - 0.6 * t)
+            turned = rng.uniform(0.5, 1)
+            tint = 0.55 * rng.random() ** 1.7 if accents is None or rng.random() > accents else 0.78
+            cell.poly(leaf_shape(x + dx * run * t, y + dy * run * t, b, length * rng.uniform(0.7, 1.15), width * turned, rng.normal(0, 0.3), pointed),
+                      light * (0.75 + 0.25 * abs(math.sin(b))) * rng.uniform(0.85, 1.2), tint)
+    return cell.result(4)
+
+
 def spray(rng, length_, count, droop, width):
     """A flat conifer branch from the lower edge up: side twigs with short needles."""
     cell = Cell(256, 256)
@@ -463,11 +495,11 @@ def bark(rng):
 
 def leaf_atlas():
     rng = np.random.default_rng(97)
-    oak = dict(leaves=1350, length=0.062, width=0.036, twigs=26, spread=0.43)
     cells = [
-        leaf_cluster(rng, **oak), leaf_cluster(rng, **{**oak, 'leaves': 1000, 'twigs': 21}),
+        # 0, 1: oak: many small round leaves
+        foliage(rng, 215, 9, 0.042, 0.027), foliage(rng, 170, 9, 0.042, 0.027),
         # 2, 3: eucalyptus: long sickles that hang
-        leaf_cluster(rng, 560, 0.15, 0.024, 20, hang=0.72, spread=0.38), leaf_cluster(rng, 430, 0.165, 0.023, 16, hang=0.8, spread=0.37),
+        leaf_cluster(rng, 980, 0.108, 0.016, 30, hang=0.75, spread=0.42), leaf_cluster(rng, 760, 0.118, 0.016, 25, hang=0.82, spread=0.41),
         # 4, 5: pine needles in tufts
         leaf_cluster(rng, 190, 0.1, 0.006, 21, whorl=15, spread=0.38), leaf_cluster(rng, 150, 0.11, 0.006, 17, whorl=16, spread=0.38),
         # 6, 7: cypress: dense short scales in upright plumes
@@ -475,11 +507,11 @@ def leaf_atlas():
         # 8, 9: spruce branches
         spray(rng, 0.94, 40, 0.6, 0.40), spray(rng, 0.92, 34, 1.0, 0.36),
         # 10, 11: chaparral: small dense leaves; sage with narrow pale leaves
-        leaf_cluster(rng, 1500, 0.043, 0.026, 32, spread=0.44, lift=0.3), leaf_cluster(rng, 1100, 0.066, 0.0145, 30, spread=0.43, lift=0.4),
+        foliage(rng, 240, 8, 0.036, 0.02, up=0.35), leaf_cluster(rng, 1100, 0.066, 0.0145, 30, spread=0.43, lift=0.4),
         # 12: a dry bush, mostly twigs; 13: broad garden leaves
-        leaf_cluster(rng, 260, 0.05, 0.016, 44, spread=0.45, lift=0.3), leaf_cluster(rng, 520, 0.095, 0.05, 22, spread=0.4),
+        leaf_cluster(rng, 260, 0.05, 0.016, 44, spread=0.45, lift=0.3), foliage(rng, 135, 8, 0.062, 0.034),
         # 14: blossoms between leaves (accent through the leaf age)
-        leaf_cluster(rng, 900, 0.052, 0.046, 26, spread=0.43),
+        foliage(rng, 180, 9, 0.04, 0.034, accents=0.6),
         bark(rng)
     ]
     rows = [np.concatenate(cells[r * 4:r * 4 + 4], 1) for r in range(4)]

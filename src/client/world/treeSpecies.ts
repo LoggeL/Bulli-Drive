@@ -61,3 +61,36 @@ export function treeSpecies(plant: Plant, map: MapData): TreeSpecies | null {
     if (garden) return grove([['oak', 0.08], ['eucalyptus', -0.05]], x, z, seed);
     return grove([['oak', 0.11], ['pine', 0], ['eucalyptus', 0.0]], x, z, seed);
 }
+
+export interface TreeSpot {
+    species: TreeSpecies;
+    x: number;
+    // Foot of the trunk: the lowest ground around it, so no root hangs in the air
+    y: number;
+    z: number;
+    size: number;
+    yaw: number;
+    // Looks 0..1 (tint, slenderness) and the snow on it
+    tint: number;
+    snow: number;
+}
+
+/** The trees of the map's plant list with their looks. */
+export function treeSpots(map: MapData): TreeSpot[] {
+    const spots: TreeSpot[] = [];
+    const snowLine = SNOW_HEIGHT[map.atmosphere.biome];
+    for (const plant of map.plants) {
+        const species = treeSpecies(plant, map);
+        if (!species) continue;
+        const { x, z, size, seed } = plant;
+        const r = 0.5 * size;
+        let y = heightAt(map.hf, x, z);
+        for (const [dx, dz] of [[r, 0], [-r, 0], [0, r], [0, -r]]) y = Math.min(y, heightAt(map.hf, x + dx, z + dz));
+        spots.push({
+            species, x, y, z, size,
+            yaw: (seed % 628) / 100, tint: ((seed >>> 4) % 97) / 96,
+            snow: snowLine === undefined ? 0 : Math.min(1, Math.max(0, (y - snowLine + 6) / 14))
+        });
+    }
+    return spots;
+}

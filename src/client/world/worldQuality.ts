@@ -3,6 +3,7 @@ import type { CoverQuality } from './groundCover.js';
 import type { CellDistances } from './kitCells.js';
 import { TERRAIN_GRID } from './terrain.js';
 import type { TerrainGridConfig } from './terrainGrid.js';
+import type { TreeQuality } from './trees.js';
 
 // Detail levels of the map world (docs/phase-3-design.md 10; the fourth
 // level, mid, is deviation A60): high on desktops, low on phones (tier
@@ -25,6 +26,8 @@ export interface WorldQuality {
     scatter: number;
     // Grass, bushes and stones around the camera (null: none)
     cover: CoverQuality | null;
+    // Models and pictures of the trees (software WebGL: crossed cards)
+    trees: TreeQuality;
 }
 
 export const WORLD_QUALITY: Record<WorldDetail, WorldQuality> = {
@@ -39,7 +42,8 @@ export const WORLD_QUALITY: Record<WorldDetail, WorldQuality> = {
             meadow: { cell: 12, sight: 88, perCell: 300, scale: 1.45 },
             bushes: { cell: 40, sight: 250, perCell: 72 }, bushNear: 70,
             stones: { cell: 10, sight: 50, perCell: 90 }
-        }
+        },
+        trees: { near: 62, mid: 140, sight: 2400 }
     },
     mid: {
         detail: 'mid',
@@ -52,7 +56,8 @@ export const WORLD_QUALITY: Record<WorldDetail, WorldQuality> = {
             meadow: { cell: 12, sight: 60, perCell: 190, scale: 1.5 },
             bushes: { cell: 40, sight: 170, perCell: 56 }, bushNear: 45,
             stones: null
-        }
+        },
+        trees: { near: 40, mid: 95, sight: 1500 }
     },
     low: {
         detail: 'low',
@@ -67,7 +72,8 @@ export const WORLD_QUALITY: Record<WorldDetail, WorldQuality> = {
             meadow: { cell: 10, sight: 46, perCell: 80, scale: 1.55 },
             bushes: { cell: 40, sight: 130, perCell: 40 }, bushNear: 28,
             stones: null
-        }
+        },
+        trees: { near: 0, mid: 62, sight: 900 }
     },
     software: {
         detail: 'software',
@@ -78,7 +84,8 @@ export const WORLD_QUALITY: Record<WorldDetail, WorldQuality> = {
         kit: { lod0: -1, lod1: 250, sight: 220, hysteresis: 6, shadowReach: 0, nearLod: 2 },
         sight: { trees: 220, scatter: 60, rocks: 160, rails: 200, furniture: 90, furnitureNear: 0 },
         scatter: 0.3,
-        cover: null
+        cover: null,
+        trees: { near: 0, mid: 0, sight: 220 }
     }
 };
 

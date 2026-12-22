@@ -60,8 +60,8 @@
    "width": 1024,
    "height": 1024,
    "encoding": "webp",
-   "bytes": 543218,
-   "hash": "294f1042c8232d47",
+   "bytes": 630182,
+   "hash": "2ab8ddfedb84284e",
    "source": "tools/textures/landscape.py"
   },
   "generated/palm_fronds": {
