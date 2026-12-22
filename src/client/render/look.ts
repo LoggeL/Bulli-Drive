@@ -15,7 +15,7 @@ import type { KeyLight, LightStage } from './daylight.js';
 // contrast and saturation, neutral white (docs/world-look.md).
 
 export const LOOK = {
-    exposure: 1.3,
+    exposure: 1.5,
     // Tone curve on AgX (installGrade): contrast as a power, saturation
     contrast: 1.2,
     saturation: 1.22,

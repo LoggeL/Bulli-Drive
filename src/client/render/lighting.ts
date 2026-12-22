@@ -6,6 +6,7 @@ import { gameHooks } from '../game/hooks.js';
 import { detectRenderTier, glRendererName, shadowMapAllowed, type RenderTier } from '../effects/renderQuality.js';
 import { Sky, updateSkyDome } from './sky.js';
 import { applyHaze, applyLight, createSceneFog, installGrade, installHeightFog, LOOK, SUN_DIRECTION, WORLD_UNIFORMS } from './look.js';
+import { activePost } from './post/sceneTarget.js';
 import { KeyShadows, patchShadowChunks, patchShadowFilter, SHADOWS } from './shadows.js';
 import { initWorldTextures, worldTexture, whenWorldTextureLoaded } from '../world/textures.js';
 
@@ -237,7 +238,7 @@ function initContactShadows(scene: THREE.Scene): void {
     const material = new THREE.ShaderMaterial({
         uniforms: THREE.UniformsUtils.merge([
             THREE.UniformsLib.fog,
-            { uColor: { value: new THREE.Color(LIGHTING.contactShadow.color) } }
+            { uColor: { value: new THREE.Color(LIGHTING.contactShadow.color) }, uLinear: { value: 0 } }
         ]),
         vertexShader: /* glsl */`
             attribute float blobOpacity;
@@ -255,6 +256,7 @@ function initContactShadows(scene: THREE.Scene): void {
         `,
         fragmentShader: /* glsl */`
             uniform vec3 uColor;
+            uniform float uLinear;
             varying float vOpacity;
             varying vec2 vUv;
             #include <fog_pars_fragment>
@@ -266,7 +268,13 @@ function initContactShadows(scene: THREE.Scene): void {
                 p *= p;
                 float r = sqrt(sqrt(dot(p, p)));
                 float falloff = 1.0 - smoothstep(0.55, 1.0, r);
-                gl_FragColor = vec4(uColor, vOpacity * falloff);
+                // A darker core right under the floor
+                float core = 1.0 - 0.25 * smoothstep(0.0, 0.7, r);
+                float cover = vOpacity * falloff * core;
+                // The canvas blends display values, the HDR target of the
+                // post-processing linear light: the same darkness in both
+                cover = mix(cover, 1.0 - pow(1.0 - cover, 2.2), uLinear);
+                gl_FragColor = vec4(uColor, cover);
                 #include <colorspace_fragment>
                 #include <fog_fragment>
             }
@@ -397,6 +405,7 @@ function updateCars(): void {
 
     if (!contactShadows) return;
     contactShadows.count = count;
+    (contactShadows.material as THREE.ShaderMaterial).uniforms.uLinear.value = activePost() ? 1 : 0;
     if (count > 0) {
         contactShadows.instanceMatrix.needsUpdate = true;
         contactOpacity!.needsUpdate = true;

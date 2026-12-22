@@ -38,6 +38,7 @@ import { rememberGpu } from './net/clientReport.js';
 import { installPerfMonitor, type PerfMonitor } from './debug/perfMonitor.js';
 import { lightingTier, setTickSource, setTimeOfDay, setupLighting, updateLighting } from './render/lighting.js';
 import { renderFrame } from './render/frameStats.js';
+import { drawScene, reducePost, setupPost } from './render/post/index.js';
 import { startModelPreload } from './assets/gameModels.js';
 import { updateCarModels } from './vehicle/CarModel.js';
 import { ChaseCamera, RACE_CAMERA } from './camera/ChaseCamera.js';
@@ -86,6 +87,7 @@ function init(): void {
     setTimeOfDay(heldTimeOfDay(window.location.search));
     setTickSource(() => (netDriver.clock.ready ? netDriver.clock.serverTickAt(performance.now()) : null));
     setupLighting(state.scene, state.renderer);
+    setupPost(state.renderer, lightingTier());
     state.renderer.domElement.setAttribute('aria-hidden', 'true');
     document.body.appendChild(state.renderer.domElement);
     watchWebGLContext(state.renderer.domElement);
@@ -286,8 +288,11 @@ function animate(frameTime: number): void {
         updateCarModels(state.camera, dt);
         if (showroom?.paced) renderQuality.pause();
         else renderQuality.update(frameTime);
-        if (renderQuality.struggling) lowerMapDetail();
-        renderFrame(state.renderer, state.scene, state.camera);
+        if (renderQuality.struggling) {
+            lowerMapDetail();
+            reducePost();
+        }
+        renderFrame(state.renderer, state.scene, state.camera, () => drawScene(dt));
         showroom?.afterRender(state.renderer.domElement);
     }
 

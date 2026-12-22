@@ -479,6 +479,7 @@ function patchRenderForCameraOverride(): void {
     renderPatched = true;
     const renderer = state.renderer;
     const render = renderer.render.bind(renderer);
+    let gameDrawn = false;
     renderer.render = (scene, camera) => {
         const pose = cameraOverride;
         if (pose && camera === state.camera) {
@@ -502,7 +503,12 @@ function patchRenderForCameraOverride(): void {
             refreshCarLods(state.camera);
         }
         render(scene, camera);
-        if (meanColorWaiters.length && camera === state.camera && renderer.getRenderTarget() === null) {
+        // With post-processing the scene goes into a target and the last pass
+        // onto the canvas (render/post/pipeline.ts)
+        if (camera === state.camera) gameDrawn = true;
+        if (gameDrawn && renderer.getRenderTarget() === null) gameDrawn = false;
+        else return;
+        if (meanColorWaiters.length) {
             const rgb = drawnMeanColor(renderer);
             for (const resolve of meanColorWaiters.splice(0)) resolve(rgb);
         }

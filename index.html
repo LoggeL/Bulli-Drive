@@ -229,7 +229,7 @@
                 var link = /[?&]lite=([01])(?:&|$)/.exec(location.search), lite = link ? link[1] === '1' : false;
                 if (!link) try {
                     var setting = localStorage.getItem('bulli-graphics');
-                    lite = setting === 'lite' || (setting !== 'high' && Number(localStorage.getItem('bulli-safe-mode-until-v2')) > Date.now());
+                    lite = setting === 'lite' || (setting !== 'high' && setting !== 'medium' && Number(localStorage.getItem('bulli-safe-mode-until-v2')) > Date.now());
                 } catch (e) { /* storage blocked */ }
                 var parts = document.querySelectorAll('#loading-screen [data-keyart]');
                 // The sources first: the image picks among them once its src is set
@@ -370,11 +370,16 @@
                 <h3 class="menu-label" id="graphics-label">Graphics</h3>
                 <div class="segmented" role="radiogroup" aria-labelledby="graphics-label">
                     <button type="button" role="radio" aria-checked="true" data-graphics="auto">Auto</button>
-                    <button type="button" role="radio" aria-checked="false" data-graphics="lite">Lite</button>
                     <button type="button" role="radio" aria-checked="false" data-graphics="high">High</button>
+                    <button type="button" role="radio" aria-checked="false" data-graphics="medium">Medium</button>
+                    <button type="button" role="radio" aria-checked="false" data-graphics="lite">Low</button>
                 </div>
                 <p class="setting-note" id="graphics-note"></p>
                 <button type="button" class="menu-button" id="graphics-apply" hidden>Apply &amp; reload</button>
+            </section>
+            <section class="setting setting-row" id="blur-setting" aria-labelledby="blur-label" hidden>
+                <h3 class="menu-label" id="blur-label">Motion blur</h3>
+                <button type="button" class="switch" id="blur-switch" role="switch" aria-checked="true" aria-labelledby="blur-label"><span></span></button>
             </section>
             <section class="setting setting-row" aria-labelledby="sound-label">
                 <h3 class="menu-label" id="sound-label">Sound</h3>
