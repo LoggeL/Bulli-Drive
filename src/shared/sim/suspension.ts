@@ -48,7 +48,9 @@ export function probeSuspension(car: SimCar, world: SimWorld): void {
     rig.probeWorld = world;
     rig.probeX = s.x; rig.probeY = s.y; rig.probeZ = s.z;
     rig.probeYaw = s.yaw; rig.probePitch = s.pitch; rig.probeRoll = s.roll; rig.probeScale = s.scale;
-    const scale = s.scale;
+    // Not rig.invScale: a car that grew at the end of the tick is probed
+    // again before the next one loads its body
+    const scale = s.scale, invScale = 1 / scale;
     for (let i = 0; i < 4; i++) {
         const along = (i < 2 ? rig.front : rig.rear) * scale;
         const side = (i & 1) === 0 ? rig.half * scale : -rig.half * scale;
@@ -63,7 +65,7 @@ export function probeSuspension(car: SimCar, world: SimWorld): void {
         rig.gradX[i] = gx; rig.gradZ[i] = gz;
         rig.facing[i] = facing > FACING_MIN ? 1 : 0;
         // Along the strut to the tangent plane of the ground
-        rig.travel[i] = (h - y) / (facing > FACING_MIN ? facing : 1) * rig.invScale;
+        rig.travel[i] = (h - y) / (facing > FACING_MIN ? facing : 1) * invScale;
     }
 }
 

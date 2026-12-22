@@ -1,8 +1,10 @@
+import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import {
     CONTACT_SMOOTH_MAX_MS, SMOOTH_TAU_MAX_MS, SNAP_DISTANCE
 } from '../../../src/shared/net/constants.js';
-import { createPose, interpolatePose, RenderOffset, type Pose } from '../../../src/shared/net/renderOffset.js';
+import { mulberry32 } from '../../../src/shared/math/rng.js';
+import { attitudeAngle, createPose, interpolatePose, RenderOffset, type Pose } from '../../../src/shared/net/renderOffset.js';
 import { createVehicleState } from '../../../src/shared/sim/types.js';
 
 // The render offset of a correction (8.4): the picture stays where it was
@@ -12,6 +14,8 @@ import { createVehicleState } from '../../../src/shared/sim/types.js';
 function pose(x: number, z: number, yaw = 0, y = 0, pitch = 0, roll = 0): Pose {
     return { x, y, z, yaw, pitch, roll };
 }
+
+const RAD = Math.PI / 180;
 
 describe('RenderOffset', () => {
     it('keeps the shown pose where it was at the moment of the correction', () => {
@@ -177,6 +181,16 @@ describe('RenderOffset', () => {
         expect(offset.size).toBeCloseTo(3.99, 12);
     });
 
+    it('smooths only the place when the car went over its nose, where the angles jump by half a turn', () => {
+        const offset = new RenderOffset();
+        // Nose down 88° and, 5° further, 87° on the other side: the same turn
+        const before = pose(0, 0, 0.2, 0, 88 * RAD, 0.1), after = pose(0.5, 0, 0.2 - Math.PI, 0, 87 * RAD, 0.1 - Math.PI);
+        expect(offset.correct(before, after, false, 0)).toBe(true);
+        expect(offset).toMatchObject({ x: -0.5, yaw: 0, pitch: 0, roll: 0 });
+        // Turned by half a turn for real
+        expect(offset.correct(before, { ...after, pitch: 0, roll: 0.1 }, false, 0)).toBe(false);
+    });
+
     it('takes yaw the short way across ±π', () => {
         const offset = new RenderOffset();
         expect(offset.correct(pose(0, 0, Math.PI - 0.05), pose(0, 0, -Math.PI + 0.05), false, 0)).toBe(true);
@@ -192,6 +206,18 @@ describe('RenderOffset', () => {
         expect(offset.active).toBe(true);
         offset.decay(100, 0);
         expect(offset.pitch).toBeCloseTo(0.2 * Math.exp(-1), 12);
+    });
+});
+
+describe('attitudeAngle', () => {
+    it('is the angle of the shortest turn, as three.js has it for the order YXZ', () => {
+        const random = mulberry32(5);
+        const angle = () => (random() * 2 - 1) * Math.PI;
+        for (let i = 0; i < 200; i++) {
+            const a = pose(0, 0, angle(), 0, angle(), angle()), b = pose(0, 0, angle(), 0, angle(), angle());
+            const q = (p: Pose) => new THREE.Quaternion().setFromEuler(new THREE.Euler(p.pitch, p.yaw, p.roll, 'YXZ'));
+            expect(attitudeAngle(a, b)).toBeCloseTo(q(a).angleTo(q(b)), 6);
+        }
     });
 });
 

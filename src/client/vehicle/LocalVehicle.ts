@@ -11,7 +11,7 @@ import { inputManager } from '../input/InputManager.js';
 import { state } from '../state.js';
 import { CarPose, driveLook, wrapAngle } from './carPose.js';
 import type { NetDriver } from '../net/netDriver.js';
-import { interpolatePose } from '../../shared/net/renderOffset.js';
+import { interpolatePose, type Pose } from '../../shared/net/renderOffset.js';
 
 // The local car on the v2 physics (docs/phase-1a-design.md, 12.2/12.3): the
 // sim car, the fixed-step loop, the prev/curr pair for the render
@@ -106,7 +106,6 @@ export class LocalVehicle {
     profile: AssistProfile;
     // Remote players in the contact set of the last tick
     proxyCount = 0;
-    private readonly renderScratch = { x: 0, y: 0, z: 0, yaw: 0 };
     // For ?debug=perf: CPU time of all ticks so far (ms) and the cars
     // stepped in the last one (perfMonitor turns them into per-frame costs)
     simMsTotal = 0;
@@ -170,20 +169,13 @@ export class LocalVehicle {
     }
 
     /**
-     * The pose the last frame would show with the current prev/curr pair
-     * (x, y, z, yaw), with or without the net render offset. Shared scratch.
+     * The pose the last frame would show with the current prev/curr pair,
+     * with or without the net render offset, written into out.
      */
-    renderPose(withOffset = true): { x: number; y: number; z: number; yaw: number } {
-        const a = this.alpha, prev = this.prev, curr = this.car.state, out = this.renderScratch;
-        out.x = prev.x + (curr.x - prev.x) * a;
-        out.y = prev.y + (curr.y - prev.y) * a;
-        out.z = prev.z + (curr.z - prev.z) * a;
-        out.yaw = prev.yaw + wrapAngle(curr.yaw - prev.yaw) * a;
+    renderPose(withOffset: boolean, out: Pose): Pose {
+        interpolatePose(this.prev, this.car.state, this.alpha, out);
         const offset = this.net?.offset;
-        if (withOffset && offset) {
-            out.x += offset.x; out.y += offset.y; out.z += offset.z; out.yaw += offset.yaw;
-        }
-        return { ...out };
+        return withOffset && offset ? offset.applyTo(out) : out;
     }
 
     /** Runs the ticks due this frame and writes the interpolated pose onto host. */

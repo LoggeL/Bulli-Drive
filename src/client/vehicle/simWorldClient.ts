@@ -2,6 +2,7 @@ import type { MapData } from '../../shared/map/mapData.js';
 import type { RoomKind } from '../../shared/protocol.js';
 import { FLAT_TERRAIN } from '../../shared/sim/scenarios.js';
 import { createSimWorld, type SimWorld } from '../../shared/world/colliders.js';
+import { shopFronts, type ShopFront } from '../camera/awnings.js';
 import { state } from '../state.js';
 
 // The static collision world of the v2 sim: the map's own, built from the
@@ -12,6 +13,7 @@ import { state } from '../state.js';
 // (map + track).
 
 let mapData: MapData | null = null;
+let fronts: readonly ShopFront[] = [];
 let roomWorld: SimWorld | null = null;
 // A race room drives in its race world (map + track, race/RaceClient.ts)
 let worldOverride: SimWorld | null = null;
@@ -22,8 +24,14 @@ let fallback: SimWorld | null = null;
 export function setGameMapWorld(map: MapData): void {
     mapData = map;
     roomWorld = map.simWorld;
+    fronts = shopFronts(map);
     state.worldColliders = map.colliders;
     state.groundHeight = map.simWorld.terrainHeight;
+}
+
+/** The shop fronts of the map, whose awnings the camera keeps clear of. */
+export function mapShopFronts(): readonly ShopFront[] {
+    return fronts;
 }
 
 /** The world of a room kind (the Party: its zone); also the current world from now on. */
