@@ -126,7 +126,7 @@ describe('limits against the sim', () => {
     it.each(cases)('$id on $name: bend, brakes and drive at 20 and 30 m/s', ({ name, id }) => {
         const world = ground(SURFACE[name]);
         for (const v of [20, 30]) {
-            const p = spawnCar(world, 'a', id, 0, 0).params;
+            const p = spawnCar(world, 'a', id, 0, 0, 0).params;
             const side = steadyBend(world, id, v);
             expect(side / lateralLimit(p, SURFACE[name], v), `bend at ${v}`).toBeGreaterThan(0.9);
             expect(side / lateralLimit(p, SURFACE[name], v), `bend at ${v}`).toBeLessThan(1.12);

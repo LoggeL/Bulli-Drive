@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { roundCorners, samplePath } from '../../../src/shared/race/geometry.js';
-import { buildRacingLine, crestCurvature, racingLine, speedProfile } from '../../../src/shared/race/racingLine.js';
+import { buildRacingLine, crestCurvature, profileTime, racingLine, speedProfile } from '../../../src/shared/race/racingLine.js';
 import type { TrackDef } from '../../../src/shared/race/types.js';
 import { SURFACE } from '../../../src/shared/map/types.js';
 import { CAR_CLASS_IDS, createVehicleParams } from '../../../src/shared/sim/vehicleClasses.js';
@@ -135,6 +135,38 @@ describe('speedProfile', () => {
         expect(racingLine(sprint)).not.toBe(racingLine(track('sprint')));
         expect(racingLine(sprint).closed).toBe(false);
         expect(racingLine(circuit).closed).toBe(true);
+    });
+});
+
+describe('profileTime', () => {
+    // All-wheel drive with grip to spare, a top speed so high that the car
+    // stays at clutch speed in first gear (0.94375 of its push) and the air
+    // takes nothing: 5 m/s² after 0.15 of rolling resistance
+    const rocket = {
+        ...createVehicleParams('jeep'), gripFront: 5, gripRear: 5, topSpeed: 1e6, accel: 5.15 / 0.94375
+    };
+
+    it('starts a sprint from standing and holds the profile once it is reached', () => {
+        const line = samplePath(roundCorners([{ x: 0, z: 0 }, { x: 0, z: 200 }], false, 0));
+        const flat = (v: number) => new Float64Array(line.points.length).fill(v);
+        // 20 m/s after 40 m and 4 s, then 160 m at 20 m/s: 12 s
+        expect(profileTime(line, rocket, flat(20))).toBeCloseTo(12, 0);
+        // Half of the profile: 10 m/s after 10 m and 2 s, then 190 m: 21 s
+        expect(profileTime(line, rocket, flat(20), 0.5)).toBeCloseTo(21, 0);
+        // Never reached: √(2 · 200 / 5) = 8.94 s
+        expect(profileTime(line, rocket, flat(500))).toBeCloseTo(8.94, 0);
+        // On sand 1.6 · 0.2 less push: √(2 · 200 / 4.68) = 9.24 s; 10 % uphill 0.981 less: 9.98 s
+        const sand = new Uint8Array(line.points.length).fill(SURFACE.sand);
+        const base = profileTime(line, rocket, flat(500));
+        expect(profileTime(line, rocket, flat(500), 1, sand) - base).toBeCloseTo(0.3, 1);
+        expect(profileTime(line, rocket, flat(500), 1, null, Float64Array.from(line.points, p => p.s / 10)) - base).toBeCloseTo(1.04, 1);
+    });
+
+    it('takes a flying lap of a circuit', () => {
+        const loop = buildRacingLine(track('circuit'));
+        const at20 = new Float64Array(loop.points.length).fill(20);
+        // From standing it would be 2 s more (4 s for the first 40 m)
+        expect(profileTime(loop, rocket, at20)).toBeCloseTo(loop.length / 20, 1);
     });
 });
 

@@ -121,6 +121,7 @@ export const GHOST_POSE_HZ = 20;
 export const GHOST_POSE_EVERY = 3;
 // Personal bests per ghost key kept in memory (LRU). 64 with the two
 // tracks of phase 2; with the six of Bulli Bay 20, so every personal best of
-// 150 s runs on all of them stays within the 5 MB of the store
+// 150 s runs on all of them stays within the 5 MB of the store (a hard bot
+// takes 67 to 191 s, 130 s on average)
 // (docs/phase-2-design.md, 19; tests/server/memoryGhostStore.test.ts)
 export const GHOST_PERSONAL_MAX = 20;
