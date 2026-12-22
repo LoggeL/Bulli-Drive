@@ -39,7 +39,6 @@ const TURNING_SPEED = 5;
 // Behind the car for this long, and that much farther than it was: left
 const LEFT_S = 2.5;
 const LEFT_M = 30;
-const BEHIND_MAX_S = 5;
 // Farther than it was by this, wherever it lies
 const AWAY_M = 160;
 // No nearer for this long while driving
@@ -134,8 +133,8 @@ export class GoalKeeper {
         if (this.goal?.id === id) this.entry = null;
     }
 
-    /** `dt` seconds on; `starsOf`: the stars the player has there; `tracked`: picked in the codex. */
-    step(dt: number, car: GoalCar, starsOf: (activity: ActivityDef) => number, tracked: string | null): Target | null {
+    /** `dt` seconds on; `starsOf`: the stars the player has there; `tracked`: picked in the codex; `free`: a new goal would be seen. */
+    step(dt: number, car: GoalCar, starsOf: (activity: ActivityDef) => number, tracked: string | null, free = true): Target | null {
         this.clock += dt;
         const own = tracked !== null && this.byActivity.has(tracked);
         if (own) {
@@ -144,7 +143,7 @@ export class GoalKeeper {
             this.lately.set(this.entry.activity.id, this.clock);
             this.entry = null;
         }
-        if (!this.entry) this.take(this.choose(car, starsOf), true);
+        if (!this.entry && free) this.take(this.choose(car, starsOf), true);
         if (!this.entry) return null;
         this.follow(car);
         return this.target(car, starsOf);
@@ -208,8 +207,7 @@ export class GoalKeeper {
         if (Math.abs(turnTo(car, x, z)) < BEHIND) this.behind = 0;
         else if (moving) this.behind += dt;
         const away = distance - this.nearest;
-        return away > AWAY_M || this.behind > BEHIND_MAX_S || (this.behind > LEFT_S && away > LEFT_M)
-            || this.clock - this.nearestAt > STALE_S;
+        return away > AWAY_M || (this.behind > LEFT_S && away > LEFT_M) || this.clock - this.nearestAt > STALE_S;
     }
 
     private target(car: GoalCar, starsOf: (activity: ActivityDef) => number): Target {

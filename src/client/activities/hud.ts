@@ -122,6 +122,11 @@ export class ActivityHud {
         this.clear();
     }
 
+    /** A card stands where the line with the next goal goes. */
+    get hasCard(): boolean {
+        return this.shown !== null;
+    }
+
     /** Nothing on screen (another room, the menu). */
     clear(): void {
         this.waiting.length = 0;
@@ -138,20 +143,21 @@ export class ActivityHud {
     result({ activity, value, stars, clean, ended }: ActivityResult, gain: ResultGain, next: NextUnlock | null = null): void {
         const { best, before, better } = gain;
         const goal = nextGoal(activity, Math.max(stars, best?.stars ?? 0));
+        const missed = stars === 0 && clean && !passedBy(activity, value);
         const said = !clean ? 'Rough landing, no stars'
             : passedBy(activity, value) ? 'Slide through the bends to score'
-            // Short of the first star that is the reason, whatever was before
-            : stars === 0 ? `First star ${activity.kind === 'timeRun' ? 'in' : 'at'} ${nextGoal(activity, 0)}`
+            : missed ? `First star ${activity.kind === 'timeRun' ? 'in' : 'at'} ${nextGoal(activity, 0)}`
             : next && next.stars <= UNLOCK_NEAR && stars > (before?.stars ?? 0)
                 ? `${next.stars} more ${next.stars === 1 ? 'star' : 'stars'}: ${unlockName(next.unlock)}` : '';
         const was = !better ? best && `Your best ${valueText(activity.kind, best.value)}`
             : before ? `New best, was ${valueText(activity.kind, before.value)}` : '';
-        const note = [said, was, goal && !said.startsWith('First') && `next star ${goal}`].filter(part => !!part) as string[];
+        // Two parts at most, in two lines
+        const note = [said || was, missed ? was : goal && `next star ${goal}`].filter(part => !!part) as string[];
         if (note.length) note[0] = note[0][0].toUpperCase() + note[0].slice(1);
         this.push({
             activity, cell: kindCell(activity.kind, best?.stars ?? 0),
             eyebrow: ended ? endText(activity.kind, ended) : KIND_LABELS[activity.kind], title: activity.name, value: valueText(activity.kind, value),
-            note, stars, fresh: Math.max(0, stars - (gain.before?.stars ?? 0)), short: stars === 0
+            note, stars, fresh: Math.max(0, stars - (before?.stars ?? 0)), short: stars === 0 || !better
         });
     }
 

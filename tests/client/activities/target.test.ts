@@ -124,8 +124,7 @@ describe('the goal kept', () => {
         const drive = new Drive(trap('north', 900), trap('further', 1500), trap('south', -600));
         expect(drive.go(4, 20)).toEqual(['north']);
         // Gone within a few seconds: it never points backwards for long
-        const seen = drive.go(8, 20, Math.PI);
-        expect(seen).toEqual(['north', 'south']);
+        expect(drive.go(3.6, 20, Math.PI)).toEqual(['north', 'south']);
         expect(drive.go(6, 20, 0)).toEqual(['south', 'further']);
     });
 
@@ -172,6 +171,17 @@ describe('the goal kept', () => {
         expect(changes / (seconds / 60)).toBeLessThan(6);
         expect(back / changes).toBeLessThan(0.03);
         expect(longest).toBeLessThan(10);
+    });
+});
+
+describe('a goal behind a card', () => {
+    it('is chosen when it can be read, one that is there stays', () => {
+        const drive = new Drive(trap('near', 300), trap('far', 900));
+        const step = (free: boolean) => drive.keeper.step(DT, drive.car, () => 0, null, free)?.activity.id ?? null;
+        expect(step(false)).toBeNull();
+        drive.car.z = 320;
+        expect(step(true)).toBe('far');
+        expect(step(false)).toBe('far');
     });
 });
 

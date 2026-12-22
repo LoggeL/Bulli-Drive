@@ -7,7 +7,7 @@ import { createSimCar } from '../../../src/shared/sim/vehicle.js';
 import { mapFor } from '../../../src/server/maps.js';
 import type { ActivityDef, MapActivities } from '../../../src/shared/activities/schema.js';
 import type { RadarLayer } from '../../../src/client/ui/minimap.js';
-import { SET, TRAP } from './fixtures.js';
+import { RUN, SET, TRAP } from './fixtures.js';
 
 // The wiring of the activities (src/client/activities/activities.ts): the
 // own car's ticks end in the store and on the card, in Free Roam only.
@@ -271,6 +271,44 @@ describe('a time run with the start of another one on its way', () => {
         car.state.z = 60;
         northTo(150);
         expect(quiet()).toBe(true);
+    });
+});
+
+describe('a zone the car passes on its way to another goal', () => {
+    const zone: ActivityDef = { id: 'zone', kind: 'speedZone', name: 'zone', path: [[0, 100], [0, 300]], width: 10, stars: [50, 90, 200] };
+    const live = () => document.querySelector<HTMLElement>('.activity-live')!;
+    const card = () => document.querySelector<HTMLElement>('.activity-card')!;
+
+    /** North at this speed (m/s) from z = 60; the live field in the zone and the card behind it. */
+    function pass(speed: number, out = false): { quiet: boolean; card: string | null } {
+        vi.useFakeTimers();
+        Object.assign(car.state, createVehicleState(), { z: 60, vz: speed, wallTicks: 255 });
+        let quiet = false;
+        while (car.state.z < 320) {
+            car.state.z += speed / 60;
+            if (out && car.state.z > 200) car.state.x = 60;
+            for (const hook of hooks.afterTick) hook({ car, net: null } as unknown as LocalVehicle);
+            for (const hook of hooks.frame) hook(1 / 60);
+            if (Math.abs(car.state.z - 180) < 1) quiet = live().classList.contains('quiet');
+        }
+        const shown = card().hidden ? null : card().querySelector('.activity-card-value')?.textContent ?? 'ended';
+        vi.advanceTimersByTime(60_000);
+        vi.useRealTimers();
+        return { quiet, card: shown };
+    }
+
+    it('has the whole display until its first star, and is a line from then on', () => {
+        activities.mountActivities({ ...mapFor('bulli-bay'), activities: { ...SET, activities: [RUN, zone] } } as MapData);
+        activities.enterActivityRoom('freeroam');
+        session.tracked = 'run';
+        state.bulli = { setSurfboard() { /* not here */ }, group: { position: car.state }, vehicle: { car } } as unknown as typeof state.bulli;
+        expect(pass(20, true)).toEqual({ quiet: false, card: 'ended' });
+        expect(pass(20)).toEqual({ quiet: false, card: '72 km/h' });
+        // Left without a word, but a better result is one
+        expect(pass(20, true)).toEqual({ quiet: true, card: null });
+        expect(pass(30)).toEqual({ quiet: true, card: '108 km/h' });
+        session.tracked = 'zone';
+        expect(pass(20, true)).toEqual({ quiet: false, card: 'ended' });
     });
 });
 

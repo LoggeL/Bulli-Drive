@@ -79,7 +79,7 @@ describe('the card of a result', () => {
             return note;
         };
         expect(result(1, 4)).toBe('Next star 120 km/h');
-        expect(result(2, 2)).toBe('2 more stars: Surfboard · New best, was 95 km/h · next star 150 km/h');
+        expect(result(2, 2)).toBe('2 more stars: Surfboard · next star 150 km/h');
         // No new star, nothing nearer
         expect(result(2, 2)).toBe('Your best 121 km/h · next star 150 km/h');
         expect(result(3, 1)).toContain('1 more star: Surfboard');

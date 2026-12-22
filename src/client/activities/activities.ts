@@ -45,9 +45,9 @@ let targetWait = 0;
 let goals: GoalKeeper | null = null;
 // What the line under the radar points to
 let target: Target | null = null;
-// The time run the player is on by choice: it was the goal when it began, or
-// he followed it to its second gate. Any other is one he drove into
-let chosenRun: string | null = null;
+// The attempts under way that the player makes by choice: it was the goal
+// when it began, or a time run he followed to its second gate
+const chosen = new Set<string>();
 // The room's clock at the last tick, -1: none
 let lastTick = -1;
 // The attempt on screen
@@ -80,7 +80,7 @@ function onResult(result: ActivityResult): void {
     const { activity, value, stars } = result;
     const gain = activityStore.enter(activitySession.mapId, result);
     goalDone(activity.id);
-    if (activity.id === chosenRun) chosenRun = null;
+    chosen.delete(activity.id);
     // Someone who has a star here and just drives through needs no card
     if (stars > 0 || !gain.before?.stars || !passedBy(activity, value)) hud?.result(result, gain, activityStore.nextUnlock);
     if (stars === 3 && gain.better) playDiscoveryChime('coastal');
@@ -90,10 +90,8 @@ function onResult(result: ActivityResult): void {
 }
 
 function onStarted({ activity }: ActivityAttempt): void {
-    // Through its own start once more a run stays what it was
-    if (activity.kind === 'timeRun' && chosenRun !== activity.id) {
-        chosenRun = goals?.goal?.id === activity.id || activitySession.tracked === activity.id ? activity.id : null;
-    }
+    // A run begun once more on its way stays what it was
+    if (goals?.goal?.id === activity.id || activitySession.tracked === activity.id) chosen.add(activity.id);
     goalDone(activity.id);
 }
 
@@ -103,15 +101,19 @@ function goalDone(id: string): void {
     if (target?.activity.id === id) target = null;
 }
 
-// Tells why an attempt is over, if it was on screen. A run driven into by
+// Tells why an attempt is over, if it was on screen. One driven into by
 // chance goes as quietly as it came
 function onAborted(attempt: ActivityAttempt, reason: AbortReason): void {
     if (attempt === displayed && !isQuiet(attempt)) hud?.ended(attempt, reason);
-    if (attempt.activity.id === chosenRun) chosenRun = null;
+    chosen.delete(attempt.activity.id);
 }
 
-function isQuiet({ activity }: ActivityAttempt): boolean {
-    return activity.kind === 'timeRun' && activity.id !== chosenRun;
+// Begun by chance and nothing to tell: a run, or a zone the player has a
+// star in and only drives through on his way to the goal
+function isQuiet({ activity, value, chain }: ActivityAttempt): boolean {
+    if (chosen.has(activity.id)) return false;
+    return activity.kind === 'timeRun'
+        || (starsAt(activity) > 0 && (activity.kind !== 'driftZone' || passedBy(activity, value + chain)));
 }
 
 function onPickup(kind: 'sign' | 'collectible', id: string): void {
@@ -146,7 +148,7 @@ function tick(vehicle: LocalVehicle): void {
         lastTick = -1;
         goals?.clear();
         target = null;
-        chosenRun = null;
+        chosen.clear();
         tracker.interrupt();
         combo.clear();
         if (!on) hud?.clear();
@@ -221,6 +223,7 @@ function announceSurfboard(): void {
     tellBoard(paint, on);
 }
 
+const isRunning = (attempt: ActivityAttempt): boolean => attempt.running;
 const isMeant = (attempt: ActivityAttempt): boolean => attempt.running && !isQuiet(attempt);
 
 function frame(dt: number): void {
@@ -242,13 +245,14 @@ function frame(dt: number): void {
 
     // Of several at once the one with the clock, if it was meant
     const busy = run && isMeant(run) ? run : tracker.attempts.find(isMeant) ?? null;
-    displayed = busy ?? run;
+    displayed = busy ?? run ?? tracker.attempts.find(isRunning) ?? null;
     hud.attempt(displayed, performance.now(), !busy);
     hud.comboFrame(combo, displayed?.activity.kind === 'driftZone', COMBO_GAP_TICKS);
     targetWait -= dt;
     if (targetWait <= 0) {
-        // An attempt has the player's eyes: the goal waits for its end
-        if (!busy) target = goals?.step(TARGET_S - targetWait, car, starsAt, activitySession.tracked) ?? null;
+        // An attempt has the player's eyes: the goal waits for its end, and
+        // the next one is chosen when it can be read
+        if (!busy) target = goals?.step(TARGET_S - targetWait, car, starsAt, activitySession.tracked, !hud.hasCard) ?? null;
         targetWait = TARGET_S;
         hud.target(target, target && bestAt(target.activity), activityStore.nextUnlock);
     }
@@ -267,7 +271,7 @@ export function mountActivities(next: MapData): void {
         sign: sign => onPickup('sign', sign.id),
         collectible: piece => onPickup('collectible', piece.id),
         started: onStarted,
-        gate: ({ activity }) => { chosenRun = activity.id; },
+        gate: ({ activity }) => chosen.add(activity.id),
         aborted: onAborted
     });
     goals = new GoalKeeper(next);
@@ -275,7 +279,7 @@ export function mountActivities(next: MapData): void {
     driving = false;
     displayed = null;
     target = null;
-    chosenRun = null;
+    chosen.clear();
     Object.assign(activitySession, {
         mapId: isMapId(next.mapId) ? next.mapId : DEFAULT_MAP_ID, data: activities, on: false, records: new Map(), tracked: null
     });
