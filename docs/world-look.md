@@ -16,15 +16,15 @@ Das Bild soll wirken wie ein gutes Foto an der kalifornischen Küste: warme Sonn
 | Himmel | `render/sky.ts`, `skyShader.ts` | Verlauf, Sonnenscheibe, Sterne und Haufenwolken, durch die ein Strahl läuft, dazu Schleierwolken |
 | Umgebung | `render/environment.ts` | PMREM aus demselben Himmel. Zwischen vorberechneten Stufen wird überblendet, eine neue Stufe entsteht über mehrere Bilder |
 | Dunst | `render/look.ts` | Zur Ferne geht zuerst Blau, zuletzt Rot verloren (`hazeSpectrum`), der Dunst ist deshalb bläulich. Um die Sonne herum ist er heller |
-| Tonkurve | `render/look.ts` | AgX mit etwas Kontrast (1,2) und Sättigung (1,22), Belichtung 1,5 |
+| Tonkurve | `render/look.ts` | AgX mit etwas Kontrast (1,2), angehobenen Lichtern und etwas Sättigung (1,14), Belichtung 1,4 |
 
 **Stellschrauben.** Eine Karte setzt in `src/shared/map/registry.ts` Ursachen und keine Farben: Sonnenbahn, Stunde, Dunst und seine Tönung, Ozon, Sichtweite (`hazeLength`), Wolken, Bodenhelligkeit. Bulli Bay ist ein klarer Nachmittag im Frühling, Portes du Bulli ein Morgen in dünner Luft, der Steinbruch staubig, Logge's Discovery World ein langer Sommerabend.
 
-**AgX statt ACES.** ACES macht helles Orange und Rot grell und schiebt Himmelsblau Richtung Cyan. Der Neutral-Operator lässt Farben stehen, schneidet Lichter aber hart ab. AgX rollt Lichter weich aus, bleicht aber reine, helle Farben: aus Signalrot wird Orange, dann Rosa. Rote Linsen bleiben deshalb unter etwa 1,2 Emission und haben einen kleinen negativen Anteil Grün und Blau, den die Kurve wieder ausgleicht (`LENS` in `assets/carMaterials.ts`, `effects/lampGlow.ts`). `tests/client/toneCurve.ts` rechnet eine lineare Farbe in den Bildschirmwert um.
+**AgX statt ACES.** ACES macht helles Orange und Rot grell und schiebt Himmelsblau Richtung Cyan. Der Neutral-Operator lässt Farben stehen, schneidet Lichter aber hart ab. AgX rollt Lichter weich aus, staucht sie aber: Sand, Beton und trockenes Gras kamen fast gleich hell heraus und Wolken grau. `LOOK.highlights` zieht das obere Ende wieder auseinander. Außerdem bleicht AgX reine, helle Farben: aus Signalrot wird Orange, dann Rosa. Rote Linsen bleiben deshalb unter etwa 1,2 Emission und haben einen kleinen negativen Anteil Grün und Blau, den die Kurve wieder ausgleicht (`LENS` in `assets/carMaterials.ts`, `effects/lampGlow.ts`). `tests/client/toneCurve.ts` rechnet eine lineare Farbe in den Bildschirmwert um.
 
-**Schatten** (`render/shadows.ts`). Eine Karte mit 2048 px um das Auto (±34 m, 3,3 cm je Texel) und eine für die Ferne (±160 m). Beide liegen in einer Textur, sonst reichen die 16 Textur-Plätze nicht. Beide rasten auf ganze Texel ein, deshalb flimmert beim Fahren nichts. Die Fernkarte entsteht über drei Bilder in einer zweiten Hälfte und wird dann getauscht. Handys haben nur die Karte um das Auto (1024 px, ±42 m). Unter jedem Auto liegt dazu ein Kontaktschatten; er wird nach dem Boden und vor den Autos gezeichnet (`render/drawOrder.ts`), damit er die Reifen nicht mit abdunkelt.
+**Schatten** (`render/shadows.ts`). Eine Karte mit 2048 px um das Auto (±34 m, 3,3 cm je Texel) und eine für die Ferne (±160 m). Beide liegen in einer Textur, sonst reichen die 16 Textur-Plätze nicht. Beide rasten auf ganze Texel ein, deshalb flimmert beim Fahren nichts. Bäume werfen Schatten bis 145 m (`SHADOW_REACH`). Die Fernkarte entsteht über drei Bilder in einer zweiten Hälfte und wird dann getauscht. Handys haben nur die Karte um das Auto (1024 px, ±42 m). Unter jedem Auto liegt dazu ein Kontaktschatten; er wird nach dem Boden und vor den Autos gezeichnet (`render/drawOrder.ts`), damit er die Reifen nicht mit abdunkelt.
 
-**Nacht** (`render/nightLights.ts`). Laternen, Scheinwerfer, Fenster und Schaufenster gehen in der Dämmerung an. Echtes Licht geben nur die nächsten 8 Laternen und 4 Autos (Handy 3 und 1), gerechnet im Licht-Block der Standard-Materialien. Alle übrigen Laternen sind Schein und Lichtfleck in einem einzigen Draw Call. Der Übergang hängt an der Entfernung, es springt nichts.
+**Nacht** (`render/nightLights.ts`). Laternen, Scheinwerfer, Fenster und Schaufenster gehen in der Dämmerung an. Echtes Licht geben nur die nächsten 8 Laternen und 4 Autos (Handy 3 und 1), gerechnet im Licht-Block der Standard-Materialien. Alle übrigen Laternen sind Schein und Lichtfleck in einem einzigen Draw Call. Der Übergang hängt an der Entfernung, es springt nichts. Was nur der Mond beleuchtet, verliert Farbe, sonst leuchtet das Meer nachts türkis; im Lampenlicht bleiben Farben, und Autos behalten ihre fast ganz.
 
 **Glas und Lack.** Fenster und Schaufenster spiegeln nach Fresnel und zeigen je nach Blickwinkel den Raum dahinter (`render/kitGlass.ts`). Autolack hat Klarlack und spiegelt den Himmel, unter dem Horizont die Umgebung statt eines schwarzen Bodens.
 
@@ -34,17 +34,21 @@ Wichtig für neue Effekte: Ins HDR-Ziel wird **lineares** Licht gemischt, auf di
 
 **Zum Prüfen.** `?time=18.5` hält die Uhr an, `?post=0` schaltet die Nachbearbeitung aus, `?tier=`, `?lite=1`. `scripts/screenshots.ts` und `scripts/carview.ts` haben `--time=<Stunde>` (Vorgabe 15).
 
-**Messwerte** (M5 Pro, 1600 × 900, ohne Bildratengrenze, andere Last auf dem Rechner, 2026-12-22):
+**Messwerte** (M5 Pro, 1600 × 900, ohne Bildratengrenze, viel andere Last auf dem Rechner, 2026-12-22):
 
 | Ansicht | Bildzeit 15 Uhr (Mittel / p95) | 22 Uhr | Calls | Dreiecke |
 |---|---|---|---|---|
-| Main Street (street) | 4,9 / 9,7 ms | 5,0 / 10,8 ms | 173 | 965 k |
-| Fahrt (drive) | 5,2 / 9,2 ms | 5,0 / 9,3 ms | 159 | 938 k |
-| Auto (car) | 3,9 / 6,2 ms | 4,2 / 6,9 ms | 163 | 1 013 k |
-| Überblick (overview) | 7,6 / 10,1 ms | 7,6 / 10,3 ms | 192 | 1 002 k |
-| Ridge-Kehre (ridge) | 3,5 / 5,9 ms | 3,6 / 6,3 ms | 71 | 685 k |
+| Main Street (street) | 3,9 / 7,9 ms | 3,7 / 7,0 ms | 147 | 791 k |
+| Fahrt (drive) | 3,8 / 7,3 ms | 3,8 / 7,2 ms | 148 | 828 k |
+| Auto (car) | 5,6 / 6,6 ms | 5,4 / 6,0 ms | 145 | 802 k |
+| Ranch (ranch) | 3,9 / 6,7 ms | 6,6 / 13,4 ms | 87 | 602 k |
+| Ridge-Kehre (ridge) | 2,9 / 4,7 ms | 4,2 / 7,9 ms | 86 | 557 k |
 
-Mit laufender Uhr und Bildsynchronisation gab es in 2 × 30 s kein Bild über 20 ms, ebenso wenig mit einem ganzen Tag in 55 Sekunden.
+Die teuersten Ansichten von `scripts/screenshots.ts` um 15, 18 und 22 Uhr: Desktop 196 Calls (race-portal) und 891 k Dreiecke (drive), Handy 108 Calls und 367 k Dreiecke (quer).
+
+Mit laufender Uhr und Bildsynchronisation gab es in 2 × 30 s kein Bild über 20 ms, mit einem ganzen Tag in 55 Sekunden eines (20,1 ms).
+
+Beim Messen muss das Auto nahe der Messkamera stehen. Weit weg davon wählt die Welt Bäume und Gras zweimal je Bild aus, einmal für jede Kamera, das kostet rund 5 ms (Aussichtspunkt 9,2 statt 3,9 ms). Im Spiel gibt es nur eine Kamera.
 
 ## Bulli Bay (Phase 3, M4)
 
