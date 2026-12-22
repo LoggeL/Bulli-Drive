@@ -96,7 +96,7 @@ test('a server restart: the banner shows, the page comes back on its own with it
         await waitHealthy(port);
         const player = await openPlayer('restart', { allowedProblems: RECONNECT_NOISE });
         const { page } = player;
-        const firstId = await joinGame(player, 'E2E Restart', FLOW_DRAW_FPS, undefined, `http://127.0.0.1:${port}`);
+        const firstId = await joinGame(player, 'E2E Restart', FLOW_DRAW_FPS, 'party', `http://127.0.0.1:${port}`);
 
         // Collect a coin: the server counts it (+10)
         const coin = (await coins(page)).find(c => !c.collected)!;

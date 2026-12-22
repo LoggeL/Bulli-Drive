@@ -38,14 +38,14 @@ describe('the game mode', () => {
 
     afterAll(() => vi.useRealTimers());
 
-    it('remembers the last mode, Party by default', () => {
-        expect(preferredRoomKind()).toBe('party');
-        localStorage.setItem('bulli-room-kind', 'freeroam');
+    it('remembers the last mode, the open world by default', () => {
         expect(preferredRoomKind()).toBe('freeroam');
+        localStorage.setItem('bulli-room-kind', 'party');
+        expect(preferredRoomKind()).toBe('party');
         localStorage.setItem('bulli-room-kind', 'deathmatch');
-        expect(preferredRoomKind()).toBe('party');
+        expect(preferredRoomKind()).toBe('freeroam');
         const blocked = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('SecurityError'); });
-        expect(preferredRoomKind()).toBe('party');
+        expect(preferredRoomKind()).toBe('freeroam');
         blocked.mockRestore();
     });
 

@@ -357,7 +357,7 @@ Auf einem Handy ist das nicht gemessen.
 
 **Ton.** Alles ist beim Start berechnet, es gibt keine Aufnahmen: je Klasse acht Schleifen für den Boxer (vier Drehzahlen, mit und ohne Last), dazu Reifen, Untergrund, Wind, Poltern und Schläge. Von anderen Autos hört man die drei nächsten bis 80 m, mit Richtung und Dopplereffekt. Schaltet eine Klasse bei einer anderen Drehzahl, reicht `VehicleParams.redline`. `public/audio/engine.wav` wird nicht mehr geladen.
 
-**Anzeigen.** Auf dem Handy ersetzt ein Feld mit Gang, km/h, Drehzahl und Boost die alte Boost-Leiste. Ein Drift lässt dort den Rahmen leuchten, weil direkt darunter die Karten der Aktivitäten erscheinen.
+**Anzeigen.** Auf dem Handy ersetzt ein Feld mit Gang, km/h, Drehzahl und Boost die alte Boost-Leiste. Ein Drift lässt dort den Rahmen leuchten. Wo es und alle anderen Felder sitzen, steht in 5.9.
 
 **Ansehen.** `npm run build && npx tsx scripts/carview.ts --out=<ordner> --port=<port>`, mit `--only=drive*` für Anfahren, Vollbremsung, Drift, Sprung und Überschlag in der echten Sim und mit `--traffic --only=traffic*` für Fahrten im Verkehr. `--fake` speist erfundene Werte für einzelne Lagen ein und gehört nicht zum Spiel.
 
@@ -566,3 +566,36 @@ In diesen 504 Rennen kamen alle Autos ins Ziel, zwei brauchten einen Reset. Die 
 Mit Stern traf keine Fahrt eine Wand, 11 überschlugen sich trotzdem (Pritsche 2, Sport 4, Käfer 5). Offen sind die zu kurzen Sprünge: Die Südböschung steigt mit 45° und wirft das Auto hoch. Rund 35 andere Böschungen halfen nicht. Im Versuch blieb mit einer senkrechten Kaimauer aus Beton (x -334 bis -286, z 254,5 bis 260,5, Oberkante 7,6 m) nur noch ein Überschlag bei Bulli und einer bei der Pritsche, dafür prallt das Auto dann mit bis zu 20 m/s an die Mauer. Das Kartenformat kennt ein solches Bauwerk noch nicht.
 
 **Nach Änderungen an der Physik** neu laufen lassen: `tests/shared/sim/limits.test.ts`, `scripts/race-sim.ts` und `scripts/activities-calibrate.ts`.
+
+### 5.9 Anzeige, Touch-Knöpfe, Einstieg
+
+**Ordnung.** Die Bildmitte mit der Straße bis zum Fluchtpunkt bleibt frei. Jeder Platz zeigt höchstens ein Ding.
+
+| Platz | Inhalt |
+| --- | --- |
+| oben links | Radar |
+| daneben | was gerade läuft: Versuch, sonst Kombo; in Party und Rennen die Pille mit Punkten oder Platz |
+| unter dem Radar | was kommt und geht: Ergebnis, sonst Entdeckung, sonst Wegweiser; in der Party die Powerups |
+| oben rechts | Raum und Rang, auf dem Handy dazu das Instrument |
+| unten rechts | Tacho, auf dem Handy DRIFT |
+
+Hochkant rutscht die Pille in die zweite Reihe neben dem Radar. Die Maße stehen als CSS-Variablen am Anfang von `src/client/style.css` („WHERE THE HUD SITS“). Eine Bildschirmgröße ändert nur diese Maße, die Elemente lesen sie. Wer ein neues Feld braucht, nimmt einen der Plätze und regelt mit `:has()`, was dort weicht.
+
+**Ausblenden.** Nach 2,5 s über 25 km/h treten Raum-Chip, Reset, Kamera und AUTO zurück, nach 1 s unter 6 km/h sind sie wieder da (`src/client/ui/hudFocus.ts`, Klasse `hud-rolling` am `body`). Sie bleiben dabei bedienbar.
+
+**Daumen.** DRIFT sitzt unten rechts in der Ecke, seine Trefferfläche reicht bis an den Rand. BOOST liegt direkt links daneben, SHOOT oder BRAKE über DRIFT. Hupe, Kamera, Reset und AUTO liegen außerhalb des Bogens. Jedes Ziel hat mindestens 48 px, Reset mindestens 60 px Abstand zu DRIFT. Notch und Home-Leiste gehen über `env(safe-area-inset-*)` ein. Solange Raum-Menü oder Rangliste offen ist, sind die Knöpfe rechts ausgeblendet.
+
+**Menü quer.** Modus und DRIVE sind ohne Scrollen zu sehen, geprüft bis hinunter zu 290 px Höhe ([`docs/ui.md`](ui.md) 4.2).
+
+**Einstieg.** Neue Spieler starten in Free Roam (`FIRST_MODE` in `ui/menu/menuState.ts`), eine gespeicherte Wahl bleibt. Die Vorgabe des Servers für Clients ohne Angabe ist weiter Party.
+
+**Lesbarkeit.** Kleinster Kontrast der Texte gegen das, was wirklich dahinter liegt (acht Blickrichtungen in der Stadt, Handy quer und Desktop): 4,9 um 15 Uhr, 5,4 um 18 Uhr, 7,2 um 22 Uhr. Zurückgetretene Chips sind davon ausgenommen.
+
+**Prüfung.** `tests/e2e-render/touch-hud.spec.ts` misst in acht Handy- und Tabletgrößen Überlappungen, freie Straße, Zielgrößen und die Lage der Knöpfe, auch mit langen Namen und in Rennen und Party. `tests/e2e/mobile.spec.ts` prüft das Menü quer und Lenken, DRIFT und BOOST mit drei Fingern. `tests/client/hudFocus.test.ts` prüft das Zurücktreten.
+
+**Grenzen.**
+
+- Countdown und „GO“ im Rennen liegen kurz über der Straße. Das Auto steht dabei in der Startaufstellung.
+- Party zeigt mehr als zwei Felder: Punkte, Rang, Raum und bis zu drei Powerups. Alle liegen am Rand.
+- Das Tuning-Feld (`?tune=1`) ist nicht einsortiert und verdeckt auf dem Handy quer den Knopf SHOOT.
+- Geprüft ist im Chromium mit nachgebildeten Fingern, nicht auf einem echten Gerät.

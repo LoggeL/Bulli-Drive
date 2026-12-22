@@ -70,7 +70,7 @@ afterEach(() => {
 
 describe('the main menu', () => {
     it('shows the choice of the last visit', async () => {
-        await openMenu({ 'bulli-car-type': 'sport', 'bulli-paint': 'ochre', 'bulli-room-kind': 'freeroam', 'bulli-player-name': 'Ada' });
+        await openMenu({ 'bulli-car-type': 'sport', 'bulli-paint': 'ochre', 'bulli-room-kind': 'party', 'bulli-player-name': 'Ada' });
         expect($<HTMLInputElement>('#splash-name-input').value).toBe('Ada');
         expect($('.car-card[aria-current="true"]').dataset.car).toBe('sport');
         expect($('.car-title-name').textContent).toBe('356');
@@ -79,8 +79,9 @@ describe('the main menu', () => {
         expect($('[data-stat="mass"]').textContent).toBe('1200');
         expect($('.paint-chip[aria-checked="true"]').dataset.paint).toBe('ochre');
         expect($('.paint-name').textContent).toBe('Ochre');
-        expect($('.mode-option[aria-checked="true"]').dataset.room).toBe('freeroam');
-        expect($('#splash-screen').dataset.mode).toBe('freeroam');
+        // Whoever played the Party last finds it again (a first visit: the open world)
+        expect($('.mode-option[aria-checked="true"]').dataset.room).toBe('party');
+        expect($('#splash-screen').dataset.mode).toBe('party');
         // Eight chips named for screen readers, one card per car
         expect($$('.paint-chip').map(chip => chip.getAttribute('aria-label'))).toEqual([
             'Sea Green', 'Pearl White', 'Sealing Red', 'Dove Blue', 'Ochre', 'Signal Orange', 'Silver', 'Anthracite'
@@ -133,8 +134,9 @@ describe('the main menu', () => {
         // Sea Green is first: left wraps to Anthracite, which takes the focus
         expect($('.paint-chip[aria-checked="true"]').dataset.paint).toBe('anthracite');
         expect(document.activeElement).toBe($('.paint-chip[data-paint="anthracite"]'));
+        // From the open world of a first visit, the middle one, down to Race
         key($('.mode-option[aria-checked="true"]'), 'ArrowDown');
-        expect($('.mode-option[aria-checked="true"]').dataset.room).toBe('freeroam');
+        expect($('.mode-option[aria-checked="true"]').dataset.room).toBe('race');
         key($('.car-card[aria-current="true"]'), 'ArrowRight');
         expect(cars).toEqual(['beetle']);
         // Up and down do not turn the carousel
@@ -157,7 +159,7 @@ describe('the main menu', () => {
         button.click();
         button.click();
         key($('#splash-name-input'), 'Enter');
-        expect(starts).toEqual([{ car: 'bulli', paint: 'sea', map: 'bulli-bay', mode: 'party', name: 'Kalle' }]);
+        expect(starts).toEqual([{ car: 'bulli', paint: 'sea', map: 'bulli-bay', mode: 'freeroam', name: 'Kalle' }]);
         expect($('#start-btn .btn-label').textContent).toBe('STARTING…');
         // The assets are in: the label says so, the start goes on
         assets.ready = true;
@@ -181,9 +183,9 @@ describe('the main menu', () => {
         expect(cars).toEqual([]);
         expect(paints).toEqual([]);
         expect($('.car-card[aria-current="true"]').dataset.car).toBe('bulli');
-        expect($('#splash-screen').dataset.mode).toBe('party');
+        expect($('#splash-screen').dataset.mode).toBe('freeroam');
         expect(store.get('bulli-car-type')).toBe('bulli');
-        expect(starts).toEqual([{ car: 'bulli', paint: 'sea', map: 'bulli-bay', mode: 'party', name: 'Player' }]);
+        expect(starts).toEqual([{ car: 'bulli', paint: 'sea', map: 'bulli-bay', mode: 'freeroam', name: 'Player' }]);
     });
 
     it('loads the car renders once the menu shows, not alongside the loader', async () => {

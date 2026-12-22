@@ -8,10 +8,10 @@ import { clock, COMBO_LABELS, distanceText, endText, KIND_LABELS, nextGoal, poin
 import { drawIcon, kindCell } from './icons.js';
 import type { ResultGain } from './store.js';
 
-// The activities while driving: one narrow column at the top centre
-// (#activity-hud in index.html, activities.css) with the attempt under way,
-// the card of a result and the combo, and a quiet line at the radar with
-// the next thing to do. Nothing of it takes a touch.
+// The activities while driving (#activity-hud in index.html, places in
+// activities.css): the attempt under way or the combo beside the radar, the
+// card of a result under it, there too a quiet line with the next thing to
+// do. Nothing of it takes a touch.
 
 const CARD_MS = 3600;
 // With more waiting, and for a pass without a star

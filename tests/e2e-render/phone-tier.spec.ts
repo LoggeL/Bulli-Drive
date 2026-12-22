@@ -128,7 +128,7 @@ test('without its car models and world textures the game joins with the procedur
     const { page } = player;
     await page.route('**/models/manifest.json', route => route.fulfill({ status: 404, body: 'gone' }));
     await page.route(/\/textures\/.*\.(ktx2|webp)/, route => route.abort());
-    await joinGame(player, 'E2E No Assets', '&tier=low');
+    await joinGame(player, 'E2E No Assets', '&tier=low', 'party');
 
     // The procedural car
     const models = await debugCall<BulliDebugSnapshot['models']>(page, 'modelsSettled');
