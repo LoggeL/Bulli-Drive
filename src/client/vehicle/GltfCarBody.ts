@@ -10,17 +10,15 @@ import type { WheelMotion } from './carPose.js';
 // spin and steer, and the lamp uniforms.
 
 /**
- * Uniform scale of a model in the game. The sim hulls (shared/sim/vehicleClasses.ts:
- * two circles of radius r, c off centre, so 2r wide and 2(c + r) long) come
- * from the old cartoon box cars and stay unchanged; the real cars are scaled
- * uniformly so their proportions survive (docs/cars.md):
- * - bulli: T1 1.80 x 4.28 m -> 2.07 x 4.92 x 2.23 m in the 2.6 x 4.0 m hull
- *   (bumpers 0.46 m past the hull ends like the old box's, sides 0.27 m inside)
- * - pickup: T1 Pritsche, same factor as the Samba -> 2.01 x 4.93 x 2.21 m (hull 2.8 x 5.0)
- * - sport: Porsche 356 1.67 x 4.01 m -> 1.92 x 4.61 x 1.51 m (hull 2.4 x 4.5)
- * - jeep: Typ 181 1.64 x 3.78 m -> 1.89 x 4.35 x 1.73 m (hull 2.8 x 4.2)
- * - beetle: Kaefer 1.54 x 4.08 m at 1.10 -> 1.69 x 4.49 x 1.65 m (hull 2.2 x 3.5); at
- *   1.15 its bumpers would reach 0.6 m past the short hull, 1.10 keeps them at 0.5 m
+ * Uniform scale of a model in the game, so that the proportions of the real
+ * cars survive (docs/cars.md). The sim hulls (shared/sim/vehicleClasses.ts:
+ * two circles of radius r, c off the middle, so 2r wide and 2(c + r) long)
+ * end at the bumpers of the models at this size; change both together:
+ * - bulli: T1 1.80 x 4.28 m -> 2.07 x 4.92 x 2.23 m (hull 2.6 x 4.92)
+ * - pickup: T1 Pritsche, same factor as the Samba -> 2.01 x 4.93 x 2.21 m (hull 2.8 x 4.92)
+ * - sport: Porsche 356 1.67 x 4.01 m -> 1.92 x 4.61 x 1.51 m (hull 2.4 x 4.64)
+ * - jeep: Typ 181 1.64 x 3.78 m -> 1.89 x 4.35 x 1.73 m (hull 2.8 x 4.44)
+ * - beetle: Kaefer 1.54 x 4.08 m at 1.10 -> 1.69 x 4.49 x 1.65 m (hull 2.2 x 4.46)
  */
 export const MODEL_SCALE: Record<string, number> = { bulli: 1.15, pickup: 1.15, sport: 1.15, jeep: 1.15, beetle: 1.1 };
 
