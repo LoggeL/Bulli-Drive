@@ -402,6 +402,11 @@
 
 /* Phones sideways: flat, the stick begins not far below */
 @media (orientation: landscape) and (max-height: 520px) and (pointer: coarse), (orientation: landscape) and (max-height: 520px) and (max-width: 768px) {
+    /* Activities run in Free Roam, which has no rank chip: room for the goal */
+    .activity-live {
+        width: max(var(--status-width), 210px);
+    }
+
     .activity-card {
         padding: 4px 9px 4px 6px;
         gap: 7px;
