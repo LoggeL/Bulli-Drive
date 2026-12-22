@@ -62,6 +62,7 @@ function busyState(random: () => number): VehicleState {
     // Counters are integers in their ranges
     s.airTicks = 200; s.driftTicks = 4000; s.driftLowTicks = 7; s.wallTicks = 255;
     s.resetHold = 31; s.reverseHold = 8; s.ghostTicks = 180; s.ghostExit = 179; s.waterTicks = 42;
+    s.gear = 3; s.shiftTicks = 11; s.skid = 201;
     s.x = -1234.56789; s.z = 987.654321; s.yaw = 17.5;
     return s;
 }
@@ -70,7 +71,9 @@ function compactOf(slot: number, s: VehicleState, flags: number, last: VehicleIn
     return {
         slot, flags, x: s.x, y: s.y, z: s.z, yaw: s.yaw, vx: s.vx, vy: s.vy, vz: s.vz, yawRate: s.yawRate,
         steerAngle: s.steerAngle, input: last, scale: s.scale, susp: s.susp, boostMeter: s.boostMeter,
-        rearGrip: s.rearGrip, loadX: s.loadX, ghostTicks: s.ghostTicks
+        rearGrip: s.rearGrip, loadX: s.loadX, ghostTicks: s.ghostTicks,
+        pitch: s.pitch, roll: s.roll, pitchRate: s.pitchRate, rollRate: s.rollRate,
+        rpm: s.rpm, gear: s.gear, skid: s.skid
     };
 }
 
@@ -81,6 +84,9 @@ function randomCar(slot: number, random: () => number): CompactCar {
     s.yawRate = (random() - 0.5) * 12; s.steerAngle = (random() - 0.5) * 1.2; s.scale = 1 + random() * 1.5;
     s.susp = (random() - 0.5) * 0.6; s.boostMeter = random(); s.rearGrip = random();
     s.loadX = (random() - 0.5) * 60; s.ghostTicks = Math.floor(random() * 255);
+    s.pitch = (random() - 0.5) * 6; s.roll = (random() - 0.5) * 6;
+    s.pitchRate = (random() - 0.5) * 12; s.rollRate = (random() - 0.5) * 12;
+    s.rpm = random() * 8000; s.gear = Math.floor(random() * 5); s.skid = Math.floor(random() * 256);
     return compactOf(slot, s, CAR_GROUNDED, input(3, 200, 0, 2));
 }
 
@@ -101,8 +107,11 @@ describe('snapshots', () => {
         // flip angle and rate (f64) for the suspension (f64) and the jump
         // cooldown and previous buttons (u8) (phase-1a-design 26). 32 per
         // other car.
-        expect(SELF_BLOCK_BYTES).toBe(149 + 8 + 1 - 2 * 8 + 8 - 2);
-        expect(COMPACT_BYTES).toBe(32);
+        // Protocol v8 (sim-v3-design 2): pitch, roll, their rates, four wheel
+        // speeds and the engine speed as f64, gear, shift ticks and skid as u8
+        expect(SELF_BLOCK_BYTES).toBe(149 + 8 + 1 - 2 * 8 + 8 - 2 + 9 * 8 + 3);
+        // v8: two u16 angles, two i8 rates, rpm, gear and skid as u8
+        expect(COMPACT_BYTES).toBe(32 + 2 * 2 + 2 + 3);
         expect(SNAPSHOT_HEADER_BYTES).toBe(16);
     });
 
@@ -144,6 +153,10 @@ describe('snapshots', () => {
                 expect(Math.abs(car.scale - original.scale)).toBeLessThanOrEqual(0.005 + 1e-9);
                 expect(Math.abs(car.boostMeter - original.boostMeter)).toBeLessThanOrEqual(0.5 / 255 + 1e-9);
                 expect(Math.abs(car.loadX - original.loadX)).toBeLessThanOrEqual(0.125 + 1e-9);
+                for (const key of ['pitch', 'roll'] as const) expect(Math.abs(car[key] - original[key])).toBeLessThanOrEqual(Math.PI / 65536 + 1e-9);
+                for (const key of ['pitchRate', 'rollRate'] as const) expect(Math.abs(car[key] - original[key])).toBeLessThanOrEqual(0.025 + 1e-9);
+                expect(Math.abs(car.rpm - original.rpm)).toBeLessThanOrEqual(20 + 1e-9);
+                expect([car.gear, car.skid]).toEqual([original.gear, original.skid]);
                 // Suspension: i8 in 5 mm
                 expect(Math.abs(car.susp - original.susp)).toBeLessThanOrEqual(0.0025 + 1e-9);
             });
@@ -335,6 +348,7 @@ describe('decodeRemoteState derives what the record does not carry', () => {
         return {
             slot: 3, flags, x: 1, y: 2, z: 3, yaw: 0, vx: 10, vy: 0, vz: 10, yawRate: 0.5, steerAngle: 0.1,
             input: input(0, 0, 0, 2), scale: 1, susp: 0, boostMeter: 0.5, rearGrip: 0.7, loadX: 2, ghostTicks: 0,
+            pitch: 0, roll: 0, pitchRate: 0, rollRate: 0, rpm: 0, gear: 1, skid: 0,
             ...patch
         };
     }

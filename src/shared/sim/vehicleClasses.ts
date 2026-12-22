@@ -36,6 +36,7 @@ export const VEHICLE_CLASSES: Record<CarClassId, ClassParams> = {
         handbrakeGrip: 0.45, steerLock: 32 * DEG, steerFalloff: 16, driftFill: 1.0,
         offroadGrip: 0.90, offroadDrag: 0.8,
         suspFreq: 1.85, suspDamping: 0.78, suspTravel: 0.27, rollGain: 1.25, pitchGain: 1.20,
+        trackWidth: 1.37, wheelRadius: 0.34,
         colliderRadius: 1.3, colliderOffset: 0.7
     }),
     // Heavy and stable workhorse, composed utility damping, pushes the most
@@ -47,6 +48,7 @@ export const VEHICLE_CLASSES: Record<CarClassId, ClassParams> = {
         handbrakeGrip: 0.50, steerLock: 30 * DEG, steerFalloff: 16, driftFill: 0.9,
         offroadGrip: 0.92, offroadDrag: 0.6,
         suspFreq: 2.05, suspDamping: 0.86, suspTravel: 0.26, rollGain: 1.00, pitchGain: 0.95,
+        trackWidth: 1.37, wheelRadius: 0.34,
         colliderRadius: 1.4, colliderOffset: 1.1
     }),
     // Fast, stiff and planted Porsche 356 race chassis, drifts deep
@@ -58,6 +60,7 @@ export const VEHICLE_CLASSES: Record<CarClassId, ClassParams> = {
         handbrakeGrip: 0.42, steerLock: 31 * DEG, steerFalloff: 17, driftFill: 1.0,
         offroadGrip: 0.85, offroadDrag: 1.0,
         suspFreq: 2.55, suspDamping: 0.92, suspTravel: 0.18, rollGain: 0.68, pitchGain: 0.70,
+        trackWidth: 1.29, wheelRadius: 0.32,
         colliderRadius: 1.2, colliderOffset: 1.05
     }),
     // Light, nimble and lively rally bug, quick acceleration and playful tail
@@ -69,6 +72,7 @@ export const VEHICLE_CLASSES: Record<CarClassId, ClassParams> = {
         handbrakeGrip: 0.42, steerLock: 34 * DEG, steerFalloff: 15, driftFill: 1.15,
         offroadGrip: 0.90, offroadDrag: 0.8,
         suspFreq: 2.15, suspDamping: 0.76, suspTravel: 0.23, rollGain: 0.95, pitchGain: 1.05,
+        trackWidth: 1.3, wheelRadius: 0.33,
         colliderRadius: 1.1, colliderOffset: 0.65
     }),
     // All-wheel drive Typ 181, long-travel desert-runner suspension, unfazed off-road
@@ -80,6 +84,7 @@ export const VEHICLE_CLASSES: Record<CarClassId, ClassParams> = {
         handbrakeGrip: 0.50, steerLock: 32 * DEG, steerFalloff: 16, driftFill: 0.9,
         offroadGrip: 1.00, offroadDrag: 0.2,
         suspFreq: 1.70, suspDamping: 0.84, suspTravel: 0.34, rollGain: 1.15, pitchGain: 1.12,
+        trackWidth: 1.35, wheelRadius: 0.35,
         colliderRadius: 1.4, colliderOffset: 0.7
     })
 };

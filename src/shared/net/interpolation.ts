@@ -29,6 +29,9 @@ export interface RemotePose {
     // for its look (the client's vehicle/bodyMotion.ts)
     vy: number;
     susp: number;
+    // Attitude (sim v3), same convention as VehicleState
+    pitch: number;
+    roll: number;
     // The newest sample at or before the render time (flags, input, scale ...)
     car: CompactCar | null;
     // Past the newest sample (extrapolated or held)
@@ -46,7 +49,7 @@ function hermite(p0: number, m0: number, p1: number, m1: number, s: number): num
 }
 
 export function createRemotePose(): RemotePose {
-    return { x: 0, y: 0, z: 0, yaw: 0, speed: 0, vy: 0, susp: 0, car: null, extrapolated: false };
+    return { x: 0, y: 0, z: 0, yaw: 0, speed: 0, vy: 0, susp: 0, pitch: 0, roll: 0, car: null, extrapolated: false };
 }
 
 export class RemoteTrack {
@@ -121,6 +124,8 @@ export class RemoteTrack {
             out.speed = c.vx * Math.sin(c.yaw) + c.vz * Math.cos(c.yaw);
             out.vy = c.vy;
             out.susp = c.susp;
+            out.pitch = c.pitch;
+            out.roll = c.roll;
             out.car = c;
             out.extrapolated = r > newest.tick;
             return true;
@@ -134,6 +139,8 @@ export class RemoteTrack {
             out.speed = c.vx * Math.sin(c.yaw) + c.vz * Math.cos(c.yaw);
             out.vy = c.vy;
             out.susp = c.susp;
+            out.pitch = c.pitch;
+            out.roll = c.roll;
             out.car = c;
             out.extrapolated = false;
             return true;
@@ -158,6 +165,8 @@ export class RemoteTrack {
         out.speed = ua + (ub - ua) * s;
         out.vy = ca.vy + (cb.vy - ca.vy) * s;
         out.susp = ca.susp + (cb.susp - ca.susp) * s;
+        out.pitch = wrapAngle(ca.pitch + wrapAngle(cb.pitch - ca.pitch) * s);
+        out.roll = wrapAngle(ca.roll + wrapAngle(cb.roll - ca.roll) * s);
         out.car = s < 1 ? ca : cb;
         out.extrapolated = false;
         return true;

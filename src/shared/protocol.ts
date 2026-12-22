@@ -26,7 +26,9 @@ export { MAP_IDS, type MapId };
 // playerUpdated.color); an older server would drop 'setPaint'.
 // v7: multi-map rooms (hello.mapId, joinRoom.mapId, RoomInfo.mapId,
 // ALL_TRACK_IDS) and multiplayer discovery unlock events.
-export const PROTOCOL_VERSION = 7;
+// v8 (docs/sim-v3-design.md 2): the attitude, wheel speeds and drivetrain of
+// the four-wheel sim in the self block and the compact record.
+export const PROTOCOL_VERSION = 8;
 
 // ---------- DTOs ----------
 

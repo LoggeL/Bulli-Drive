@@ -6,9 +6,9 @@
 import { createVehicleState, type VehicleInput, type VehicleModifiers, type VehicleState } from '../sim/types.js';
 import { INPUT_MAX_PER_PACKET } from './constants.js';
 import {
-    HEIGHT_STEP, LOAD_STEP, POS_STEP, SPEED_STEP, STEER_STEP, SUSP_STEP, YAW_RATE_STEP,
-    quantByte, quantHeight, quantLoad, quantPos, quantScale, quantSpeed, quantSteer,
-    quantSusp, quantUnit, quantYaw, quantYawRate, unquantYaw
+    HEIGHT_STEP, LOAD_STEP, POS_STEP, RPM_STEP, SPEED_STEP, STEER_STEP, SUSP_STEP, TILT_RATE_STEP, YAW_RATE_STEP,
+    quantByte, quantHeight, quantLoad, quantPos, quantRpm, quantScale, quantSpeed, quantSteer,
+    quantSusp, quantTiltRate, quantUnit, quantYaw, quantYawRate, unquantYaw
 } from './quant.js';
 
 export const FRAME_INPUT = 0x01;
@@ -95,8 +95,10 @@ export const CAR_BOOSTING = 1 << 1;
 export const CAR_DRIFTING = 1 << 2;
 export const CAR_TURBO = 1 << 3;
 export const CAR_MEGA = 1 << 4;
-// 1 << 5 was Super Jump, 1 << 11 a running flip (both gone with the jump,
+// 1 << 11 was a running flip (gone with the jump,
 // protocol v5, docs/phase-1a-design.md 26)
+// Traffic of the open world (docs/sim-v3-design.md 3): no player, no name tag
+export const CAR_TRAFFIC = 1 << 5;
 export const CAR_GHOST = 1 << 6;
 export const CAR_SHIELD = 1 << 7;           // shield powerup
 export const CAR_RESPAWN_SHIELD = 1 << 8;
@@ -172,9 +174,11 @@ export interface SnapshotHeader {
 
 const SELF_F64 = [
     'x', 'y', 'z', 'yaw', 'vx', 'vy', 'vz', 'yawRate', 'steerAngle', 'loadX', 'rearGrip', 'betaPrev',
-    'boostMeter', 'susp', 'scale', 'draft'
+    'boostMeter', 'susp', 'scale', 'draft',
+    'pitch', 'roll', 'pitchRate', 'rollRate', 'wFL', 'wFR', 'wRL', 'wRR', 'rpm'
 ] as const satisfies readonly (keyof VehicleState)[];
-const SELF_U8 = ['airTicks', 'driftLowTicks', 'wallTicks', 'resetHold', 'reverseHold', 'ghostExit', 'waterTicks'] as const satisfies readonly (keyof VehicleState)[];
+const SELF_U8 = ['airTicks', 'driftLowTicks', 'wallTicks', 'resetHold', 'reverseHold', 'ghostExit', 'waterTicks',
+    'gear', 'shiftTicks', 'skid'] as const satisfies readonly (keyof VehicleState)[];
 const SELF_U16 = ['driftTicks', 'ghostTicks'] as const satisfies readonly (keyof VehicleState)[];
 const SELF_BOOL = ['grounded', 'boosting', 'wasGhost'] as const satisfies readonly (keyof VehicleState)[];
 
@@ -242,9 +246,9 @@ function readInput(view: DataView, at: number): VehicleInput {
     };
 }
 
-// ---- Compact record: every other car, 32 bytes ----
+// ---- Compact record: every other car, 41 bytes ----
 
-export const COMPACT_BYTES = 32;
+export const COMPACT_BYTES = 41;
 
 export interface CompactCar {
     slot: number;
@@ -261,6 +265,12 @@ export interface CompactCar {
     rearGrip: number;
     loadX: number;
     ghostTicks: number;
+    // Sim v3 (docs/sim-v3-design.md, 2)
+    pitch: number; roll: number;
+    pitchRate: number; rollRate: number;
+    rpm: number;
+    gear: number;
+    skid: number;
 }
 
 function setInt24(view: DataView, at: number, value: number): void {
@@ -291,6 +301,13 @@ export function writeCompactCar(view: DataView, at: number, slot: number, flags:
     view.setUint8(at + 29, quantUnit(s.rearGrip));
     view.setInt8(at + 30, quantLoad(s.loadX));
     view.setUint8(at + 31, quantByte(s.ghostTicks));
+    view.setUint16(at + 32, quantYaw(s.pitch), true);
+    view.setUint16(at + 34, quantYaw(s.roll), true);
+    view.setInt8(at + 36, quantTiltRate(s.pitchRate));
+    view.setInt8(at + 37, quantTiltRate(s.rollRate));
+    view.setUint8(at + 38, quantRpm(s.rpm));
+    view.setUint8(at + 39, quantByte(s.gear));
+    view.setUint8(at + 40, quantByte(s.skid));
     return at + COMPACT_BYTES;
 }
 
@@ -313,7 +330,14 @@ function readCompactCar(view: DataView, at: number): CompactCar {
         boostMeter: view.getUint8(at + 28) / 255,
         rearGrip: view.getUint8(at + 29) / 255,
         loadX: view.getInt8(at + 30) * LOAD_STEP,
-        ghostTicks: view.getUint8(at + 31)
+        ghostTicks: view.getUint8(at + 31),
+        pitch: unquantYaw(view.getUint16(at + 32, true)),
+        roll: unquantYaw(view.getUint16(at + 34, true)),
+        pitchRate: view.getInt8(at + 36) * TILT_RATE_STEP,
+        rollRate: view.getInt8(at + 37) * TILT_RATE_STEP,
+        rpm: view.getUint8(at + 38) * RPM_STEP,
+        gear: view.getUint8(at + 39),
+        skid: view.getUint8(at + 40)
     };
 }
 
@@ -358,7 +382,9 @@ export function encodeSnapshot(snapshot: Snapshot): Uint8Array {
         Object.assign(s, {
             x: car.x, y: car.y, z: car.z, yaw: car.yaw, vx: car.vx, vy: car.vy, vz: car.vz,
             yawRate: car.yawRate, steerAngle: car.steerAngle, scale: car.scale, susp: car.susp,
-            boostMeter: car.boostMeter, rearGrip: car.rearGrip, loadX: car.loadX, ghostTicks: car.ghostTicks
+            boostMeter: car.boostMeter, rearGrip: car.rearGrip, loadX: car.loadX, ghostTicks: car.ghostTicks,
+            pitch: car.pitch, roll: car.roll, pitchRate: car.pitchRate, rollRate: car.rollRate,
+            rpm: car.rpm, gear: car.gear, skid: car.skid
         });
         at = writeCompactCar(view, at, car.slot, car.flags, s, car.input);
     }
@@ -401,6 +427,9 @@ export function decodeSnapshot(bytes: Uint8Array): Snapshot | null {
     return snapshot;
 }
 
+// Close enough for a car whose wheel speeds the record leaves out (m)
+const REMOTE_WHEEL_RADIUS = 0.34;
+
 /**
  * A complete VehicleState from a compact record, for extrapolating a remote
  * car in the local prediction (3.4). What the record does not carry is
@@ -436,5 +465,13 @@ export function decodeRemoteState(car: CompactCar, out: VehicleState): VehicleSt
     // its time in the water too
     out.draft = 0;
     out.waterTicks = 0;
+    out.pitch = car.pitch; out.roll = car.roll;
+    out.pitchRate = car.pitchRate; out.rollRate = car.rollRate;
+    out.rpm = car.rpm;
+    out.gear = car.gear;
+    out.shiftTicks = 0;
+    out.skid = car.skid;
+    // Wheel speeds are not in the record: rolling with the road
+    out.wFL = out.wFR = out.wRL = out.wRR = u / REMOTE_WHEEL_RADIUS;
     return out;
 }

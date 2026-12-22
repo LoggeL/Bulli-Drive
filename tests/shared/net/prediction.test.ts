@@ -49,7 +49,8 @@ function record(slot: number, x: number, z: number, patch: Partial<CompactCar> =
     return {
         slot, flags: 1, x, y: 0, z, yaw: 0, vx: 0, vy: 0, vz: 0, yawRate: 0, steerAngle: 0,
         input: { steer: 0, throttle: 0, brake: 0, buttons: 0 }, scale: 1, susp: 0, boostMeter: 0,
-        rearGrip: 1, loadX: 0, ghostTicks: 0, ...patch
+        rearGrip: 1, loadX: 0, ghostTicks: 0,
+        pitch: 0, roll: 0, pitchRate: 0, rollRate: 0, rpm: 0, gear: 1, skid: 0, ...patch
     };
 }
 

@@ -18,7 +18,7 @@ import {
 import { createVehicleParams } from './vehicleClasses.js';
 import { tireCurve } from './tire.js';
 import {
-    createStepEvents, createVehicleInput, createVehicleModifiers, createVehicleState,
+    createStepEvents, createVehicleInput, createVehicleModifiers, createVehicleState, createWheelContacts,
     type AssistProfile, type CarClassId, type DriftTier, type SimCar, type VehicleParams, type VehicleState
 } from './types.js';
 
@@ -141,6 +141,7 @@ export function createSimCar(id: string, classId: CarClassId, profile: AssistPro
         kinematic: false,
         contactScale: 1,
         events: createStepEvents(),
+        wheels: createWheelContacts(),
         contactDv: 0,
         contactDw: 0,
         boostPadCooldown: 0,

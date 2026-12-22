@@ -9,7 +9,8 @@ function car(x: number, z: number, yaw: number, vx: number, vz: number, yawRate 
     return {
         slot: 1, flags: CAR_GROUNDED, x, y: 0, z, yaw, vx, vy: 0, vz, yawRate, steerAngle: 0,
         input: { steer: 0, throttle: 0, brake: 0, buttons: 0 }, scale: 1, susp: 0, boostMeter: 0,
-        rearGrip: 1, loadX: 0, ghostTicks: 0
+        rearGrip: 1, loadX: 0, ghostTicks: 0,
+        pitch: 0, roll: 0, pitchRate: 0, rollRate: 0, rpm: 0, gear: 1, skid: 0
     };
 }
 

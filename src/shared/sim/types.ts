@@ -23,6 +23,23 @@ export interface VehicleState {
     // vertical speed of the body (sprung mass)
     vx: number; vy: number; vz: number;
     yawRate: number;
+    // Attitude (sim v3, docs/sim-v3-design.md 2): Euler angles in the order
+    // Y-X-Z with yaw, exactly three.js' rotation.set(pitch, yaw, roll, 'YXZ').
+    // pitch > 0 = nose down, roll > 0 = left side up. The rates are the
+    // angular velocity in the body frame (about its up, left and forward
+    // axes: yawRate, pitchRate, rollRate)
+    pitch: number; roll: number;
+    pitchRate: number; rollRate: number;
+    // Angular speed of each wheel (rad/s, + = rolling forwards)
+    wFL: number; wFR: number; wRL: number; wRR: number;
+    // Drivetrain: engine speed (1/min), gear (0 = reverse, 1.. = forward)
+    // and the ticks left of a gear change (no drive while > 0)
+    rpm: number;
+    gear: number;
+    shiftTicks: number;
+    // How hard the tyres slide, int 0 (rolling) .. 255 (full slide, locked
+    // or spinning): smoke, marks and squeal, also of remote cars
+    skid: number;
     // Filter states - part of the 1b snapshot, or the replay diverges
     steerAngle: number;    // road wheel angle δ (rad), rate limited
     loadX: number;         // low-pass filtered longitudinal acceleration (m/s²)
@@ -73,6 +90,10 @@ export interface VehicleParams {
     suspTravel: number;     // compression travel from rest to bump stop (m)
     rollGain: number;       // lateral roll response factor (for visual chassis lean)
     pitchGain: number;      // longitudinal squat/dive response factor
+    // Wheels (sim v3): distance between the left and right wheels, radius of
+    // the tyre (m)
+    trackWidth: number;
+    wheelRadius: number;
     colliderRadius: number; // r of the two circles
     colliderOffset: number; // c: circle centres at ±c along the heading
     counterSteer: number;   // K_CS (assist profile)
@@ -110,6 +131,19 @@ export interface StepEvents {
     surfaceFront: number;   // surface ID under front axle (-1 while airborne)
     surfaceRear: number;    // surface ID under rear axle (-1 while airborne)
     reset: boolean;
+    gearShift: number;      // new gear of a shift that started this tick, -1 = none
+    scrape: number;         // body scraping over the ground (m/s of sliding speed), 0 = none
+}
+
+// One wheel for the renderer and the effects, in the order FL, FR, RL, RR.
+// Not part of the state: derived from the pose and the ground (wheels.ts)
+export interface WheelContact {
+    contact: boolean;       // the tyre touches the ground
+    x: number; y: number; z: number;  // contact point, or the lowest point of a hanging wheel (world)
+    travel: number;         // hub above its rest position on the body (m): + compressed, - hanging
+    load: number;           // tyre load (N); 0 where only the pose is known (remote cars)
+    slip: number;           // 0 = rolling .. 1 = sliding
+    surface: number;        // surface ID under the wheel, -1 in the air
 }
 
 export interface SimCar {
@@ -122,6 +156,8 @@ export interface SimCar {
     kinematic: boolean;          // 1a: remote proxy; pose/velocity set from outside
     contactScale: number;        // 1 for real cars; 1a proxies: impulse only on the partner
     events: StepEvents;
+    // The wheels after the last tick (telemetry, not part of the snapshot)
+    wheels: WheelContact[];
     // Per-tick accumulators for the contact caps (Σ|Δv|, Σ|Δω|), reset by stepWorld
     contactDv: number;
     contactDw: number;
@@ -138,6 +174,13 @@ export function createVehicleState(): VehicleState {
         yaw: 0,
         vx: 0, vy: 0, vz: 0,
         yawRate: 0,
+        pitch: 0, roll: 0,
+        pitchRate: 0, rollRate: 0,
+        wFL: 0, wFR: 0, wRL: 0, wRR: 0,
+        rpm: 0,
+        gear: 1,
+        shiftTicks: 0,
+        skid: 0,
         steerAngle: 0,
         loadX: 0,
         rearGrip: 1,
@@ -168,6 +211,13 @@ export function copyVehicleState(dst: VehicleState, src: VehicleState): VehicleS
     dst.yaw = src.yaw;
     dst.vx = src.vx; dst.vy = src.vy; dst.vz = src.vz;
     dst.yawRate = src.yawRate;
+    dst.pitch = src.pitch; dst.roll = src.roll;
+    dst.pitchRate = src.pitchRate; dst.rollRate = src.rollRate;
+    dst.wFL = src.wFL; dst.wFR = src.wFR; dst.wRL = src.wRL; dst.wRR = src.wRR;
+    dst.rpm = src.rpm;
+    dst.gear = src.gear;
+    dst.shiftTicks = src.shiftTicks;
+    dst.skid = src.skid;
     dst.steerAngle = src.steerAngle;
     dst.loadX = src.loadX;
     dst.rearGrip = src.rearGrip;
@@ -222,4 +272,14 @@ export function resetStepEvents(ev: StepEvents): void {
     ev.surfaceFront = 0;
     ev.surfaceRear = 0;
     ev.reset = false;
+    ev.gearShift = -1;
+    ev.scrape = 0;
+}
+
+export const WHEEL_COUNT = 4;
+
+export function createWheelContacts(): WheelContact[] {
+    return Array.from({ length: WHEEL_COUNT }, () => ({
+        contact: true, x: 0, y: 0, z: 0, travel: 0, load: 0, slip: 0, surface: 0
+    }));
 }
