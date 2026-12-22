@@ -2,8 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { CAR_IDLE, CAR_RACE_GHOST, INPUT_FROZEN, type CompactCar, type Snapshot } from '../../../src/shared/net/codec.js';
 import { Prediction, type SlotInfo } from '../../../src/shared/net/prediction.js';
 import { createFlatWorld } from '../../../src/shared/sim/scenarios.js';
-import { createVehicleInput, createVehicleState, type VehicleInput, type VehicleState } from '../../../src/shared/sim/types.js';
-import { createSimCar } from '../../../src/shared/sim/vehicle.js';
+import { copyVehicleState, createVehicleInput, createVehicleState, type VehicleInput, type VehicleState } from '../../../src/shared/sim/types.js';
+import { createSimCar, spawnVehicle } from '../../../src/shared/sim/vehicle.js';
+import { stepWorld } from '../../../src/shared/sim/world.js';
 
 // Prediction and reconciliation of the own car and the contact set
 // (docs/phase-1b-design.md, 8.4 and 8.5), driven with hand-made snapshots.
@@ -107,6 +108,23 @@ describe('reconcile: when a snapshot counts as a correction', () => {
         expect(at(0, Math.PI / 4 - 0.01).snapped).toBe(false);
         expect(at(0, Math.PI / 4 + 0.01).snapped).toBe(true);
         expect(at(0, Math.PI / 4 + 0.01).yawError).toBeCloseTo(Math.PI / 4 + 0.01, 9);
+    });
+
+    it('takes a car that went over its nose for turned a little, not by the half turn of its yaw', () => {
+        const RAD = Math.PI / 180;
+        const server = (pitch: number, yaw: number, roll: number) => {
+            const { p } = driving(12);
+            p.reconcile(snapshot(10, predicted(p, 10)));
+            const self = predicted(p, 12);
+            self.pitch += pitch * RAD;
+            self.yaw += yaw * RAD;
+            self.roll += roll * RAD;
+            return p.reconcile(snapshot(12, self))!;
+        };
+        // (174°, 180°, 180°) is the attitude 6° nose down, (130°, 180°, 180°) 50°
+        expect(server(174, 180, 180)).toMatchObject({ matched: false, snapped: false });
+        expect(server(130, 180, 180)).toMatchObject({ snapped: true });
+        expect(server(0, 180, 0)).toMatchObject({ snapped: true });
     });
 
     it('reports inputs the server repeated or stopped', () => {
@@ -332,6 +350,42 @@ describe('contact set', () => {
         expect(apart.contact).toBe(false);
         const touching = p.reconcile(snapshot(3, own(3), [record(1, 2.2, 0, { vx: -8 })]))!;
         expect(touching.contact).toBe(true);
+    });
+});
+
+describe('boost pads in replays', () => {
+    // A long one that fires again after 45 ticks on it
+    const pad = { id: 'pad', x: 0, z: 45, yaw: 0, width: 20, length: 80, impulseSpeed: 14, boostFill: 0.1, cooldownTicks: 45 };
+    const straight: VehicleInput = { steer: 0, throttle: 255, brake: 0, buttons: 0 };
+
+    it.each([2, 9, 15])('fire as often as on the server with a car near by and %i ticks of lead', lead => {
+        const world = { ...createFlatWorld(), boostPads: [pad] };
+        // The server's car, tick by tick
+        const truth = createSimCar('me', 'bulli', 'standard');
+        spawnVehicle(truth.state, world, 0, 0, 0);
+        const states = [copyVehicleState(createVehicleState(), truth.state)];
+        const TICKS = 240;
+        let fired = 0;
+        for (let t = 1; t <= TICKS; t++) {
+            Object.assign(truth.input, straight);
+            stepWorld([truth], world);
+            if (truth.events.boostPadTriggered) fired++;
+            states.push(copyVehicleState(createVehicleState(), truth.state));
+        }
+        expect(fired).toBeGreaterThan(2);
+
+        const car = createSimCar('me', 'bulli', 'standard');
+        const p = new Prediction(car, world, slot => (slot === 1 ? info(1) : null));
+        p.startAt(1);
+        p.spawnAt(0, 0, 0, 0);
+        for (let t = 1; t <= TICKS; t++) {
+            p.advance(straight, 0);
+            // The meter as on the server in every tick, also after a replay
+            expect(p.car.state.boostMeter).toBe(states[t].boostMeter);
+            if (t % 3 === 0 && t > lead) p.reconcile(snapshot(t - lead, states[t - lead], [record(1, 12, states[t - lead].z)]));
+            expect(p.car.state.boostMeter).toBe(states[t].boostMeter);
+        }
+        expect(p.remotes.size).toBe(1);
     });
 });
 

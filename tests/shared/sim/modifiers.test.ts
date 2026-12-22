@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { MEGA_SCALE } from '../../../src/shared/constants.js';
 import { applyModifiers } from '../../../src/shared/sim/modifiers.js';
 import { createFlatWorld } from '../../../src/shared/sim/scenarios.js';
-import { createVehicleModifiers } from '../../../src/shared/sim/types.js';
+import { copyVehicleState, createVehicleModifiers } from '../../../src/shared/sim/types.js';
+import { createSimCar } from '../../../src/shared/sim/vehicle.js';
 import { createVehicleParams } from '../../../src/shared/sim/vehicleClasses.js';
 import { drive, spawnCar } from './helpers.js';
 
@@ -89,5 +90,20 @@ describe('Mega scale', () => {
         drive(car, world, 180, {});
         expect(car.state.scale).toBe(1);
         expect(car.params.colliderRadius).toBe(1.3);
+    });
+
+    it('drives a car restored from its state like the original, bit for bit, while it grows', () => {
+        // What a client does with every snapshot: only the state crosses the net
+        const world = createFlatWorld();
+        const car = spawnCar(world, 'a', 'bulli', 0, 0, 0);
+        car.mods.mega = true;
+        for (let k = 0; k < 40; k++) {
+            const copy = createSimCar('a', 'bulli');
+            copyVehicleState(copy.state, car.state);
+            copy.mods.mega = true;
+            drive(car, world, 1, { throttle: 255 });
+            drive(copy, world, 1, { throttle: 255 });
+            expect(copy.state).toEqual(car.state);
+        }
     });
 });

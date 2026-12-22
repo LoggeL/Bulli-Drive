@@ -24,6 +24,8 @@ export interface Pose {
     roll: number;
 }
 
+export type Attitude = Pick<Pose, 'yaw' | 'pitch' | 'roll'>;
+
 export function createPose(): Pose {
     return { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0 };
 }
@@ -38,6 +40,20 @@ export function wrapAngle(angle: number): number {
  */
 export function attitudeFlips(yawA: number, yawB: number): boolean {
     return Math.abs(wrapAngle(yawB - yawA)) > Math.PI / 2;
+}
+
+/** The angle (rad) between two attitudes, by the shortest turn about any axis. */
+export function attitudeAngle(a: Attitude, b: Attitude): number {
+    // Dot product of the two quaternions of the Euler order YXZ
+    const ax = Math.cos(a.pitch / 2), bx = Math.sin(a.pitch / 2), ay = Math.cos(a.yaw / 2), by = Math.sin(a.yaw / 2);
+    const az = Math.cos(a.roll / 2), bz = Math.sin(a.roll / 2);
+    const cx = Math.cos(b.pitch / 2), dx = Math.sin(b.pitch / 2), cy = Math.cos(b.yaw / 2), dy = Math.sin(b.yaw / 2);
+    const cz = Math.cos(b.roll / 2), dz = Math.sin(b.roll / 2);
+    const dot = (bx * ay * az + ax * by * bz) * (dx * cy * cz + cx * dy * dz)
+        + (ax * by * az - bx * ay * bz) * (cx * dy * cz - dx * cy * dz)
+        + (ax * ay * bz - bx * by * az) * (cx * cy * dz - dx * dy * cz)
+        + (ax * ay * az + bx * by * bz) * (cx * cy * cz + dx * dy * dz);
+    return 2 * Math.acos(Math.min(1, Math.abs(dot)));
 }
 
 /** The pose between the states before and after a tick, alpha in 0..1 (no offset). */
@@ -101,8 +117,12 @@ export class RenderOffset implements Pose {
      */
     correct(shown: Pose, after: Pose, contact: boolean, now: number): boolean {
         const x = shown.x - after.x, y = shown.y - after.y, z = shown.z - after.z;
-        const yaw = wrapAngle(shown.yaw - after.yaw);
-        const pitch = wrapAngle(shown.pitch - after.pitch), roll = wrapAngle(shown.roll - after.roll);
+        let yaw = wrapAngle(shown.yaw - after.yaw);
+        let pitch = wrapAngle(shown.pitch - after.pitch), roll = wrapAngle(shown.roll - after.roll);
+        // On either side of ±90° pitch the angles differ by half a turn though
+        // the car hardly turned: an offset of theirs would spin it round while
+        // it fades. The small turn shows at once, only the place is smoothed
+        if (attitudeFlips(after.yaw, shown.yaw) && attitudeAngle(shown, after) < SNAP_YAW) yaw = pitch = roll = 0;
         if (!Number.isFinite(x + y + z + yaw + pitch + roll) || Math.hypot(x, y, z) >= SNAP_DISTANCE
             || Math.max(Math.abs(yaw), Math.abs(pitch), Math.abs(roll)) >= SNAP_YAW) {
             this.clear();

@@ -27,7 +27,7 @@ import {
     MATCH_POSITION, MATCH_TILT, MATCH_VELOCITY, MATCH_YAW, SNAP_DISTANCE, SNAP_YAW,
     SOFT_CONTACT_FROM, SOFT_CONTACT_SCALE, SOFT_CONTACT_TO, TICK_RATE
 } from './constants.js';
-import { RenderOffset } from './renderOffset.js';
+import { attitudeAngle, RenderOffset } from './renderOffset.js';
 
 const HISTORY_MASK = HISTORY_TICKS - 1;
 const TWO_PI = Math.PI * 2;
@@ -39,6 +39,10 @@ export interface HistoryEntry {
     input: VehicleInput;
     hasState: boolean;
     state: VehicleState;         // predicted state AFTER this tick
+    // What stays with the car beside its state: the boost pad it crossed last
+    // and for how many ticks that one stays off
+    padId: string;
+    padCooldown: number;
 }
 
 // Who is behind a slot of the snapshots (from roomState / playerJoined)
@@ -102,6 +106,18 @@ export function statesEqual(a: VehicleState, b: VehicleState): boolean {
     return true;
 }
 
+// A state that was not predicted: put there, or the server's
+function forgetPad(e: HistoryEntry): void {
+    e.padId = '';
+    e.padCooldown = 0;
+}
+
+// Whether a car turned too far for a smooth correction. Over its nose or tail
+// the yaw jumps by half a turn, although the car hardly moves
+function turnedTooFar(yawError: number, a: VehicleState, b: VehicleState): boolean {
+    return yawError >= SNAP_YAW && attitudeAngle(a, b) >= SNAP_YAW;
+}
+
 export class Prediction {
     car: SimCar;
     world: SimWorld;
@@ -143,7 +159,7 @@ export class Prediction {
         this.world = world;
         this.slotInfo = slotInfo;
         for (let i = 0; i < HISTORY_TICKS; i++) {
-            this.history.push({ tick: -1, seq: 0, flags: 0, input: createVehicleInput(), hasState: false, state: createVehicleState() });
+            this.history.push({ tick: -1, seq: 0, flags: 0, input: createVehicleInput(), hasState: false, state: createVehicleState(), padId: '', padCooldown: 0 });
         }
     }
 
@@ -195,10 +211,17 @@ export class Prediction {
         if (!this.spawned) return e;
         copyVehicleState(this.prev, this.car.state);
         this.stepOnce(t, e);
-        copyVehicleState(e.state, this.car.state);
-        e.hasState = true;
+        this.remember(e);
         this.ticksRun++;
         return e;
+    }
+
+    // The own car after a tick, for the snapshots of it and for replays from it
+    private remember(e: HistoryEntry): void {
+        copyVehicleState(e.state, this.car.state);
+        e.padId = this.car.lastBoostPadId;
+        e.padCooldown = this.car.boostPadCooldown;
+        e.hasState = true;
     }
 
     // One tick of the own car and the contact set
@@ -268,11 +291,12 @@ export class Prediction {
             const e = this.history[t0 & HISTORY_MASK];
             if (e.tick !== t0) { e.tick = t0; e.seq = this.seq; e.flags = 0; copyInput(e.input, createVehicleInput()); }
             copyVehicleState(e.state, this.car.state);
+            forgetPad(e);
             e.hasState = true;
             return;
         }
         const e0 = this.entry(t0);
-        if (e0) { copyVehicleState(e0.state, this.car.state); e0.hasState = true; }
+        if (e0) { copyVehicleState(e0.state, this.car.state); forgetPad(e0); e0.hasState = true; }
         this.replay(t0);
     }
 
@@ -315,17 +339,19 @@ export class Prediction {
             const car = this.car.state;
             result.error = Math.hypot(car.x - self.state.x, car.y - self.state.y, car.z - self.state.z);
             result.yawError = Math.abs(wrapAngle(car.yaw - self.state.yaw));
+            const turned = turnedTooFar(result.yawError, car, self.state);
             copyVehicleState(this.car.state, self.state);
             copyVehicleState(this.prev, self.state);
             if (Ts > this.tick) this.tick = Ts;
             const at = this.history[Ts & HISTORY_MASK];
             if (at.tick !== Ts) { at.tick = Ts; at.seq = this.seq; at.flags = 0; copyInput(at.input, self.input); }
             copyVehicleState(at.state, self.state);
+            forgetPad(at);
             at.hasState = true;
             this.updateContactSet(snap, self.state);
             if (Ts < this.tick) result.contact = this.replay(Ts);
             result.replayedTicks = this.tick - Ts;
-            result.snapped = this.snapNext || result.error >= SNAP_DISTANCE || result.yawError >= SNAP_YAW;
+            result.snapped = this.snapNext || result.error >= SNAP_DISTANCE || turned;
             this.snapNext = false;
             return result;
         }
@@ -341,8 +367,8 @@ export class Prediction {
             result.matched = true;
             return result;
         }
+        result.snapped = this.snapNext || result.error >= SNAP_DISTANCE || turnedTooFar(result.yawError, e.state, self.state);
         copyVehicleState(e.state, self.state);
-        result.snapped = this.snapNext || result.error >= SNAP_DISTANCE || result.yawError >= SNAP_YAW;
         this.snapNext = false;
         const contact = this.replay(Ts);
         result.replayedTicks = this.tick - Ts;
@@ -357,6 +383,12 @@ export class Prediction {
         if (!start || !start.hasState) return false;
         copyVehicleState(this.car.state, start.state);
         copyVehicleState(this.prev, start.state);
+        // The car is back at that tick, not put somewhere else (world.ts
+        // forgets the pad then)
+        this.car.lastBoostPadId = start.padId;
+        this.car.boostPadCooldown = start.padCooldown;
+        this.car.lastTickX = start.state.x;
+        this.car.lastTickZ = start.state.z;
         let contact = false;
         let lastInput: VehicleInput | null = start.input;
         for (let t = from + 1; t <= this.tick; t++) {
@@ -375,8 +407,7 @@ export class Prediction {
             copyVehicleState(this.prev, this.car.state);
             this.stepOnce(t, e);
             if (this.car.events.carImpactId !== '') contact = true;
-            copyVehicleState(e.state, this.car.state);
-            e.hasState = true;
+            this.remember(e);
             lastInput = e.input;
         }
         return contact;
