@@ -222,17 +222,24 @@ export interface KitInstance {
     uz: number;
 }
 
-/** Merges the given LOD of the instances into one geometry (null if empty). */
-export function mergeKit(catalog: KitCatalog, instances: readonly KitInstance[], lod: number): THREE.BufferGeometry | null {
-    let vertices = 0, indices = 0;
+/**
+ * Merges the given LOD of the instances into one geometry (null if empty).
+ * With a coarser `shadowLod` its triangles follow behind the drawn ones, for
+ * the shadow map alone: `userData.shadowRange` is their part of the index.
+ */
+export function mergeKit(catalog: KitCatalog, instances: readonly KitInstance[], lod: number, shadowLod = lod): THREE.BufferGeometry | null {
+    let vertices = 0, indices = 0, drawn = 0;
     const parts: { geometry: KitGeometry; instance: KitInstance }[] = [];
-    for (const instance of instances) {
-        const piece = catalog.pieces.get(instance.piece);
-        if (!piece) continue;
-        const geometry = piece.lods[Math.min(lod, piece.lods.length - 1)];
-        parts.push({ geometry, instance });
-        vertices += geometry.positions.length / 3;
-        indices += geometry.index.length;
+    for (const level of shadowLod > lod ? [lod, shadowLod] : [lod]) {
+        for (const instance of instances) {
+            const piece = catalog.pieces.get(instance.piece);
+            if (!piece) continue;
+            const geometry = piece.lods[Math.min(level, piece.lods.length - 1)];
+            parts.push({ geometry, instance });
+            vertices += geometry.positions.length / 3;
+            indices += geometry.index.length;
+        }
+        if (level === lod) drawn = indices;
     }
     if (!parts.length) return null;
     const positions = new Float32Array(vertices * 3), normals = new Float32Array(vertices * 3);
@@ -267,6 +274,8 @@ export function mergeKit(catalog: KitCatalog, instances: readonly KitInstance[],
     merged.setIndex(new THREE.BufferAttribute(index, 1));
     merged.computeBoundingSphere();
     merged.computeBoundingBox();
+    merged.setDrawRange(0, drawn);
+    if (indices > drawn) merged.userData.shadowRange = { start: drawn, count: indices - drawn };
     return merged;
 }
 

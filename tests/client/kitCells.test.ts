@@ -1,11 +1,14 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { mergeKit, type KitCatalog, type KitInstance } from '../../src/client/world/kit.js';
 import {
-    cellDistance, cellIndex, cellKey, cellLod, CELL_SIZES, occupiedCells, selectCells, type CellDistances, type CellRef
+    cellDistance, cellIndex, cellKey, cellLod, CELL_SIZES, drawsCoarse, occupiedCells, selectCells, type CellDistances, type CellRef
 } from '../../src/client/world/kitCells.js';
 
 // The kit's merged cells (src/client/world/kitCells.ts, docs/phase-3-design.md
 // 9 and A41): every piece is drawn exactly once, at the LOD of its cell's
 // distance. Expected values by hand.
+
+vi.mock('../../src/client/world/textures.js', () => ({ worldTexture: () => null }));
 
 const DISTANCES: CellDistances = { lod0: 60, lod1: 180, sight: 4000, hysteresis: 8, shadowReach: 110, nearLod: 0 };
 
@@ -94,5 +97,48 @@ describe('the cells to draw', () => {
         expect(covering(selectCells(occupied, -185, 100, DISTANCES), 10, 100)[0].level).toBe(0);
         // Beyond the band it merges
         expect(covering(selectCells(occupied, -190, 100, DISTANCES, keys), 10, 100)[0].level).toBe(0);
+    });
+});
+
+describe('the coarser LOD of a near cell', () => {
+    it('is drawn beyond coarseFrom and its band, until the cell is near again; without it never', () => {
+        const phone = { ...DISTANCES, coarseFrom: 55, hysteresis: 6 };
+        // Driving away, then back
+        let coarse = false;
+        const seen = [0, 55, 61, 62, 58, 55, 60].map(d => (coarse = drawsCoarse(d, phone, coarse)));
+        expect(seen).toEqual([false, false, false, true, true, false, false]);
+        expect(drawsCoarse(5000, DISTANCES, false)).toBe(false);
+    });
+});
+
+describe('a merged cell', () => {
+    // A piece whose LOD k has 3 - k triangles, all at height k
+    const lods = [0, 1, 2].map(lod => {
+        const n = 3 * (3 - lod);
+        return {
+            positions: new Float32Array(Array.from({ length: n }, () => [1, lod, 0]).flat()), normals: new Float32Array(n * 3),
+            uvs: new Float32Array(n * 2), colors: new Float32Array(n * 3), index: new Uint16Array(Array.from({ length: n }, (_, i) => i))
+        };
+    });
+    const catalog = { pieces: new Map([['shop', { lods }]]) } as unknown as KitCatalog;
+    // The second one turned a quarter: its local +x is the world's -z
+    const instances: KitInstance[] = [{ piece: 'shop', x: 10, y: 5, z: 0, ux: 0, uz: 1 }, { piece: 'shop', x: 50, y: 5, z: 0, ux: 1, uz: 0 }];
+    const corners = (g: NonNullable<ReturnType<typeof mergeKit>>, start: number, count: number) =>
+        Array.from({ length: count }, (_, k) => g.index!.getX(start + k)).map(i => [0, 1, 2].map(k => g.attributes.position.getComponent(i, k)).join());
+
+    it('draws its LOD of every piece in place, and carries a coarser one for the shadow map', () => {
+        const g = mergeKit(catalog, instances, 1, 2)!;
+        const { start, count } = g.userData.shadowRange as { start: number; count: number };
+        expect(g.drawRange).toEqual({ start: 0, count: 12 });
+        expect(corners(g, 0, 12)).toEqual([...Array(6).fill('11,6,0'), ...Array(6).fill('50,6,-1')]);
+        expect(corners(g, start, count)).toEqual([...Array(3).fill('11,7,0'), ...Array(3).fill('50,7,-1')]);
+        expect(start + count).toBe(g.index!.count);
+    });
+
+    it('has nothing extra where the shadow needs no other LOD', () => {
+        for (const g of [mergeKit(catalog, instances, 1)!, mergeKit(catalog, instances, 2, 2)!]) {
+            expect(g.userData.shadowRange).toBeUndefined();
+            expect(g.drawRange.count).toBe(g.index!.count);
+        }
     });
 });

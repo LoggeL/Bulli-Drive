@@ -4,9 +4,10 @@ import { MAP_REGISTRY } from '../../src/shared/map/registry.js';
 import { installGrade, installHeightFog } from '../../src/client/render/look.js';
 import { patchReflectionBend, patchShadowChunks, patchShadowFilter } from '../../src/client/render/lighting.js';
 import { patchWorldMaterial } from '../../src/client/world/materials.js';
+import { groundUniforms } from '../../src/client/world/groundGlsl.js';
 import { createRoadMaterial } from '../../src/client/world/roads.js';
 import { createTerrainMaterial, createTerrainTextures } from '../../src/client/world/terrain.js';
-import { makeHeightfield } from '../shared/map/fixtures.js';
+import { loadTestMap } from './loadTestMap.js';
 
 vi.mock('../../src/client/world/textures.js', async () => {
     const { Texture } = await import('three');
@@ -136,8 +137,8 @@ describe('shader patches against the installed three.js', () => {
     });
 
     it('uses smooth interpolated vWNormal, noise splat jitter, and organic elevation snowline in terrain shaders', () => {
-        const hf = makeHeightfield(() => 10);
-        const textures = createTerrainTextures(hf, 'desktop');
+        const map = loadTestMap('alpen-pass'), hf = map.hf;
+        const textures = createTerrainTextures(map, hf, 'desktop');
         const alpineMat = createTerrainMaterial('desktop', hf, textures, MAP_REGISTRY['alpen-pass'].atmosphere);
         const shader = {
             vertexShader: THREE.ShaderLib.standard.vertexShader,
@@ -168,13 +169,14 @@ describe('shader patches against the installed three.js', () => {
 
         alpineMat.dispose();
         coastalMat.dispose();
-        textures.splatA.dispose();
-        textures.splatB.dispose();
+        textures.ground.dispose();
     });
 
     it('guards uv=(99,0) junctions in TRACK_COLOR and SNOW_ROAD_COLOR, softens unpaved edges, and maps quarry dirt off red rock', () => {
+        const { hf } = loadTestMap('stunt-forge');
+        const ground = groundUniforms(new THREE.DataArrayTexture(null, 1, 1, 4), hf.spec, MAP_REGISTRY['stunt-forge'].atmosphere);
         for (const layer of ['dirt', 'gravel', 'snow'] as const) {
-            const mat = createRoadMaterial(layer, 'desktop', layer === 'snow' ? 'alpine' : 'quarry') as THREE.MeshStandardMaterial;
+            const mat = createRoadMaterial(layer, 'desktop', ground, layer === 'snow' ? 'alpine' : 'quarry') as THREE.MeshStandardMaterial;
             expect(mat.transparent).toBe(true);
             expect(mat.depthWrite).toBe(false);
             const shader = {

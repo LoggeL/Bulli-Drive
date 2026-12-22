@@ -24,6 +24,7 @@ export interface TerrainSplat {
 }
 
 const LUSH_ZONES = new Set<number>([ZONE.residential, ZONE.park]);
+const YARD_ZONES = new Set<number>([ZONE.downtown, ZONE.industrial]);
 
 /** Weights (0..255) per grid point for one surface ID and zone, into a[k..k+3] and b[k..k+3]. */
 export function splatTexel(surface: number, zone: number, a: Uint8Array, b: Uint8Array, k: number): void {
@@ -45,6 +46,11 @@ export function splatTexel(surface: number, zone: number, a: Uint8Array, b: Uint
             break;
         default:
             if (LUSH_ZONES.has(zone)) b[k + 1] = 255;
+            else if (YARD_ZONES.has(zone)) {
+                // Between houses and sheds: trodden earth and gravel, weeds
+                a[k + 2] = 105;
+                a[k + 3] = 95;
+            }
     }
 }
 
@@ -102,19 +108,30 @@ export const VERGE_BLUR = 1;
 
 /** Box blur (radius r texels, two passes) of one channel of an RGBA array, in place. */
 export function blurChannel(data: Uint8Array, width: number, height: number, channel: number, r: number): void {
-    const line = new Float64Array(Math.max(width, height));
-    const pass = (count: number, length: number, index: (i: number, k: number) => number) => {
-        for (let i = 0; i < count; i++) {
-            let sum = 0;
-            for (let k = -r; k <= r; k++) sum += data[index(i, Math.min(length - 1, Math.max(0, k))) * 4 + channel];
-            for (let k = 0; k < length; k++) {
-                line[k] = sum / (2 * r + 1);
-                const add = Math.min(length - 1, k + r + 1), drop = Math.max(0, k - r);
-                sum += data[index(i, add) * 4 + channel] - data[index(i, drop) * 4 + channel];
-            }
-            for (let k = 0; k < length; k++) data[index(i, k) * 4 + channel] = Math.round(line[k]);
+    blurLines(data, height, width, width * 4, 4, channel, r);
+    blurLines(data, width, height, 4, width * 4, channel, r);
+}
+
+// `count` lines of `length` texels: `line` and `step` are the byte strides
+// between lines and between the texels of one
+function blurLines(data: Uint8Array, count: number, length: number, line: number, step: number, channel: number, r: number): void {
+    const window = 2 * r + 1;
+    const source = new Uint8Array(length + window);
+    for (let i = 0; i < count; i++) {
+        const base = i * line + channel;
+        // The line with its ends repeated r texels outwards
+        const first = data[base], last = data[base + (length - 1) * step];
+        for (let k = 0; k < r; k++) source[k] = first;
+        let any = 0;
+        for (let k = 0, p = base; k < length; k++, p += step) any |= source[k + r] = data[p];
+        // Most channels are empty on most lines
+        if (!any) continue;
+        for (let k = length + r; k < length + window; k++) source[k] = last;
+        let sum = 0;
+        for (let k = 0; k < window; k++) sum += source[k];
+        for (let k = 0, p = base; k < length; k++, p += step) {
+            data[p] = Math.round(sum / window);
+            sum += source[k + window] - source[k];
         }
-    };
-    pass(height, width, (row, k) => row * width + k);
-    pass(width, height, (col, k) => k * width + col);
+    }
 }
