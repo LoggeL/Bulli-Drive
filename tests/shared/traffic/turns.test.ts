@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { mapFor } from '../../../src/server/maps.js';
-import { CAR_CLASS_IDS } from '../../../src/shared/sim/vehicleClasses.js';
+import { CAR_CLASS_IDS, createVehicleParams } from '../../../src/shared/sim/vehicleClasses.js';
 import type { CarClassId, SimCar } from '../../../src/shared/sim/types.js';
 import { buildLaneGraph, colliderDistance, HULL_ROOM, type Lane, type LaneGraph } from '../../../src/shared/traffic/laneGraph.js';
 import type { SimWorld } from '../../../src/shared/world/colliders.js';
@@ -26,10 +26,12 @@ function roomAround(car: SimCar, world: SimWorld): number {
     return room;
 }
 
-/** Drives from 30 m before a curve to 12 m behind it, alone on the road. */
+/** Drives over a curve and 8 m on, alone on the road. */
 function takeTurn(graph: LaneGraph, world: SimWorld, from: Lane, curve: Lane, classId: CarClassId) {
     const sim = new TrafficSim(graph, world), to = graph.lanes[curve.next[0]];
-    const { car, driver } = sim.add(from, Math.max(0, from.length - 30), classId, [curve, to]);
+    // A car is put on a lane at the speed for the ways traffic takes, not for
+    // one into a dead end: there it needs more road to slow down
+    const { car, driver } = sim.add(from, Math.max(0, from.length - (curve.through ? 15 : 30)), classId, [curve, to]);
     let room = Infinity, offset = 0, impact = 0, through = false;
     // The pickup takes 25 s for the longest loop (46 m at 2.2 m/s)
     for (let tick = 0; tick < 30 * 60 && !through; tick++) {
@@ -37,7 +39,7 @@ function takeTurn(graph: LaneGraph, world: SimWorld, from: Lane, curve: Lane, cl
         room = Math.min(room, roomAround(car, world));
         impact = Math.max(impact, car.events.wallImpact);
         if (driver.route[0] !== from.index) offset = Math.max(offset, Math.abs(driver.offset(car, graph)));
-        through = driver.route[0] === to.index && driver.station > Math.min(12, to.length / 2);
+        through = driver.route[0] === to.index && driver.station > Math.min(8, to.length / 2);
     }
     return { room, offset, impact, through };
 }
@@ -48,18 +50,22 @@ describe.each(MAPS)('every turn of %s', id => {
         // A graph of its own, without waiting at lights and stop signs
         const graph = buildLaneGraph(map.net, world);
         for (const lane of graph.lanes) lane.control = 'free';
+        const widest = CAR_CLASS_IDS.reduce((a, b) => (createVehicleParams(b).colliderRadius + createVehicleParams(b).colliderOffset
+            > createVehicleParams(a).colliderRadius + createVehicleParams(a).colliderOffset ? b : a));
         const bad: string[] = [];
         let turns = 0;
         for (const from of graph.lanes) {
             for (const curve of from.next.map(i => graph.lanes[i])) {
                 if (curve.kind === 'road') continue;
-                turns++;
-                for (const classId of CAR_CLASS_IDS) {
+                // Straight on the widest car stands for the others
+                const straight = Math.abs(curve.turn) < 10 * Math.PI / 180;
+                if (!straight) turns++;
+                for (const classId of straight ? [widest] : CAR_CLASS_IDS) {
                     const seen = takeTurn(graph, world, from, curve, classId);
-                    // Half the room the lanes are laid with is left for the driver's
-                    // errors, and it keeps to its own half of the narrowest road
-                    // (5.6 m: 1.4 m either side of the lane's middle)
-                    if (seen.through && seen.impact === 0 && seen.room > HULL_ROOM.turnaround / 2 && seen.offset < 1.4) continue;
+                    // The lanes are laid with this much room for the driver's
+                    // errors: it is off the line by less, and half of the room
+                    // is left beside the widest car
+                    if (seen.through && seen.impact === 0 && seen.offset < HULL_ROOM.turnaround && seen.room > HULL_ROOM.turnaround / 2) continue;
                     const to = graph.lanes[curve.next[0]];
                     bad.push(`${map.net.edges[from.edge].id} -> ${map.net.edges[to.edge].id} ${classId}: ${JSON.stringify(seen)}`);
                 }

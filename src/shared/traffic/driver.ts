@@ -38,8 +38,6 @@ const ROUTE_LANES = 12;
 const AIM_SECONDS = 0.6;
 const AIM_MIN = 3;
 const AIM_MAX = 14;
-// Moving this far off the nose (rad) is a bend; more is a slide
-const DRIFT_MAX = 0.5;
 // Tight bends are looked for this far ahead (m)
 const STEER_AHEAD = 32;
 // Look for cars ahead this far (m) plus the braking distance
@@ -81,6 +79,10 @@ const FLIPPED = 1.1;
 // Braking (m/s²) per unit of the speed control: the pedal follows from the
 // brakes of the car, so weak and strong ones slow down alike
 const BRAKE_GAIN = 12;
+// More throttle (0-255) than moving off on a flat road takes (up to 80); a car
+// held by something reaches it after a second
+const PUSHING = 110;
+const ROLLING = 0.5;
 
 // The nearest thing ahead on the way
 interface Ahead { car: SimCar | null; gap: number; speed: number; lateralMin: number; lateralMax: number; along: number }
@@ -193,15 +195,16 @@ export class TrafficDriver {
         else {
             // The arc from the way the car moves, not from where its nose
             // points: in a tight bend its middle moves towards the inside,
-            // and aimed by the nose it would cut every corner by a metre
-            const drift = u > 1.5 ? wrapAngle(Math.atan2(s.vx, s.vz) - s.yaw) : 0;
-            const course = s.yaw + Math.max(-DRIFT_MAX, Math.min(DRIFT_MAX, drift));
+            // and aimed by the nose it would cut every corner
+            const course = u > 1.5 ? Math.atan2(s.vx, s.vz) : s.yaw;
             const curvature = 2 * Math.sin(wrapAngle(toTarget - course)) / Math.max(AIM_MIN, Math.hypot(dx, dz));
             out.steer = steerForAngle(Math.atan(car.params.wheelbase * curvature), u, car.params);
         }
         this.pedals(car, u, behind ? Math.min(this.target, 3) : this.target, out);
 
-        this.stuck.watch(s, u, out, this.target > 1.5);
+        // Stuck is a car that stands though it is given real throttle. Moving
+        // off gently is not, nor creeping up to a line or up a steep track
+        this.stuck.watch(s, u, out, this.target > 1.5 && out.throttle > PUSHING && u < ROLLING);
         if (this.stuck.resetting) {
             // The button would put the car in front of everybody's eyes: the
             // manager moves it when nobody looks, until then it tries again
@@ -356,7 +359,7 @@ export class TrafficDriver {
         }
         this.scan(car, u, scene);
         v = Math.min(v, this.followSpeed(car, scene));
-        const line = this.junctionSpeed(car, u, scene);
+        const line = Math.min(this.junctionSpeed(car, u, scene), this.nextLineSpeed(car, u, scene));
         const waiting = line < v;
         v = Math.min(v, line);
         this.block(car, u, scene, waiting);
@@ -530,6 +533,24 @@ export class TrafficDriver {
         if (crosses && this.playerComing(car, u, curve, toCurve, scene)) return stopping;
         if (!scene.junctions.reserve(curve.index, this.number) && !impatient) return stopping;
         this.reserved = curve.index;
+        return Infinity;
+    }
+
+    // The speed for a red light or a stop sign at the end of a lane further
+    // on: a short one leaves no room to brake once the car is on it
+    private nextLineSpeed(car: SimCar, u: number, scene: TrafficScene): number {
+        const lanes = scene.graph.lanes;
+        const reach = u * u / (2 * DECEL) + 6, hard = u * u / (2 * DECEL_MAX * 0.6);
+        let start = lanes[this.route[0]].length - this.station - car.params.colliderOffset - car.params.colliderRadius * 0.6;
+        for (let i = 1; i < this.route.length - 1 && start < reach; i++) {
+            const lane = lanes[this.route[i]], distance = start + lane.stopAt;
+            start += lane.length;
+            if (lane.kind !== 'road' || lanes[this.route[i + 1]].kind !== 'junction' || distance > reach) continue;
+            if (lane.control === 'stop') return stopSpeed(distance);
+            if (lane.control !== 'signal') continue;
+            const phase = signalPhase(signalSeconds(scene.tick), lane.axis);
+            if (phase === 'red' || (phase === 'yellow' && distance > hard)) return stopSpeed(distance);
+        }
         return Infinity;
     }
 
