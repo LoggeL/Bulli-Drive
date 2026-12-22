@@ -5,7 +5,7 @@ import { pointInPolygon, polylineDistance, type Vec2 } from '../../../src/shared
 import { heightAt, surfaceAt, zoneAt } from '../../../src/shared/map/heightfield.js';
 import {
     arenaFence, boundaryFence, CONTAINER_TOP, createMapData, FENCE_PIECE, FOUNTAIN_RADIUS, FOUNTAIN_TOP, heightfieldHash,
-    JUMP_LANDING, JUMP_RUNUP, JUMP_SIDE, LANDMARK_PIECES, roadResetPose, zoneFence
+    JUMP_LANDING, JUMP_RUNUP, JUMP_SIDE, LANDMARK_PIECES, roadResetPose, roadUnder, zoneFence
 } from '../../../src/shared/map/mapData.js';
 import { atRockFoot, BOULDER_MAX_GRADE, groundGrade, MOLE_FLANK, placePlants, PLANT_COLLIDERS, PLANT_MAX_GRADE, plantFits, TALUS_MIN_HEIGHT } from '../../../src/shared/map/plants.js';
 import { networkRailColliders, type SegmentCollider } from '../../../src/shared/map/rails.js';
@@ -509,6 +509,47 @@ describe('roadResetPose', () => {
         expect(reset(car)).toBe(true);
         expect([car.x, car.z]).toEqual([expect.closeTo(0, 6), expect.closeTo(60, 6)]);
         expect(car.yaw).toBeCloseTo(0, 9);
+    });
+
+    it('takes a car back onto the road it drove on last, up to 100 m away, also past a nearer one', () => {
+        const under = roadUnder(net);
+        const index = (id: string) => net.edgeById.get(id)!.index;
+        // On the north-south road at x = -70, then down beside the east-west
+        // one, 8 m from it
+        const last = under(-72, 60, -1);
+        expect(last).toBe(index('ns'));
+        // 90 m from it: down a mountainside
+        for (const x of [-50, 17]) {
+            const car = pose(x, 8, 0.3);
+            expect(reset(car, last)).toBe(true);
+            expect([car.x, car.z]).toEqual([expect.closeTo(-72.5, 6), expect.closeTo(30, 6)]);
+        }
+        // Without a last road, or 101 m from it, the nearest
+        for (const [x, road] of [[-50, -1], [-50, -2], [-70 + 101, last]]) {
+            const other = pose(x, 8, Math.PI / 2);
+            expect(reset(other, road)).toBe(true);
+            expect([other.x, other.z]).toEqual([expect.closeTo(x, 6), expect.closeTo(2.5, 6)]);
+        }
+    });
+
+    it('keeps the road a car is on over a crossing, and takes the next one beside it', () => {
+        // Two roads across each other at (0, 0) without a junction (a bridge)
+        const cross = buildRoadNetwork(network([node('w', -90, 0), node('e', 90, 0), node('n', 0, -90), node('s', 0, 90)],
+            [edge('main', 'w', 'e'), edge('over', 'n', 's')]));
+        const under = roadUnder(cross);
+        const main = cross.edgeById.get('main')!.index, over = cross.edgeById.get('over')!.index;
+        expect(under(1, 4, -1)).toBe(over);
+        expect(under(1, 4, main)).toBe(main);
+        expect(under(1, 4, over)).toBe(over);
+        // Beside both roads, and on the other one alone
+        expect(under(20, 20, main)).toBe(-1);
+        expect(under(1, 20, main)).toBe(over);
+        // Beside a road of 6 m, where the other one of 10 m would still be
+        const lane = roadUnder(buildRoadNetwork(network([node('w', -90, 0), node('e', 90, 0), node('n', 0, 40), node('s', 0, 90)],
+            [edge('wide', 'w', 'e'), edge('narrow', 'n', 's', [], { overrides: { width: 6 } })])));
+        expect(lane(2.9, 60, -1)).toBeGreaterThanOrEqual(0);
+        expect(lane(3.3, 60, -1)).toBe(-1);
+        expect(lane(60, 4.9, -1)).toBeGreaterThanOrEqual(0);
     });
 
     it('leaves a car on an area where it is', () => {

@@ -139,8 +139,9 @@ describe('a race of 4 WebSocket bots and 2 server bots behind netsim 150/30/3, a
         const dSeen = drift[3];
         expect(dSent).toBeGreaterThanOrEqual(3);
         expect(dSeen.length).toBeGreaterThan(10);
-        expect(Math.max(...dSeen)).toBe(0);
-        for (const [i, seen] of drift.entries()) expect(Math.max(0, ...seen), s.bots[i].name).toBe(0);
+        // Settling on its springs a car shifts by less than a tenth of a
+        // millimetre; one tick of its engine would already be more than one
+        for (const [i, seen] of drift.entries()) expect(Math.max(0, ...seen), s.bots[i].name).toBeLessThan(0.0005);
         // The others kept getting their snapshots
         for (const bot of s.bots) expect(bot.stats.counters.snapshots - snapshotsBefore.get(bot)!).toBeGreaterThan(50);
         expect(d.stats.kicked).toBeNull();

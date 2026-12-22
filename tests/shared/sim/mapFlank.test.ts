@@ -27,8 +27,9 @@ describe('Bulli Bay: the grass bank south of (-84, -338)', () => {
             if (Number.isNaN(lip)) lip = s.y;
             apex = Math.max(apex, s.y);
         }
-        // It does leave the bank (the lock would pass trivially otherwise)
-        expect(lip).toBeGreaterThan(13);
+        // It does leave the bank, up from its foot (the lock would pass
+        // trivially otherwise)
+        expect(lip).toBeGreaterThan(world.groundHeight(-84, -347) + 0.5);
         expect(apex - lip).toBeLessThan((v / 2) ** 2 / (2 * 9.81));
         expect(most).toBeLessThanOrEqual(v * v / 2);
     });

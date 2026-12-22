@@ -43,7 +43,8 @@ describe('push-out of a box the car is inside', () => {
     });
 
     it('separates along +x from a post right under a circle', () => {
-        const world = createFlatWorld([{ kind: 'circle', x: 30, z: 0.7, r: 0.5, top: Infinity }]);
+        // The Bulli's front circle lies 0.12 + 1.16 m ahead
+        const world = createFlatWorld([{ kind: 'circle', x: 30, z: 1.28, r: 0.5, top: Infinity }]);
         const car = spawnCar(world, 'a', 'bulli', 30, 0, 0);
         pushOutOfColliders(car.state, car.params, world, 8);
         expect(car.state.x).toBeGreaterThan(30);

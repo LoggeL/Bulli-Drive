@@ -17,8 +17,8 @@ import { DEG, drive, launch, spawnCar, speedOf } from './helpers.js';
 
 function circleCentres(car: SimCar): [number, number][] {
     const { x, z, yaw } = car.state;
-    const c = car.params.colliderOffset;
-    return [[x + c * Math.sin(yaw), z + c * Math.cos(yaw)], [x - c * Math.sin(yaw), z - c * Math.cos(yaw)]];
+    const { bodyShift, colliderOffset } = car.params;
+    return [bodyShift + colliderOffset, bodyShift - colliderOffset].map(at => [x + at * Math.sin(yaw), z + at * Math.cos(yaw)]);
 }
 
 // A ground model: height and surface functions, 2 km grid, no water

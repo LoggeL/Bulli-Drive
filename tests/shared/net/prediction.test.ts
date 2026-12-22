@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CAR_IDLE, CAR_RACE_GHOST, INPUT_FROZEN, type CompactCar, type Snapshot } from '../../../src/shared/net/codec.js';
 import { Prediction, type SlotInfo } from '../../../src/shared/net/prediction.js';
+import { BTN_RESET } from '../../../src/shared/sim/constants.js';
 import { createFlatWorld } from '../../../src/shared/sim/scenarios.js';
 import { copyVehicleState, createVehicleInput, createVehicleState, type VehicleInput, type VehicleState } from '../../../src/shared/sim/types.js';
 import { createSimCar, spawnVehicle } from '../../../src/shared/sim/vehicle.js';
@@ -386,6 +387,95 @@ describe('boost pads in replays', () => {
             expect(p.car.state.boostMeter).toBe(states[t].boostMeter);
         }
         expect(p.remotes.size).toBe(1);
+    });
+});
+
+describe('the road a reset goes back to', () => {
+    // Road 0 along x = 0, road 1 along x = 30, both 8 m wide; a car that was
+    // on neither is put to x = 100
+    const world = {
+        ...createFlatWorld(),
+        roadUnder: (x: number) => (Math.abs(x) < 4 ? 0 : Math.abs(x - 30) < 4 ? 1 : -1),
+        resetPose: (s: VehicleState, road = -1) => { s.x = road < 0 ? 100 : 30 * road; return true; }
+    };
+    const east: VehicleInput = { steer: 0, throttle: 255, brake: 0, buttons: 0 };
+    const reset: VehicleInput = { ...east, buttons: BTN_RESET };
+
+    it('is the one the car was on last, on the server as in the client with its replays', () => {
+        // From road 0 to the east; held at x = 15..20 the reset key takes it
+        // back to 0, after road 1 to 30
+        const truth = createSimCar('me', 'bulli', 'standard');
+        spawnVehicle(truth.state, world, 0, 0, Math.PI / 2);
+        const p = new Prediction(createSimCar('me', 'bulli', 'standard'), world, slot => (slot === 1 ? info(1) : null));
+        p.startAt(1);
+        p.spawnAt(0, 0, 0, Math.PI / 2);
+        const states = [copyVehicleState(createVehicleState(), truth.state)];
+        const landed: number[] = [];
+        let holding = 0;
+        for (let t = 1; t <= 700 && landed.length < 2; t++) {
+            if (holding === 0 && truth.state.x > (landed.length ? 40 : 12)) holding = 60;
+            const input = holding > 0 ? reset : east;
+            Object.assign(truth.input, input);
+            stepWorld([truth], world);
+            states.push(copyVehicleState(createVehicleState(), truth.state));
+            p.advance(input, 0);
+            if (t % 4 === 0 && t > 10) p.reconcile(snapshot(t - 10, states[t - 10], [record(1, states[t - 10].x, 12)]));
+            expect(p.car.state.x).toBe(truth.state.x);
+            if (truth.events.reset) { landed.push(truth.state.x); holding = 0; }
+            else if (holding > 1) holding--;
+        }
+        expect(landed).toEqual([0, 30]);
+    });
+
+    it('is the one before a correction took the car off the other', () => {
+        const p = new Prediction(createSimCar('me', 'bulli', 'standard'), world, () => null);
+        p.startAt(1);
+        p.spawnAt(0, 0, 0, Math.PI / 2);
+        let t = 0;
+        const go = (ticks: number, input: VehicleInput) => { for (let i = 0; i < ticks; i++) { p.advance(input, 0); t++; } };
+        while (p.car.state.x < 24) go(1, east);
+        const before = t;
+        go(20, east);
+        expect(p.car.lastRoad).toBe(1);
+        // It was 12 m back and stood there, says the server
+        const self = predicted(p, before);
+        self.x -= 12;
+        self.vx = 0;
+        p.reconcile(snapshot(before, self));
+        expect(p.car.state.x).toBeLessThan(20);
+        while (!p.car.events.reset) go(1, { ...reset, throttle: 0 });
+        expect(p.car.state.x).toBe(0);
+    });
+
+    it('goes along to another body, over a gap in the prediction, but not to the next spawn', () => {
+        const drivenOff = () => {
+            const p = new Prediction(createSimCar('me', 'bulli', 'standard'), world, () => null);
+            p.startAt(1);
+            p.spawnAt(0, 0, 0, Math.PI / 2);
+            while (p.car.state.x < 44) p.advance(east, 0);
+            expect(p.car.lastRoad).toBe(1);
+            return p;
+        };
+        const back = (p: Prediction) => {
+            for (let i = 0; i < 100 && !p.car.events.reset; i++) p.advance({ ...reset, throttle: 0 }, 0);
+            return p.car.state.x;
+        };
+        const body = drivenOff();
+        body.setCar(createSimCar('me', 'jeep', 'standard'));
+        expect(back(body)).toBe(30);
+        // The server is ahead of the client, twice: the second one replays
+        const behind = drivenOff();
+        const self = predicted(behind, behind.tick);
+        const ahead = behind.tick + 5;
+        behind.reconcile(snapshot(ahead, self));
+        behind.advance(east, 0);
+        self.x += 0.5;
+        behind.lastSnapshotTick = ahead - 1;
+        behind.reconcile(snapshot(ahead, self));
+        expect(back(behind)).toBe(30);
+        const again = drivenOff();
+        again.spawnAt(again.tick, 60, 0, Math.PI / 2);
+        expect(back(again)).toBe(100);
     });
 });
 

@@ -272,6 +272,25 @@ Wilde Pflanzen wachsen nicht auf Beton, Asphalt und Schotter. Palmen im Gehweg s
 
 **Fahrhilfen.** Ab 3–6 m/s lenken die Räder nur so weit ein, wie die Reifen folgen. Rutscht die Hinterachse, drehen sie in die Fahrtrichtung. Gemessen wird der Schräglauf der **Hinterachse**, nicht der Schwimmwinkel am Schwerpunkt: Der liegt in einer engen langsamen Kurve schon ohne Rutschen bei 10°. ABS und Traktionshilfe sind Schlupfgrenzen im Reifen. `touch` hilft stärker als `standard`.
 
+**Fangen mit Gegenlenken.** Wer mit Tasten gegenlenkt, hält 0,2–0,3 s zu lange. Früher schwang das Auto dann auf die andere Seite, der Käfer bei 115 km/h noch nach 8 s zwischen ±20°. Jetzt dämpft `stabilityYaw` die Schräglaufrate zusätzlich (`CATCH_DAMP`), solange gegen den Rutsch gelenkt wird. Der Anteil wächst stetig mit dem Lenkeinschlag, mit dem Schräglauf in `CATCH_LEAD` = 0,2 s (5° bis 12°) und mit dem Quadrat des Tempos zwischen 16 und 28 m/s. Darunter und bei gezogener Handbremse wirkt nichts: Die Drifts der engen Kurven gehören dem Spieler. Beide Werte haben Regler unter „Assists“.
+
+Zeit außer Kontrolle auf der ganzen Straße in %, nachgebildeter Spieler mit 230 ms Reaktion, 16 Fahrten je Auto, vorher → nachher:
+
+| | Bulli | Pritsche | 356 | Käfer | Typ 181 |
+| --- | --- | --- | --- | --- | --- |
+| County Road, Tasten, mit Gegenlenken | 12 → 1 | 2 → 0 | 30 → 7 | 32 → 3 | 21 → 2 |
+| County Road, Tasten, ohne | 2 → 1 | 1 → 0 | 9 → 3 | 8 → 1 | 3 → 1 |
+| County Road, Daumen | 5 → 1 | 0 → 0 | 22 → 4 | 21 → 1 | 12 → 1 |
+| Skyline Drive, Tasten, mit Gegenlenken | 17 → 6 | 5 → 5 | 18 → 0 | 24 → 4 | 17 → 3 |
+| Skyline Drive, Tasten, ohne | 5 → 6 | 4 → 4 | 7 → 0 | 7 → 1 | 4 → 3 |
+| Skyline Drive, Daumen | 5 → 5 | 6 → 5 | 11 → 0 | 20 → 3 | 3 → 3 |
+| nach Rechts-links bei 115 km/h unter 5° nach | 2,8 → 0,5 s | 0,3 → 0,3 s | 0,2 → 0,2 s | 8,7 → 0,3 s | 6,2 → 0,4 s |
+| Punkte in den Drift-Zonen, beste Fahrweise | −4 % | −8 % | −13 % | −4 % | ±0 % |
+
+**Hülle.** Die beiden Kollisionskreise enden vorn und hinten an den Stoßstangen der Modelle (auf 3 cm). `x, z` ist der Schwerpunkt, die Karosserie liegt davor oder dahinter: `bodyShift` ist ihre Mitte, `colliderOffset` der Abstand der Kreise davon. `hullReach` und `frontReach` geben die Reichweite. An den Ecken ist die Karosserie eckiger als die Kreise: Bei schrägem Kontakt steht sie bis 0,18 m (Typ 181: 0,29 m) in der Wand.
+
+**Reset.** Er führt auf die zuletzt befahrene Straße, wenn sie höchstens 100 m entfernt ist, sonst auf die nächste. `SimCar.lastRoad` merkt sie, nachgesehen wird nur beim Wechsel in ein anderes 4-m-Feld (`world.roadUnder`). Der Merker steht nicht im `VehicleState`: Die Vorhersage führt ihn im Verlauf mit wie den der Boost-Pads. So weit rutscht ein Auto am Skyline Drive höchstens den Hang hinunter; mit 60 m landete dort jeder siebte Reset auf der Straße unten.
+
 **In der Luft.** Ohne Eingabe bleibt der Drehimpuls erhalten. Lenken dreht die Nase, mit Handbremse rollt das Auto, Bremsen senkt die Nase. Gas richtet das Auto an der Flugbahn aus, auch seitlich, sonst landet es nach einer schräg genommenen Kante quer.
 
 **Überschlag.** Ein Auto kann umkippen und rutscht dann aus. Liegt es 1,5 s lang fast still auf der Seite oder dem Dach, richtet es sich sanft auf. Gelingt das nicht (eingeklemmt), wird es nach gut 4 s zurückgesetzt.
@@ -283,12 +302,12 @@ Wilde Pflanzen wachsen nicht auf Beton, Asphalt und Schotter. Palmen im Gehweg s
 | 0–100 km/h | 7,6 s | 8,0 s | 5,1 s | 6,8 s | 7,3 s |
 | Topspeed (Ziel) | 49,6 (50) | 46,7 (47) | 54,8 (55) | 47,8 (48) | 48,8 (49) m/s |
 | mit Boost | 70 | 67 | 75 | 68 | 69 m/s |
-| 100–0 km/h | 34,1 m | 33,8 m | 28,9 m | 31,5 m | 33,9 m |
-| quer bei 20 / 40 m/s, Mittel | 0,99 / 1,09 g | 0,99 / 1,07 g | 1,20 / 1,32 g | 1,13 / 1,19 g | 1,03 / 1,10 g |
-| Rollen in der Kurve bei 40 m/s | 8,6° | 4,4° | 2,7° | 5,6° | 7,4° |
-| Rollen im harten Slalom | 12,5° | 6,5° | 3,5° | 7,3° | 10,3° |
+| 100–0 km/h | 34,1 m | 33,8 m | 28,9 m | 31,5 m | 33,8 m |
+| quer bei 20 / 40 m/s, Mittel | 0,99 / 1,09 g | 0,99 / 1,07 g | 1,20 / 1,32 g | 1,13 / 1,19 g | 1,03 / 1,11 g |
+| Rollen in der Kurve bei 40 m/s | 8,6° | 4,4° | 2,7° | 5,6° | 6,7° |
+| Rollen im harten Slalom | 11,3° | 5,5° | 3,2° | 6,6° | 7,2° |
 
-Der Bulli bleibt in jeder Kurve und im Slalom auf den Rädern. Rutscht er quer gegen einen Bordstein, kippt er etwa ab 10 m/s. Auf 50 % Steigung steht jedes Auto still (unter 1 cm in 10 s).
+Der Bulli bleibt in jeder Kurve und im Slalom auf den Rädern. Rutscht er quer gegen eine Stufe von 25 cm, kippt er etwa ab 10 m/s. Über einen Bordstein von 12 cm kippt bis 17 m/s kein Auto, bis 20 m/s nur Bulli und Pritsche in 4 % der Fälle. Auf 50 % Steigung steht jedes Auto still (unter 1 cm in 10 s).
 
 **Kosten** (`npm run perf:sim`, 32 Autos je Tick, gleiche Last auf dem Rechner):
 
