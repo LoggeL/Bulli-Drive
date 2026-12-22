@@ -8,7 +8,8 @@ import type { ActivityDef } from '../../src/shared/activities/schema.js';
 import type { MapData } from '../../src/shared/map/mapData.js';
 import { nearestRoad } from '../../src/shared/map/roadNetwork.js';
 import { insideBoostPad, insideRamp } from '../../src/shared/world/colliders.js';
-import { clearance, groundProblem, wayToRoad } from './ground.js';
+import { clearance } from '../../src/shared/activities/clearance.js';
+import { groundProblem, wayToRoad } from './ground.js';
 import { roadWay } from './routes.js';
 
 // A gate or trap stands across a road: turned from it by at most this
@@ -114,7 +115,7 @@ export function checkActivities(map: MapData): string[] {
     for (const [label, room, spots] of [['sign', SIGN_ROOM, signs], ['collectible', PICKUP_ROOM, collectibles]] as const) {
         for (const spot of spots) {
             const problem = groundProblem(map, spot.x, spot.z, room) ?? (wayToRoad(map, spot.x, spot.z) === null ? 'no way from a road' : null);
-            if (problem) problems.push(`${label} ${spot.id}: ${problem}, ${clearance(map, spot.x, spot.z).toFixed(1)} m of room at (${spot.x}, ${spot.z})`);
+            if (problem) problems.push(`${label} ${spot.id}: ${problem}, ${clearance(map.simWorld, spot.x, spot.z).toFixed(1)} m of room at (${spot.x}, ${spot.z})`);
         }
     }
     return problems;

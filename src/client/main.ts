@@ -10,7 +10,8 @@ import { checkCoinCollection, animateCoins } from './world/coins.js';
 import { animatePowerups } from './world/powerups.js';
 import { updateProjectiles } from './world/projectiles.js';
 import { initRoomMenu } from './ui/roomMenu.js';
-import { initMenu, menuCarFrame, menuChoice, onMenuLayout, refreshMenuMapProgress } from './ui/menu/menu.js';
+import { initMenu, menuCarFrame, menuChoice, onMenuLayout, pickPaint, refreshMenuMapProgress } from './ui/menu/menu.js';
+import { initActivities } from './activities/activities.js';
 import { initCodex, setCodexProgressListener } from './ui/codex.js';
 import { discoveryTracker } from './ui/discoveryTracker.js';
 import {
@@ -156,6 +157,7 @@ function init(): void {
     });
     initCodex(discoveryTracker);
     setCodexProgressListener(refreshMenuMapProgress);
+    initActivities({ current: () => menuChoice().paint, pick: pickPaint });
 
     if (SANDBOX) {
         import('./sandbox/sandbox.js')
