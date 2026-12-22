@@ -11,6 +11,7 @@ import type { RoomKind } from '../../shared/protocol.js';
 import type { RenderTier } from '../effects/renderQuality.js';
 import { Batch, rgb } from './batch.js';
 import { initBiomeTextures, preloadBiomeTextures } from './biomeTextures.js';
+import { Breakables, PIECES, type BreakableItem } from './breakables.js';
 import { ChunkedInstances, chunkGridFor, ChunkView, SHADOW_REACH, type ChunkGrid, type InstanceSpec } from './chunkedInstances.js';
 import { markColliderAt } from './colliderTags.js';
 import { DiscoveryRenderer } from './discoveryRenderer.js';
@@ -29,6 +30,7 @@ import { GroundCover } from './groundCover.js';
 import { groundUniforms } from './groundGlsl.js';
 import { heightTexture } from './heightMap.js';
 import { ChunkedMesh } from './chunkedMesh.js';
+import { MergedParts, type MergedPart } from './mergedParts.js';
 import { Roads } from './roads.js';
 import { mailboxSpots, ranchFences, scatterDecor, type DecorSpot } from './scatter.js';
 import { createPostFoamMaterial, createSea, postFoamGeometry, postsAt, type WaterPost } from './sea.js';
@@ -84,6 +86,10 @@ const FENCE_POST_SPACING = 3;
 const FENCE_HEIGHT = 2.4;
 // Wooden railings: posts every 2 m, 1.05 m
 const RAIL_POST_SPACING = 2;
+// Heights of the two rails of the ranch's fences
+const RANCH_RAILS = [0.55, 1.05];
+const PALLETS_PER_STACK = 3;
+const PALLET_HEIGHT = 0.145;
 const RAIL_HEIGHT = 1.05;
 // A quay's bollards (rail kind 'bollard')
 const BOLLARD_SPACING = 3;
@@ -175,6 +181,8 @@ export class MapWorld {
     private readonly discoveryRenderer: DiscoveryRenderer;
     private readonly sharedMaterials = new Set<THREE.Material>();
     private readonly instanced: ChunkedInstances[] = [];
+    /** The fences, mailboxes and small things that give way to the cars. */
+    readonly breakables: Breakables;
     private readonly partyOnly: THREE.Object3D[] = [];
     private kit: KitCatalog | null = null;
     private readonly kitGroup = new THREE.Group();
@@ -243,7 +251,9 @@ export class MapWorld {
         this.palms = createPalmField(M, this.palmSpots(), tier, renderer);
         plants.add(this.palms.group);
         this.decor = scatterDecor(map, quality.scatter);
+        this.breakables = new Breakables((x, z) => map.simWorld.groundHeight(x, z), PIECES[tier]);
         this.addScatter(plants);
+        this.breakables.seal();
 
         const props = this.propsGroup;
         props.name = 'props';
@@ -616,31 +626,60 @@ export class MapWorld {
             const palette = [[0xd9483b, 0xf1e8d6], [0x2f6fa5, 0xf1e8d6], [0xe0b02f, 0xd9483b], [0x3d8c7a, 0xf1e8d6]];
             const batch = new Batch('sunshades');
             const variants = palette.map(([a, b]) => sunshadeGeometry(a, b));
+            const parts: MergedPart[] = [];
             for (const spot of shades) {
                 const matrix = new THREE.Matrix4().makeRotationY(spot.seed * 6.28)
                     .multiply(new THREE.Matrix4().makeRotationZ((spot.seed - 0.5) * 0.25))
                     .setPosition(spot.x, spot.y - 0.2, spot.z);
-                batch.add(variants[Math.floor(spot.seed * palette.length) % palette.length], matrix);
+                const variant = variants[Math.floor(spot.seed * palette.length) % palette.length];
+                batch.add(variant, matrix);
+                parts.push({ start: nextVertex(parts), count: variant.attributes.position.count, matrix });
             }
             const mesh = batch.mesh(this.M.furniture, { cast: true, receive: true });
-            if (mesh) group.add(mesh);
+            if (mesh) {
+                group.add(mesh);
+                const host = new MergedParts(mesh.geometry, parts);
+                shades.forEach((spot, part) => {
+                    this.breakables.add({ kind: 'sunshade', ax: spot.x, az: spot.z, bx: spot.x, bz: spot.z, radius: 0.03, y: spot.y, top: spot.y + 2.2, host, part });
+                });
+            }
         }
         this.addVolleyballNets(group, byKind('volleyball'));
         // Stacks of pallets in the harbour's yards, turned and sized per spot
         const pallets = byKind('pallets');
         if (pallets.length) {
-            const specs = pallets.map(spot => ({
+            const specs = pallets.flatMap(spot => Array.from({ length: PALLETS_PER_STACK }, (_, k) => ({
                 matrix: new THREE.Matrix4().makeRotationY(spot.seed * Math.PI * 2)
-                    .scale(new THREE.Vector3(1, spot.size, 1)).setPosition(spot.x, spot.y, spot.z)
-            }));
-            this.addInstanced(group, palletGeometry(), specs, sight, 'scatter-pallets', true);
+                    .scale(new THREE.Vector3(1, spot.size, 1)).setPosition(spot.x, spot.y + k * PALLET_HEIGHT * spot.size, spot.z)
+            })));
+            const host = this.addInstanced(group, palletGeometry(), specs, sight, 'scatter-pallets', true);
+            pallets.forEach((spot, n) => {
+                // The line through the middle of the stack along its longer side
+                const dx = Math.cos(spot.seed * Math.PI * 2) * 0.55, dz = -Math.sin(spot.seed * Math.PI * 2) * 0.55;
+                for (let k = 0; k < PALLETS_PER_STACK; k++) {
+                    this.breakables.add({
+                        kind: 'pallet', ax: spot.x - dx, az: spot.z - dz, bx: spot.x + dx, bz: spot.z + dz, radius: 0.45,
+                        y: spot.y + k * PALLET_HEIGHT * spot.size, top: spot.y + PALLETS_PER_STACK * PALLET_HEIGHT * spot.size,
+                        host, part: n * PALLETS_PER_STACK + k
+                    });
+                }
+            });
         }
         // A mailbox in front of every house in Seaview Heights
-        const mailboxes = mailboxSpots(this.map).map(spot => ({
-            matrix: new THREE.Matrix4().makeRotationY(spot.yaw).setPosition(spot.x, spot.y, spot.z)
-        }));
-        if (mailboxes.length) this.addInstanced(group, mailboxGeometry(), mailboxes, sight, 'scatter-mailboxes', false);
+        const mailboxes = mailboxSpots(this.map);
+        if (mailboxes.length) {
+            const specs = mailboxes.map(spot => ({ matrix: new THREE.Matrix4().makeRotationY(spot.yaw).setPosition(spot.x, spot.y, spot.z) }));
+            const host = this.addInstanced(group, mailboxGeometry(), specs, sight, 'scatter-mailboxes', false);
+            mailboxes.forEach((spot, part) => {
+                this.breakables.add({ kind: 'mailbox', ax: spot.x, az: spot.z, bx: spot.x, bz: spot.z, radius: 0.15, y: spot.y, top: spot.y + 1.35, host, part });
+            });
+        }
         this.addRanchFences(group);
+        // Bushes only rustle
+        for (const spot of this.decor) {
+            const radius = spot.kind === 'chaparral' ? spot.size * 3.6 : spot.kind === 'shrub' || spot.kind === 'flowers' ? spot.size * 0.62 : 0;
+            if (radius) this.breakables.add({ kind: 'bush', ax: spot.x, az: spot.z, bx: spot.x, bz: spot.z, radius: radius * 0.6, y: spot.y, top: spot.y + radius * 0.8 });
+        }
     }
 
     // The planted bushes as domes of leaf clusters (bushes.ts): wild ones in
@@ -707,12 +746,14 @@ export class MapWorld {
         shrub('duneGrass', 1, seed => new THREE.Color().setRGB(1.05 + seed * 0.2, 1.0 + seed * 0.15, 0.62), 0.55);
     }
 
-    private addInstanced(group: THREE.Group, geometry: THREE.BufferGeometry, specs: InstanceSpec[], sight: number, name: string, cast: boolean): void {
-        const instances = new ChunkedInstances(geometry, this.M.furniture, specs, sight, name, 0, this.grid);
+    // Things that can break (breakables.ts), with room for their pieces
+    private addInstanced(group: THREE.Group, geometry: THREE.BufferGeometry, specs: InstanceSpec[], sight: number, name: string, cast: boolean): ChunkedInstances {
+        const instances = new ChunkedInstances(geometry, this.M.furniture, specs, sight, name, 0, this.grid, PIECES[this.tier]);
         instances.mesh.castShadow = cast && this.tier !== 'software';
         instances.mesh.receiveShadow = true;
         this.instanced.push(instances);
         group.add(instances.mesh);
+        return instances;
     }
 
     // Beach volleyball: two posts, a white band and the net between them
@@ -721,20 +762,31 @@ export class MapWorld {
         if (!spots.length) return;
         const frame = new PropBatch('volleyball-posts');
         const nets = new Batch('volleyball-nets');
+        const frameParts: MergedPart[] = [], netParts: MergedPart[] = [];
         for (const spot of spots) {
             const matrix = new THREE.Matrix4().makeRotationY(spot.seed * Math.PI).setPosition(spot.x, spot.y - 0.1, spot.z);
-            for (const x of [-4.75, 4.75]) frame.add(new THREE.CylinderGeometry(0.045, 0.05, 2.6, 8).translate(x, 1.3, 0).applyMatrix4(matrix), FINISH.galvanized);
-            frame.add(new THREE.BoxGeometry(9.5, 0.06, 0.02).translate(0, 2.43, 0).applyMatrix4(matrix), FINISH.canvasPole);
+            const pieces = [...[-4.75, 4.75].map(x => new THREE.CylinderGeometry(0.045, 0.05, 2.6, 8).translate(x, 1.3, 0)), new THREE.BoxGeometry(9.5, 0.06, 0.02).translate(0, 2.43, 0)];
+            frameParts.push({ start: nextVertex(frameParts), count: pieces.reduce((sum, piece) => sum + piece.attributes.position.count, 0), matrix });
+            pieces.forEach((piece, k) => frame.add(piece.applyMatrix4(matrix), k < 2 ? FINISH.galvanized : FINISH.canvasPole));
             const net = new THREE.PlaneGeometry(9.5, 0.9).translate(0, 1.95, 0);
             const uv = net.attributes.uv;
             // In metres, halved: the fence's 5 cm diamonds become 10 cm
             for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 4.75, uv.getY(i) * 0.45);
+            netParts.push({ start: nextVertex(netParts), count: net.attributes.position.count, matrix });
             nets.add(net.applyMatrix4(matrix));
         }
         const frameMesh = frame.mesh(this.M.furniture, { cast: true, receive: true });
         const netMesh = nets.mesh(fenceMaterial(this.tier), { cast: false, receive: true });
-        if (frameMesh) group.add(frameMesh);
-        if (netMesh) group.add(netMesh);
+        if (!frameMesh || !netMesh) return;
+        group.add(frameMesh, netMesh);
+        const host = new MergedParts(frameMesh.geometry, frameParts), netHost = new MergedParts(netMesh.geometry, netParts);
+        spots.forEach((spot, part) => {
+            const dx = Math.cos(spot.seed * Math.PI) * 4.75, dz = -Math.sin(spot.seed * Math.PI) * 4.75;
+            this.breakables.add({
+                kind: 'net', ax: spot.x - dx, az: spot.z - dz, bx: spot.x + dx, bz: spot.z + dz, radius: 0.05, y: spot.y, top: spot.y + 2.4,
+                host, part, also: { host: netHost, part }
+            });
+        });
     }
 
     // Post and rail fences along the ranch's tracks (scatter.ts), posts and
@@ -742,8 +794,9 @@ export class MapWorld {
     private addRanchFences(group: THREE.Group): void {
         const hf = this.map.hf;
         const posts: InstanceSpec[] = [], rails: InstanceSpec[] = [];
+        const runs = ranchFences(this.map);
         const x = new THREE.Vector3(), z = new THREE.Vector3();
-        for (const run of ranchFences(this.map)) {
+        for (const run of runs) {
             run.forEach(([px, pz], k) => {
                 const py = heightAt(hf, px, pz);
                 posts.push({ matrix: new THREE.Matrix4().makeTranslation(px, py, pz) });
@@ -754,7 +807,7 @@ export class MapWorld {
                 x.set(px - qx, py - qy, pz - qz);
                 z.set(-x.z, 0, x.x).normalize();
                 const up = new THREE.Vector3().crossVectors(z, x).normalize();
-                for (const h of [0.55, 1.05]) {
+                for (const h of RANCH_RAILS) {
                     rails.push({ matrix: new THREE.Matrix4().makeBasis(x, up, z).setPosition(qx, qy + h, qz) });
                 }
             });
@@ -763,10 +816,28 @@ export class MapWorld {
         const sight = this.quality.sight.rails;
         const post = new PropBatch('ranch-fence-post');
         post.box(0.12, 1.3, 0.12, 0, 0.6, 0, FINISH.wood);
-        this.addInstanced(group, post.build()!, posts, sight, 'ranch-fence-posts', true);
+        const postHost = this.addInstanced(group, post.build()!, posts, sight, 'ranch-fence-posts', true);
         const rail = new PropBatch('ranch-fence-rail');
         rail.box(1, 0.1, 0.05, 0.5, 0, 0, FINISH.wood);
-        this.addInstanced(group, rail.build()!, rails, sight, 'ranch-fence-rails', true);
+        const railHost = this.addInstanced(group, rail.build()!, rails, sight, 'ranch-fence-rails', true);
+        // A rail comes back once both its posts stand
+        let postPart = 0, railPart = 0;
+        for (const run of runs) {
+            let before: BreakableItem | null = null;
+            for (const [px, pz] of run) {
+                const y = heightAt(hf, px, pz);
+                const item = this.breakables.add({ kind: 'post', ax: px, az: pz, bx: px, bz: pz, radius: 0.06, y, top: y + 1.25, host: postHost, part: postPart++ });
+                if (before) {
+                    for (const h of RANCH_RAILS) {
+                        this.breakables.add({
+                            kind: 'rail', ax: before.ax, az: before.az, bx: px, bz: pz, radius: 0.03, y: Math.min(before.y, y) + h - 0.1, top: Math.max(before.y, y) + h + 0.05,
+                            host: railHost, part: railPart++, needs: [before, item]
+                        });
+                    }
+                }
+                before = item;
+            }
+        }
     }
 
     // ---- Fences, railings, the fountain ----
@@ -1131,17 +1202,19 @@ export class MapWorld {
     }
 }
 
-// Three pallets of 1.2 x 1.0 m on each other (each stack scaled in height)
+// A pallet of 1.2 x 1.0 m: deck boards on three runners
 function palletGeometry(): THREE.BufferGeometry {
     const batch = new PropBatch('pallets');
     const pale = { color: rgb(0xa98a62), rough: 0.8 };
-    for (let k = 0; k < 3; k++) {
-        const y = k * 0.145;
-        // Deck boards on three runners
-        batch.box(1.2, 0.025, 1.0, 0, y + 0.13, 0, pale);
-        for (const zz of [-0.45, 0, 0.45]) batch.box(1.2, 0.1, 0.1, 0, y + 0.065, zz, pale);
-    }
+    batch.box(1.2, 0.025, 1.0, 0, 0.13, 0, pale);
+    for (const zz of [-0.45, 0, 0.45]) batch.box(1.2, 0.1, 0.1, 0, 0.065, zz, pale);
     return batch.build()!;
+}
+
+// Where the next part of a merged mesh begins
+function nextVertex(parts: readonly MergedPart[]): number {
+    const last = parts[parts.length - 1];
+    return last ? last.start + last.count : 0;
 }
 
 // A mailbox on its post, the door towards the street (+z), the flag up

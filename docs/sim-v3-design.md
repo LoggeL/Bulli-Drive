@@ -599,3 +599,29 @@ Hochkant rutscht die Pille in die zweite Reihe neben dem Radar. Die Maße stehen
 - Party zeigt mehr als zwei Felder: Punkte, Rang, Raum und bis zu drei Powerups. Alle liegen am Rand.
 - Das Tuning-Feld (`?tune=1`) ist nicht einsortiert und verdeckt auf dem Handy quer den Knopf SHOOT.
 - Geprüft ist im Chromium mit nachgebildeten Fingern, nicht auf einem echten Gerät.
+
+### 5.10 Zerbrechliches am Straßenrand
+
+**Was bricht.** Alles Kleine ohne Collider: Pfosten und Latten der Weidezäune, Briefkästen, Palettenstapel, Sonnenschirme, Volleyballnetze. Büsche rascheln, verlieren Blätter und liegen unter dem eigenen Auto flach. Es ist nur Optik: Jeder Client rechnet es aus den Autos aus, die er zeichnet (eigenes Auto, Mitspieler, Bots, Verkehr). Sim, Protokoll und Fahrverhalten wissen nichts davon, und auf zwei Bildschirmen fliegt es verschieden.
+
+| Datei | Aufgabe |
+| --- | --- |
+| `src/client/world/breakables.ts` | Suche über ein 8-m-Raster, Bruch, Flug, Liegen, Rückkehr |
+| `src/client/world/chunkedInstances.ts`, `mergedParts.ts` | dieselben Meshes zeichnen Stehendes und lose Teile (`PartHost`) |
+| `src/client/world/mapWorld.ts` | meldet die Dinge an (`breakables.add`) |
+| `src/client/effects/breakage.ts` | Autos einsammeln, Geräusch, Splitter, kleiner Kamerastoß beim eigenen Auto |
+| `src/client/world/bushes.ts` | drückt gepflanzte Büsche unter dem eigenen Auto nieder |
+
+**Ablauf**
+
+- Bis 3 m/s kippt alles zur Seite, darüber bricht es. Was im Boden steckt, knickt bis 7 m/s am Fuß um und wird erst darüber ausgerissen.
+- Teile liegen 9 s und versinken dann. Es gibt höchstens 96 (Desktop), 56 (Handy) oder 32 (Software) zugleich, das älteste macht Platz.
+- Nach 60 s steht das Ding wieder, sobald es außerhalb des Blickfelds oder über 180 m entfernt ist und kein Auto dort steht. Eine Latte wartet auf ihre beiden Pfosten.
+
+**Kosten.** Kein Draw Call mehr, weder im Ruhezustand noch im Flug (gemessen am Weidezaun: Desktop 137 und 137, Handy-Stufe 75 und 75). `Breakables.update` braucht auf einem M5 Pro im Mittel 0,01 bis 0,03 ms in Ruhe und 0,05 bis 0,07 ms mit 50 bis 62 Teilen. Auf einem echten Handy ist nichts gemessen.
+
+**Hinweise für die Integration**
+
+- **Neues Ding anmelden:** Mesh über `ChunkedInstances` mit `spare` oder über `MergedParts` bauen, dann `breakables.add` vor `seal()` aufrufen. Es darf keinen Collider haben, sonst prallt das Auto ab, bevor etwas bricht.
+- **Noch ohne Collider und ohne Reaktion:** die Werbetafeln am Straßenrand (8 m breit, alle vier Karten) und zwei Einzelstücke, `prop_vertical_frame_916` (Alpen Pass, Logge Forge) und `lmf_red_knopf` (Logge Forge). Sie sind zu groß zum Umfahren und brauchen Collider in den Kartendaten.
+- **Leitpfosten der Rennstrecken** (`delineators`) hätten ebenfalls keinen Collider. Zurzeit nutzt sie keine Strecke.

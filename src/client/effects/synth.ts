@@ -268,6 +268,12 @@ const HITS = {
     crunch: { notes: [[92, 0.07, 1.4], [185, 0.06, 1], [388, 0.05, 0.9], [743, 0.04, 0.7], [1490, 0.025, 0.5], [2650, 0.015, 0.3]], blow: 0.02, noise: 1.2, seconds: 0.7, bits: 14 },
     // All of it, with what falls off
     crash: { notes: [[61, 0.12, 1.8], [128, 0.09, 1.2], [276, 0.08, 1], [612, 0.07, 0.8], [1330, 0.05, 0.6], [2470, 0.04, 0.5], [4100, 0.03, 0.35]], blow: 0.035, noise: 1.5, seconds: 1.3, bits: 40 },
+    // Boards and posts breaking (world/breakables.ts): a dry crack, splinters after it
+    wood: { notes: [[176, 0.035, 1], [410, 0.028, 1.2], [905, 0.018, 1], [1720, 0.011, 0.8], [3150, 0.006, 0.5]], blow: 0.0022, noise: 1.3, seconds: 0.55, bits: 16 },
+    // A mailbox: thin sheet that rings
+    tin: { notes: [[238, 0.05, 0.8], [662, 0.09, 1.2], [1187, 0.08, 1], [2093, 0.06, 0.8], [3420, 0.035, 0.5]], blow: 0.0018, noise: 0.9, seconds: 0.7, bits: 9 },
+    // Leaves and twigs along the body
+    rustle: { notes: [[1900, 0.004, 1], [3300, 0.003, 1.2], [5200, 0.002, 1]], blow: 0.05, noise: 2, seconds: 0.45, bits: 60 },
     // Into the next gear
     shift: { notes: [[125, 0.02, 1], [380, 0.012, 0.7], [1650, 0.006, 0.5]], blow: 0.003, noise: 0.5, seconds: 0.14, bits: 1 }
 } satisfies Record<string, Hit>;
