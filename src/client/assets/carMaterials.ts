@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { paintByHex } from '../../shared/paints.js';
 import { WORLD_UNIFORMS } from '../render/look.js';
+import { NIGHT_DECLARATION } from '../render/nightLights.js';
 
 // Shader patches of the car GLB materials (tools/models/README.md). They are
 // installed on the cached templates (ModelCache.prepareTemplate), so the
@@ -63,7 +64,9 @@ vec3 carMirror( vec3 light, vec3 dir, float roughness ) {
 	float road = 1.0 - smoothstep( -soft - 0.05, soft - 0.02, rise );
 	float share = 1.0 - smoothstep( 0.35, 0.8, roughness );
 	vec3 tint = mix( vec3( ${MIRROR.wall} ) * vec3( 1.1, 1.0, 0.86 ), vec3( ${MIRROR.road} ), road );
-	light *= mix( vec3( 1.0 ), tint, below * share );
+	// The ground is in the environment map as bright as it is drawn; only the
+	// sky is held back afterwards (render/nightLights.ts patchMirrorLight)
+	light *= mix( vec3( 1.0 ), tint / bulliNight.w, below * share );
 	return light * ( roughness < 0.12 ? ${MIRROR.coat} : 1.0 );
 }`;
 
@@ -71,7 +74,8 @@ function patchMirror(shader: Shader): void {
     shader.uniforms.uNoise = WORLD_UNIFORMS.uNoise;
     // The first radiance read is the one of the plain reflection
     const chunk = THREE.ShaderChunk.envmap_physical_pars_fragment;
-    shader.fragmentShader = shader.fragmentShader.replace('#include <envmap_physical_pars_fragment>', `#ifdef USE_ENVMAP
+    shader.fragmentShader = shader.fragmentShader.replace('#include <envmap_physical_pars_fragment>', `${NIGHT_DECLARATION}
+#ifdef USE_ENVMAP
 ${MIRROR_GLSL}
 #endif
 ${chunk.replace('return envMapColor.rgb *', 'return carMirror( envMapColor.rgb, reflectVec, roughness ) *')}`);

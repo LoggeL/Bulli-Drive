@@ -122,6 +122,13 @@ const SURFACE_COLOR = /* glsl */`
 		// A dark lens is tinted glass, a lit one glows
 		diffuseColor.rgb *= mix( 0.12, 1.0, signalLit );
 	}`;
+// Signals and lamps hang where the chase camera flies: what comes that close
+// thins out instead of blocking the view (their shadows stay)
+const SURFACE_CLEAR = /* glsl */`
+	{
+		float clearance = smoothstep( 3.2, 6.5, length( vViewPosition ) );
+		if ( clearance < 1.0 && clearance <= fract( 52.9829189 * fract( dot( gl_FragCoord.xy, vec2( 0.06711056, 0.00583715 ) ) ) ) ) discard;
+	}`;
 const SURFACE_ROUGH = /* glsl */`
 	{
 		float n = texture2D( uNoise, vWPos.xz / 2.3 + vWPos.y * 0.37 ).g;
@@ -246,7 +253,7 @@ uniform float bulliEnvMapIntensity;
         const colorBlocks: string[] = [];
         if (options.macro) colorBlocks.push(MACRO(options.macro, options.macroScale ?? 60));
         if (options.baseAO) colorBlocks.push(`diffuseColor.rgb *= mix( ${options.baseAO.toFixed(2)}, 1.0, smoothstep( 0.1, 1.4, vWPos.y ) );`);
-        if (options.surface) colorBlocks.push(SURFACE_COLOR);
+        if (options.surface) colorBlocks.push(SURFACE_CLEAR, SURFACE_COLOR);
         if (options.color) colorBlocks.push(options.color);
         const colorFragment = options.tintMask
             ? /* glsl */`

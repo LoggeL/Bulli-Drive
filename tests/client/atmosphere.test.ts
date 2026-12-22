@@ -185,8 +185,13 @@ describe('the light of a map in the shaders', () => {
             // Color times intensity is the light, whatever its peak
             for (const [channel, i] of [['r', 0], ['g', 1], ['b', 2]] as const) {
                 expect(sun.color[channel] * sun.intensity, id).toBeCloseTo(key.light[i], 5);
-                expect(hemi.color[channel] * hemi.intensity, id).toBeCloseTo(stage.ambient[i] * stage.shade, 5);
             }
+            // The sky's light the same way, but brought closer to white like
+            // the environment map the other tiers are lit by
+            const fromSky = hemi.color.toArray().map(c => c * hemi.intensity) as Rgb;
+            expect(luminance(fromSky), id).toBeCloseTo(luminance(stage.ambient) * stage.shade, 5);
+            expect(fromSky[2] / fromSky[0], id).toBeLessThan(stage.ambient[2] / stage.ambient[0]);
+            expect(fromSky[2], id).toBeGreaterThan(fromSky[0]);
         }
     });
 

@@ -75,6 +75,8 @@ describe('car materials', () => {
             expect(f.indexOf('vec3 carMirror('), name).toBeLessThan(f.indexOf('vec3 getIBLRadiance('));
             expect(radiance.slice(0, radiance.indexOf('#endif')), name).toContain('return carMirror( envMapColor.rgb, reflectVec, roughness ) *');
             expect(f, name).toContain('return PI * envMapColor.rgb * envMapIntensity;');
+            expect(f.indexOf('uniform vec4 bulliNight;'), name).toBeGreaterThanOrEqual(0);
+            expect(f.indexOf('uniform vec4 bulliNight;'), name).toBeLessThan(f.indexOf('vec3 carMirror('));
             expect(shader.uniforms.uNoise, name).toBe(WORLD_UNIFORMS.uNoise);
         }
     });

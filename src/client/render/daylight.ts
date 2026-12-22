@@ -223,7 +223,9 @@ export class LightStageBuilder {
         const fogSpread = Math.min(9, Math.max(1.2, Math.log(Math.min(0.9, Math.max(0.05, share))) / Math.log(Math.cos(0.7))));
 
         const flat = Math.sin(Math.max(0, key.elevation) * RAD);
-        const ground = groundAlbedo.map((a, i) => a / Math.PI * (key.light[i] * flat + ambient[i]) * 0.8) as Rgb;
+        // As bright as the ground is drawn: lit by the weighted sky
+        const lit = (weight: number) => groundAlbedo.map((a, i) => a / Math.PI * (key.light[i] * flat + ambient[i] * weight) * 0.8) as Rgb;
+        const ground = lit(aperture.shade), below = lit(1);
 
         // The sun reaches the clouds through less air than the ground: they
         // keep its light a little longer and paler
@@ -231,7 +233,7 @@ export class LightStageBuilder {
         const highSun = smooth(-3.2, 1, key.sunElevation) * DAYLIGHT.sun * aperture.sun;
         const cloudSun = high.map((c, i) => c * highSun + DAYLIGHT.moonColor[i] * DAYLIGHT.moon * 0.3 * key.night) as Rgb;
         const overhead = sampleSkyTable(table, 55 * RAD, 1.6);
-        const cloudSky = overhead.map((c, i) => c * 0.75 + luminance(low) * 0.25 + ground[i] * 0.12) as Rgb;
+        const cloudSky = overhead.map((c, i) => c * 0.75 + luminance(low) * 0.25 + below[i] * 0.12) as Rgb;
         return { clock: this.clock, key, table, fog, fogSun, fogSpread, ambient, ground, shade: aperture.shade, neutral: 0.35 + 0.4 * lowSun(key.sunElevation) * (1 - key.night), cloudSun, cloudSky };
     }
 }

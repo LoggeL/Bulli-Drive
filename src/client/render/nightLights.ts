@@ -71,8 +71,8 @@ const MARKER = '// bulli: night lights';
 const vec3 = (rgb: readonly number[], scale = 1) => `vec3( ${rgb.map(c => (c * scale).toFixed(4)).join(', ')} )`;
 const LIT_SHADERS = ['standard', 'physical', 'lambert', 'phong', 'toon'] as const;
 
-// Read by two chunks of the same program
-const STATE_DECLARATION = `#ifndef BULLI_NIGHT
+/** For shader code that reads bulliNight; may appear more than once in a program. */
+export const NIGHT_DECLARATION = `#ifndef BULLI_NIGHT
 #define BULLI_NIGHT
 uniform vec4 bulliNight;
 #endif`;
@@ -90,7 +90,7 @@ function patchMirrorLight(chunks: Record<string, string>): void {
         console.warn('nightLights: reflection chunk changed, mirrors show the sky too bright at dusk');
         return;
     }
-    chunks.envmap_physical_pars_fragment = `${STATE_DECLARATION}\n${chunk.replace(
+    chunks.envmap_physical_pars_fragment = `${NIGHT_DECLARATION}\n${chunk.replace(
         read, 'return envMapColor.rgb * ( envMapIntensity * mix( bulliNight.w, 1.0, smoothstep( 0.2, 0.65, roughness ) ) );'
     )}`;
 }
@@ -102,7 +102,7 @@ export function patchNightLights(tier: RenderTier): boolean {
     // Also without lights: the car materials read bulliNight
     for (const name of LIT_SHADERS) Object.assign(THREE.ShaderLib[name].uniforms, NIGHT_UNIFORMS);
     const lamps = NIGHT.lamps[tier], beams = NIGHT.beams[tier];
-    chunks.lights_pars_begin = `${STATE_DECLARATION}\n${chunks.lights_pars_begin}`;
+    chunks.lights_pars_begin = `${NIGHT_DECLARATION}\n${chunks.lights_pars_begin}`;
     patchMirrorLight(chunks);
     if (!lamps) {
         chunks.lights_fragment_end = `${MARKER} (none)\n${chunks.lights_fragment_end}`;

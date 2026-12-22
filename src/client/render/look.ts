@@ -137,8 +137,11 @@ export function applyLight(key: KeyLight, a: LightStage, b: LightStage, t: numbe
     if (ctx.hemi) {
         // Irradiance to the light three's hemisphere light means by intensity 1
         const sky: Rgb = [0, 0, 0], ground: Rgb = [0, 0, 0];
+        // Brought back to white as in the environment map (skyShader.ts)
+        const whitened = ({ ambient, neutral }: LightStage, i: number) =>
+            ambient[i] + (0.2126 * ambient[0] + 0.7152 * ambient[1] + 0.0722 * ambient[2] - ambient[i]) * neutral;
         for (let i = 0; i < 3; i++) {
-            sky[i] = (a.ambient[i] * a.shade * (1 - t) + b.ambient[i] * b.shade * t);
+            sky[i] = whitened(a, i) * a.shade * (1 - t) + whitened(b, i) * b.shade * t;
             ground[i] = (a.ground[i] + (b.ground[i] - a.ground[i]) * t) * Math.PI;
         }
         const peak = Math.max(...sky, 1e-6);
