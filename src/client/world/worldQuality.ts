@@ -68,8 +68,8 @@ export const WORLD_QUALITY: Record<WorldDetail, WorldQuality> = {
         sight: { trees: 500, scatter: 120, rocks: 300, rocksNear: 45, rails: 320, railsNear: 0, furniture: 160, furnitureNear: 35 },
         scatter: 0.55,
         cover: {
-            grass: { cell: 5, sight: 17, perCell: 90, scale: 1.15 },
-            meadow: { cell: 10, sight: 46, perCell: 80, scale: 1.55 },
+            grass: { cell: 5, sight: 18, perCell: 110, scale: 1.1 },
+            meadow: { cell: 10, sight: 52, perCell: 84, scale: 1.55 },
             bushes: { cell: 40, sight: 130, perCell: 40 }, bushNear: 28,
             stones: null
         },

@@ -27,7 +27,7 @@ import { worldTexture } from './textures.js';
 export const TERRAIN_GRID: Record<'high' | 'mid' | 'low' | 'software', TerrainGridConfig> = {
     high: { base: 0.5, half: 52, levels: 8 },
     mid: { base: 0.5, half: 44, levels: 8 },
-    low: { base: 0.5, half: 32, levels: 9 },
+    low: { base: 0.5, half: 28, levels: 9 },
     software: { base: 1, half: 24, levels: 8 }
 };
 
