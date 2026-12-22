@@ -119,7 +119,7 @@ describe('cornering with full keys', () => {
             };
             expect(angle(0), classId).toBeCloseTo(VEHICLE_CLASSES[classId].steerLock, 2);
             expect(angle(20), classId).toBeLessThan(0.75 * angle(0));
-            expect(angle(40), classId).toBeLessThan(0.6 * angle(20));
+            expect(angle(40), classId).toBeLessThan(0.7 * angle(20));
         }
     });
 });

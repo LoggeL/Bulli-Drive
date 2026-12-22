@@ -9,6 +9,11 @@ import { DEG, slipAngle, spawnCar, speedOf } from './helpers.js';
 
 // Car-car contact (docs/phase-1a-design.md, section 8 and 14.4)
 
+// Two Bullis head to tail, hit at the bumpers (0.5 m) 0.1 m below their
+// centres of gravity (0.6 m): the effective mass is smaller by 1 + m·h²/I
+// with I of a box of 4.92 × 2.23 m and 0.8 of the mass
+const PITCHING = 1 + 1500 * 0.1 ** 2 / (0.8 * 1500 / 12 * (4.92 ** 2 + 2.23 ** 2));
+
 function carById(run: ScenarioRun, id: string): SimCar {
     return run.cars.find(car => car.id === id)!;
 }
@@ -46,9 +51,9 @@ function firstContact(name: string) {
             }
         }
         for (const car of current.cars) {
-            // Contacts never touch the vertical: everything stays on the flat ground
-            expect(car.state.y).toBe(0);
-            expect(car.state.vy).toBe(0);
+            // A contact rocks the cars on their springs, but throws none into the air
+            expect(Math.abs(car.state.y)).toBeLessThan(0.15);
+            expect(Math.abs(car.state.pitch) + Math.abs(car.state.roll)).toBeLessThan(25 * DEG);
             previous.set(car.id, copyVehicleState(createVehicleState(), car.state));
         }
     });
@@ -230,8 +235,10 @@ describe('v2 contact rules', () => {
         expect(proxy.state).toStrictEqual(proxyBefore);
         // e = 0: a full-strength impulse would stop the closing speed; the proxy
         // counts as 1500 kg, so the two-body impulse takes away half of the
-        // 20 m/s, 70 % of that is applied
-        expect(local.state.vz).toBeCloseTo(20 - 0.7 * 10, 6);
+        // 20 m/s, 70 % of that is applied. The bumpers sit 0.1 m below the
+        // centres of gravity, so a little of it goes into the pitching
+        expect(local.state.vz).toBeCloseTo(20 - 0.7 * 10 / PITCHING, 6);
+        expect(local.state.pitchRate).not.toBe(0);
         // Both kinematic: nothing happens
         local.kinematic = true;
         local.state.z = 1;
@@ -349,7 +356,7 @@ describe('v2 contact rules', () => {
         const b = spawnCar(world, 'b', 'bulli', 0, 3.9, 0);
         resolveContact(a, b);
         // Equal masses: vn = -20, bounce = min(0.25·20, 4) = 4
-        expect(b.state.vz - a.state.vz).toBeCloseTo(4, 6);
+        expect(b.state.vz - a.state.vz).toBeCloseTo(24 / PITCHING - 20, 6);
         expect(a.state.vz + b.state.vz).toBeCloseTo(20, 6);
     });
 });

@@ -223,6 +223,26 @@ describe('energy', () => {
         }
     });
 
+    it('is never made by a bank too steep to drive up: no higher than v²/2g, no faster than before', () => {
+        for (const grade of [2, 3, 6]) {
+            const world = createGroundWorld((_x, z) => Math.min(3, Math.max(0, grade * (z - 30))));
+            for (const classId of CAR_CLASS_IDS) {
+                for (const speed of [8, 18, 35]) {
+                    const car = spawnCar(world, 'a', classId, 0, 15, 0, speed);
+                    const start = energyOf(car);
+                    let most = 0, top = 0;
+                    drive(car, world, 200, {}, () => {
+                        most = Math.max(most, energyOf(car));
+                        top = Math.max(top, car.state.y);
+                    });
+                    const label = `${classId} at ${speed} m/s into ${grade * 100} %`;
+                    expect(most, label).toBeLessThan(1.001 * start);
+                    expect(top, label).toBeLessThan(0.5 * speed * speed / (2 * G) + 1);
+                }
+            }
+        }
+    });
+
     it('costs a car the speed of the step it climbs: v² falls by at least 2·g·h', () => {
         // Up onto a plateau 0.2 m higher, compared with the flat
         const flat = gain(createFlatWorld(), 'bulli', 10, 0, 120).car;

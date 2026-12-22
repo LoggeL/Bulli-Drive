@@ -25,13 +25,13 @@ function applyContactDelta(car: SimCar, dvx: number, dvz: number, dw: number): v
     }
     s.vx += dvx;
     s.vz += dvz;
-    // Σ|Δω| cap, then |ω| <= R_MAX
+    // Σ|Δω| cap, then |ω| <= CONTACT_SPIN_MAX
     const dwBudget = Math.max(0, T.CONTACT_DOMEGA_CAP - car.contactDw);
     if (dw > dwBudget) dw = dwBudget;
     else if (dw < -dwBudget) dw = -dwBudget;
     car.contactDw += Math.abs(dw);
     const yawRate = s.yawRate + dw;
-    s.yawRate = yawRate > T.R_MAX ? T.R_MAX : yawRate < -T.R_MAX ? -T.R_MAX : yawRate;
+    s.yawRate = yawRate > T.CONTACT_SPIN_MAX ? T.CONTACT_SPIN_MAX : yawRate < -T.CONTACT_SPIN_MAX ? -T.CONTACT_SPIN_MAX : yawRate;
 }
 
 function noteImpact(car: SimCar, other: SimCar, impact: number): void {

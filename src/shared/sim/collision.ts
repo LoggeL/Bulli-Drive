@@ -262,7 +262,7 @@ function applyWallImpulse(car: SimCar, rcx: number, rcz: number, nx: number, nz:
     turnByImpulse(rig, jx, 0, jz, rcx, ry, rcz);
     const dw = turned[1] > T.WALL_DOMEGA_MAX ? T.WALL_DOMEGA_MAX : turned[1] < -T.WALL_DOMEGA_MAX ? -T.WALL_DOMEGA_MAX : turned[1];
     const yawRate = s.yawRate + dw;
-    s.yawRate = yawRate > T.R_MAX ? T.R_MAX : yawRate < -T.R_MAX ? -T.R_MAX : yawRate;
+    s.yawRate = yawRate > T.CONTACT_SPIN_MAX ? T.CONTACT_SPIN_MAX : yawRate < -T.CONTACT_SPIN_MAX ? -T.CONTACT_SPIN_MAX : yawRate;
     tiltBody(rig, s, turned[0], turned[2], T.CONTACT_TILT_MAX);
     if (-vn > car.events.wallImpact) {
         car.events.wallImpact = -vn;

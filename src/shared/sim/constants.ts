@@ -87,7 +87,7 @@ export const SIM_TUNING = {
     K_BD: 3,
     BETA_DAMP_FROM: 6 * DEG,
     YAW_DAMP_HIGH: 0.8,
-    // Limits of the angular velocity (rad/s)
+    // Limit of the angular velocity about each axis of the body (rad/s)
     R_MAX: 9,
     // Air: turning by the player (rad/s²) and the rate it goes up to (rad/s)
     AIR_PITCH: 1.8,
@@ -129,6 +129,7 @@ export const SIM_TUNING = {
     CAR_RESTITUTION: 0.25,
     CAR_BOUNCE_MAX: 4,
     CAR_FRICTION: 0.3,
+    CONTACT_SPIN_MAX: 6,        // fastest yaw rate a wall or a car can give (rad/s)
     CONTACT_DOMEGA_CAP: 2.5,    // Σ|Δω| per car and tick
     CONTACT_DV_CAP: 30,         // Σ|Δv| per car and tick
     CONTACT_SLOP: 0.01,
