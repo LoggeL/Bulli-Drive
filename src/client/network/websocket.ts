@@ -494,7 +494,6 @@ function applyRoomState(data: Extract<ServerMessage, { type: 'roomState' }>, act
     clearPowerupMarkers();
 
     setCurrentRoom(data.room);
-    state.preview = { x: data.preview.x, z: data.preview.z, yaw: data.preview.yaw };
     setMapSceneRoom(data.room.kind);
     enterActivityRoom(data.room.kind, data.activityRecords);
     const party = data.room.kind === 'party';

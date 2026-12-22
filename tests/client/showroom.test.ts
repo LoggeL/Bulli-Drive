@@ -3,13 +3,14 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
-    cameraStateOf, cutPitch, directPose, fitDistance, heroAngleFor, SHOWROOM_DISTANCE, SHOWROOM_FRAMING, SHOWROOM_PERIOD_S, SHOWROOM_SPOT, showroomPose, showroomStartPose, showroomSwing,
+    cameraStateOf, cutPitch, fitDistance, SHOWROOM_DISTANCE, SHOWROOM_FRAMING, SHOWROOM_PERIOD_S, SHOWROOM_SPOT, showroomPose, showroomStartPose, showroomSwing,
     TRANSITION, transitionKind, transitionPose, type CameraState
 } from '../../src/client/camera/showroom.js';
 
 // The showroom's start pose (docs/ui.md 4.1), which the loading screen's key
 // art is rendered from (tools/ui/keyart.ts): the camera has to stand on the
-// pier deck, clear of its rails, three-quarter in front of the car.
+// pier deck, clear of its rails, three-quarter in front of the car. The spots
+// of all maps against their worlds: showroomSpots.test.ts.
 
 const ROADS = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../src/shared/maps/bulli-bay/roads.json');
 const pier = (JSON.parse(readFileSync(ROADS, 'utf8')) as { areas: Array<{ id: string; polygon: [number, number][]; y: number }> })
@@ -20,22 +21,14 @@ const zs = pier.polygon.map(p => p[1]);
 describe('the showroom start pose', () => {
     it('puts the landscape camera 10 m from the car, 1.4 m above the deck', () => {
         const pose = showroomStartPose(SHOWROOM_FRAMING.landscape, 5);
-        // 10 m out the hero angle stops at the rail: cos(direction) = -5.8 / 10,
-        // so z = -18 - 5.8 and x = -745 + 10 * sqrt(1 - 0.58²) = -745 + 8.14616
-        expect(pose.position[0]).toBeCloseTo(-745 + 8.14616, 4);
+        // Heading 4.7 (west, out to sea) and 0.45 to the side: 10 m along
+        // (sin 5.15, cos 5.15) = (-0.905767, 0.423777)
+        expect(pose.position[0]).toBeCloseTo(-743 - 9.05767, 4);
         expect(pose.position[1]).toBeCloseTo(6.4, 12);
-        expect(pose.position[2]).toBeCloseTo(-23.8, 9);
-        expect(pose.lookAt).toEqual([-745, 5.8, -18]);
+        expect(pose.position[2]).toBeCloseTo(-22.55 + 4.23777, 4);
+        expect(pose.lookAt).toEqual([-743, 5.8, -22.55]);
         expect(pose.fov).toBe(35);
         expect(pose.center).toEqual([0.64, 0.38]);
-    });
-
-    it('comes round from the front when a wide shot would stand over the rail', () => {
-        // Up to acos(-5.8 / d) - 1.75: at 10 m 2.1882 - 1.75 = 0.438 < 0.45
-        expect(heroAngleFor(8)).toBe(0.45);
-        expect(heroAngleFor(10)).toBeCloseTo(Math.acos(-0.58) - 1.75, 12);
-        expect(heroAngleFor(15)).toBeCloseTo(Math.acos(-5.8 / 15) - 1.75, 12);
-        expect(heroAngleFor(15)).toBeLessThan(heroAngleFor(10));
     });
 
     it('stands on the pier deck, at least a metre inside its rails, in every framing', () => {
@@ -85,7 +78,7 @@ describe('the showroom swing', () => {
     it('puts the car where the menu asks, the camera as far out as asked', () => {
         const pose = showroomPose(0, SHOWROOM_FRAMING.landscape, 5, { center: [0.3, 0.5], distance: 12 });
         expect(pose.center).toEqual([0.3, 0.5]);
-        expect(Math.hypot(pose.position[0] + 745, pose.position[2] + 18)).toBeCloseTo(12, 9);
+        expect(Math.hypot(pose.position[0] - SHOWROOM_SPOT.x, pose.position[2] - SHOWROOM_SPOT.z)).toBeCloseTo(12, 9);
     });
 
     it('stays on the deck at every distance the menu can ask for', () => {
@@ -139,7 +132,7 @@ describe('the way into the game', () => {
     it('looks from the showroom camera at the car', () => {
         // Camera 10 m out at 1.4 m, looking at 0.8 m: 0.6 m down over 10 m
         expect(from.pitch).toBeCloseTo(Math.atan2(-0.6, 10), 12);
-        expect(from.yaw).toBeCloseTo(1.75 + heroAngleFor(10) - Math.PI, 12);
+        expect(from.yaw).toBeCloseTo(4.7 + 0.45 - Math.PI, 12);
     });
 
     it('starts at the showroom and ends at the chase camera', () => {
@@ -205,14 +198,9 @@ describe('the way into the game', () => {
         expect(mid.yaw).toBeCloseTo(from.yaw - 0.1, 9);
     });
 
-    it('flies directly to a near spawn, crossfades with reduced motion and in lite graphics', () => {
-        expect(transitionKind({ reducedMotion: false, lite: false, spawnDistance: 600 })).toBe('crane');
-        expect(transitionKind({ reducedMotion: false, lite: false, spawnDistance: null })).toBe('crane');
-        expect(transitionKind({ reducedMotion: false, lite: false, spawnDistance: 149 })).toBe('direct');
-        expect(transitionKind({ reducedMotion: true, lite: false, spawnDistance: 600 })).toBe('fade');
-        expect(transitionKind({ reducedMotion: false, lite: true, spawnDistance: 20 })).toBe('fade');
-        expect(directPose(0, from, to)).toEqual(from);
-        expect(directPose(TRANSITION.direct, from, to).position).toEqual(to.position);
+    it('takes the crane wherever the spawn is, a cross-fade with reduced motion and in lite graphics', () => {
+        expect(transitionKind({ reducedMotion: false, lite: false })).toBe('crane');
+        expect(transitionKind({ reducedMotion: true, lite: false })).toBe('fade');
+        expect(transitionKind({ reducedMotion: false, lite: true })).toBe('fade');
     });
 });
-
