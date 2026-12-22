@@ -19,6 +19,9 @@ import type { PartHost } from './chunkedInstances.js';
 
 /** Slower than this (m/s) a car tips things over instead of breaking them. */
 export const BREAK_SPEED = 3;
+// Slower than this (m/s) what has a foot in the ground snaps over there and
+// stays, faster it is torn out: a flat nose would push it along upright
+const TEAR_SPEED = 7;
 /** Things stand again after this long (s), long after their pieces are gone ... */
 export const RETURN_S = 60;
 /** ... out of the picture, or at least this far from the camera (m). */
@@ -378,7 +381,7 @@ export class Breakables {
         piece.order = ++this.orders;
         piece.from = from;
         piece.to = to;
-        piece.rooted = style.rooted === 'always' || (style.rooted === 'slow' && !broken);
+        piece.rooted = style.rooted === 'always' || (style.rooted === 'slow' && speed < TEAR_SPEED);
         this.standing(piece, item.host!, item.part!, _m);
         _old.fromArray(style.foot as [number, number, number]).applyMatrix4(_m);
         _dir.fromArray(style.head as [number, number, number]).applyMatrix4(_m);

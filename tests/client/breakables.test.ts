@@ -222,6 +222,24 @@ describe('the pieces', () => {
         expect(f.gone(f.railItems)).toEqual([4, 5]);
     });
 
+    it('snap over at the foot when hit slowly, instead of standing at the nose', () => {
+        for (const speed of [2, 4.8]) {
+            const host = new FakeHost(), breakables = new Breakables(() => 0, 8, mulberry32(5));
+            host.matrices.push(new THREE.Matrix4());
+            breakables.add({ kind: 'mailbox', ax: 0, az: 0, bx: 0, bz: 0, radius: 0.1, y: 0, top: 1.3, host, part: 0 });
+            breakables.seal();
+            const own = car({ x: 0.3, z: -3, vz: speed });
+            // Until the nose is 1.2 m past where it stood
+            while (own.z + own.halfLength < 1.2) {
+                own.z += own.vz * FRAME;
+                breakables.update(FRAME, [own], 1, LOOKING);
+            }
+            const foot = new THREE.Vector3().applyMatrix4(host.loose[0].matrix), head = new THREE.Vector3(0, 1.3, 0).applyMatrix4(host.loose[0].matrix);
+            expect(foot.length()).toBeLessThan(0.05);
+            expect(head.y).toBeLessThan(0.35);
+        }
+    });
+
     it('fly low: no post or mailbox shoots up like a rocket', () => {
         for (const kind of ['post', 'mailbox', 'sunshade'] as const) {
             for (let seed = 1; seed <= 12; seed++) {
