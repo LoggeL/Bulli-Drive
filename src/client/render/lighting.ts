@@ -321,7 +321,7 @@ function writeContactShadow(index: number, car: any): boolean {
     const group: THREE.Object3D = car.group;
     if (!bodyGroup?.visible || !group.visible) return false;
 
-    // Paler and smaller while the car is in the air (vehicle/bodyMotion.ts
+    // Paler and smaller while the car is in the air (vehicle/carPose.ts
     // sets the height of the wheels over the ground)
     const look = contactShadowLook(car.airHeight ?? 0);
     const ghostFade = car.powerups?.ghost?.active ? 0.2 : 1;

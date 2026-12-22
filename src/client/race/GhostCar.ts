@@ -12,6 +12,8 @@ import type { GhostPlayback } from './ghostPlayback.js';
 // with the tag "GHOST 1:21.345". It takes no part in the sim.
 
 const GHOST_COLOR = 0xbfe3ff;
+// Half the wheelbase (m): the ground's slope under the ghost
+const AXLE = 1.3;
 
 export class GhostCar {
     readonly model: CarModel;
@@ -39,9 +41,11 @@ export class GhostCar {
     update(t: number, dt: number): void {
         const pose = this.playback.sample(t, this.pose);
         const group = this.model.group;
+        // The track has no attitude: the ghost lies on the ground under it
         const ground = groundHeight(pose.x, pose.z);
+        const fx = Math.sin(pose.yaw) * AXLE, fz = Math.cos(pose.yaw) * AXLE;
         group.position.set(pose.x, ground, pose.z);
-        group.rotation.y = pose.yaw;
+        group.rotation.set(Math.atan2(groundHeight(pose.x - fx, pose.z - fz) - groundHeight(pose.x + fx, pose.z + fz), 2 * AXLE), pose.yaw, 0, 'YXZ');
         this.model.bodyGroup.position.y = Math.max(0, pose.y - ground);
         const speed = this.placed && dt > 0 ? Math.hypot(pose.x - this.lastX, pose.z - this.lastZ) / dt : 0;
         this.model.setDriveState(Math.min(speed, 80), 0, false);

@@ -1,7 +1,10 @@
 import { state } from '../state.js';
-import { carSpeedToKmh, speedoFill, SPEEDO_SCALE_MAX_KMH, SPEEDO_TICK_INTERVALS } from './speedoScale.js';
+import {
+    carSpeedToKmh, gearLabel, revFill, REV_RED_FROM, speedoFill, SPEEDO_SCALE_MAX_KMH, SPEEDO_TICK_INTERVALS
+} from './speedoScale.js';
 import { SIM_TUNING } from '../../shared/sim/constants.js';
 import type { LocalVehicle } from '../vehicle/LocalVehicle.js';
+import { redlineOf } from '../vehicle/redline.js';
 
 // Hitmarker
 let hitmarkerEl: HTMLElement | null = null;
@@ -178,19 +181,28 @@ export function updatePowerupsUI() {
     }
 }
 
-// Speedometer
+// Speedometer: the speed on the outer arc, the engine's revs on the inner
+// one with its red end, the gear below the number
 const SPEEDO_REDRAW_INTERVAL_MS = 1000 / 30;
 const SPEEDO_START_ANGLE = 0.75 * Math.PI;
 const SPEEDO_END_ANGLE = 2.25 * Math.PI;
+// CSS pixels; the canvas has as many of its own per one as the screen
+const SPEEDO_SIZE = 140;
+const SPEEDO_RADIUS = SPEEDO_SIZE / 2 - 10;
+const REV_RADIUS = SPEEDO_RADIUS - 13;
+const REV_COLOR = 'rgba(255, 248, 231, 0.85)';
+const REV_RED = '#FF5A4D';
 let speedoCanvas: HTMLCanvasElement | null = null;
 let speedoCtx: CanvasRenderingContext2D | null = null;
 let speedoValue: HTMLElement | null = null;
+let speedoGear: HTMLElement | null = null;
 let speedoTurbo: HTMLElement | null = null;
 let speedoStaticLayer: HTMLCanvasElement | null = null;
 let speedoNormalGradient: CanvasGradient | null = null;
 let speedoTurboGradient: CanvasGradient | null = null;
 let lastSpeedoRedraw = -Infinity;
 let lastDisplayedKmh = -1;
+let lastDisplayedGear = -1;
 let lastTurboActive: boolean | null = null;
 let lastTurboLabel = '';
 
@@ -198,45 +210,51 @@ function initSpeedoRefs() {
     speedoCanvas = document.getElementById('speedo-canvas') as HTMLCanvasElement | null;
     speedoCtx = speedoCanvas?.getContext('2d') || null;
     speedoValue = document.getElementById('speedo-value');
+    speedoGear = document.getElementById('speedo-gear');
     speedoTurbo = document.getElementById('speedo-turbo');
-    if (speedoCanvas && speedoCtx) rebuildSpeedoStaticLayer();
 }
 
-function rebuildSpeedoStaticLayer() {
+// An arc of the dial between two shares of its sweep
+function dialArc(ctx: CanvasRenderingContext2D, radius: number, from: number, to: number, width: number, style: string | CanvasGradient, cap: CanvasLineCap): void {
+    const sweep = SPEEDO_END_ANGLE - SPEEDO_START_ANGLE;
+    ctx.beginPath();
+    ctx.arc(SPEEDO_SIZE / 2, SPEEDO_SIZE / 2, radius, SPEEDO_START_ANGLE + from * sweep, SPEEDO_START_ANGLE + to * sweep);
+    ctx.strokeStyle = style;
+    ctx.lineWidth = width;
+    ctx.lineCap = cap;
+    ctx.stroke();
+}
+
+function rebuildSpeedoStaticLayer(scale: number) {
     if (!speedoCanvas || !speedoCtx) return;
-    const w = speedoCanvas.width;
-    const h = speedoCanvas.height;
+    speedoCanvas.width = speedoCanvas.height = Math.round(SPEEDO_SIZE * scale);
+    speedoCtx.setTransform(scale, 0, 0, scale, 0, 0);
     speedoStaticLayer = document.createElement('canvas');
-    speedoStaticLayer.width = w;
-    speedoStaticLayer.height = h;
+    speedoStaticLayer.width = speedoCanvas.width;
+    speedoStaticLayer.height = speedoCanvas.height;
     const ctx = speedoStaticLayer.getContext('2d');
     if (!ctx) return;
+    ctx.setTransform(scale, 0, 0, scale, 0, 0);
 
-    const cx = w / 2;
-    const cy = h / 2;
-    const r = w / 2 - 10;
-    ctx.beginPath();
-    ctx.arc(cx, cy, r, SPEEDO_START_ANGLE, SPEEDO_END_ANGLE);
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.1)';
-    ctx.lineWidth = 6;
-    ctx.lineCap = 'round';
-    ctx.stroke();
-
+    dialArc(ctx, SPEEDO_RADIUS, 0, 1, 6, 'rgba(255, 255, 255, 0.1)', 'round');
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.2)';
     ctx.lineWidth = 1.5;
     for (let i = 0; i <= SPEEDO_TICK_INTERVALS; i++) {
         const angle = SPEEDO_START_ANGLE + (i / SPEEDO_TICK_INTERVALS) * (SPEEDO_END_ANGLE - SPEEDO_START_ANGLE);
+        const c = SPEEDO_SIZE / 2;
         ctx.beginPath();
-        ctx.moveTo(cx + Math.cos(angle) * (r - 10), cy + Math.sin(angle) * (r - 10));
-        ctx.lineTo(cx + Math.cos(angle) * (r - 4), cy + Math.sin(angle) * (r - 4));
+        ctx.moveTo(c + Math.cos(angle) * (SPEEDO_RADIUS - 9), c + Math.sin(angle) * (SPEEDO_RADIUS - 9));
+        ctx.lineTo(c + Math.cos(angle) * (SPEEDO_RADIUS - 4), c + Math.sin(angle) * (SPEEDO_RADIUS - 4));
         ctx.stroke();
     }
+    dialArc(ctx, REV_RADIUS, 0, REV_RED_FROM, 4, 'rgba(255, 255, 255, 0.1)', 'butt');
+    dialArc(ctx, REV_RADIUS, REV_RED_FROM + 0.008, 1, 4, 'rgba(255, 90, 77, 0.38)', 'butt');
 
-    speedoNormalGradient = speedoCtx.createLinearGradient(0, h, w, 0);
+    speedoNormalGradient = speedoCtx.createLinearGradient(0, SPEEDO_SIZE, SPEEDO_SIZE, 0);
     speedoNormalGradient.addColorStop(0, '#F5A623');
     speedoNormalGradient.addColorStop(0.7, '#E84545');
     speedoNormalGradient.addColorStop(1, '#D63031');
-    speedoTurboGradient = speedoCtx.createLinearGradient(0, h, w, 0);
+    speedoTurboGradient = speedoCtx.createLinearGradient(0, SPEEDO_SIZE, SPEEDO_SIZE, 0);
     speedoTurboGradient.addColorStop(0, '#FFD54F');
     speedoTurboGradient.addColorStop(1, '#E84545');
 }
@@ -245,22 +263,21 @@ export function updateSpeedometer() {
     if (!state.bulli) return;
     if (!speedoCanvas) initSpeedoRefs();
     if (!speedoCtx || !speedoCanvas || !speedoValue || !speedoTurbo) return;
-    if (
-        !speedoStaticLayer ||
-        speedoStaticLayer.width !== speedoCanvas.width ||
-        speedoStaticLayer.height !== speedoCanvas.height
-    ) {
-        rebuildSpeedoStaticLayer();
-    }
 
+    const vehicle = state.bulli.vehicle;
     // 1 u = 1 m, so this is the real speed (see src/shared/constants.ts)
     const kmh = Math.round(carSpeedToKmh(state.bulli.speed));
     // v2: the drift boost lights the dial like the Turbo powerup
-    const boosting = !!state.bulli.vehicle?.car.state.boosting;
+    const boosting = !!vehicle?.car.state.boosting;
     const turboActive = state.bulli.powerups.speed.active || boosting;
     if (kmh !== lastDisplayedKmh) {
         speedoValue.innerText = kmh.toString();
         lastDisplayedKmh = kmh;
+    }
+    const gear = vehicle?.car.state.gear ?? 1;
+    if (speedoGear && gear !== lastDisplayedGear) {
+        speedoGear.textContent = gearLabel(gear);
+        lastDisplayedGear = gear;
     }
     const turboLabel = boosting && !state.bulli.powerups.speed.active ? 'BOOST' : 'TURBO';
     if (turboLabel !== lastTurboLabel) {
@@ -276,22 +293,15 @@ export function updateSpeedometer() {
     if (now - lastSpeedoRedraw < SPEEDO_REDRAW_INTERVAL_MS) return;
     lastSpeedoRedraw = now;
 
-    const w = speedoCanvas.width;
-    const h = speedoCanvas.height;
-    const cx = w / 2;
-    const cy = h / 2;
-    const r = w / 2 - 10;
-    const pct = speedoFill(kmh, SPEEDO_SCALE_MAX_KMH);
-    speedoCtx.clearRect(0, 0, w, h);
-    if (speedoStaticLayer) speedoCtx.drawImage(speedoStaticLayer, 0, 0);
-    if (pct <= 0.005) return;
-
-    speedoCtx.beginPath();
-    speedoCtx.arc(cx, cy, r, SPEEDO_START_ANGLE, SPEEDO_START_ANGLE + pct * (SPEEDO_END_ANGLE - SPEEDO_START_ANGLE));
-    speedoCtx.strokeStyle = turboActive ? speedoTurboGradient! : speedoNormalGradient!;
-    speedoCtx.lineWidth = 6;
-    speedoCtx.lineCap = 'round';
-    speedoCtx.stroke();
+    const scale = Math.min(3, Math.max(1, window.devicePixelRatio || 1));
+    if (!speedoStaticLayer || speedoStaticLayer.width !== Math.round(SPEEDO_SIZE * scale)) rebuildSpeedoStaticLayer(scale);
+    speedoCtx.clearRect(0, 0, SPEEDO_SIZE, SPEEDO_SIZE);
+    if (speedoStaticLayer) speedoCtx.drawImage(speedoStaticLayer, 0, 0, SPEEDO_SIZE, SPEEDO_SIZE);
+    const speed = speedoFill(kmh, SPEEDO_SCALE_MAX_KMH);
+    if (speed > 0.005) dialArc(speedoCtx, SPEEDO_RADIUS, 0, speed, 6, turboActive ? speedoTurboGradient! : speedoNormalGradient!, 'round');
+    if (!vehicle) return;
+    const revs = revFill(vehicle.car.state.rpm, redlineOf(state.bulli.carType, vehicle.car.params));
+    if (revs > 0.005) dialArc(speedoCtx, REV_RADIUS, 0, revs, 4, revs > REV_RED_FROM ? REV_RED : REV_COLOR, 'butt');
 }
 
 // v2 physics: boost meter (bar on desktop and phones, ring around the
@@ -301,15 +311,26 @@ let boostFill: HTMLElement | null = null;
 let boostButton: HTMLElement | null = null;
 let lastBoostPercent = -1;
 let lastDriveFlags = -1;
+// Phones: speed, gear and revs over the boost bar, in place of the dial
+let phoneSpeed: HTMLElement | null = null;
+let phoneGear: HTMLElement | null = null;
+let phoneRevs: HTMLElement | null = null;
+let lastPhoneKmh = -1;
+let lastPhoneGear = -1;
+let lastPhoneRevs = -1;
 
 export function updateDriveHud(vehicle: LocalVehicle) {
     if (!driveMeter) {
         driveMeter = document.getElementById('drive-meter');
         boostFill = document.getElementById('boost-meter-fill');
         boostButton = document.getElementById('btn-boost');
+        phoneSpeed = document.getElementById('phone-speed');
+        phoneGear = document.getElementById('phone-gear');
+        phoneRevs = document.getElementById('phone-revs-fill');
     }
     if (!driveMeter) return;
     const s = vehicle.car.state;
+    updatePhoneGauge(vehicle);
     const percent = Math.round(s.boostMeter * 100);
     if (percent !== lastBoostPercent) {
         lastBoostPercent = percent;
@@ -324,6 +345,20 @@ export function updateDriveHud(vehicle: LocalVehicle) {
         driveMeter.classList.toggle('drifting', (flags & 1) !== 0);
         driveMeter.classList.toggle('boosting', (flags & 2) !== 0);
         boostButton?.classList.toggle('empty', (flags & 4) !== 0 && (flags & 2) === 0);
+    }
+}
+
+function updatePhoneGauge(vehicle: LocalVehicle): void {
+    if (!phoneSpeed || !phoneGear || !phoneRevs || !state.bulli) return;
+    const { state: s, params } = vehicle.car;
+    const kmh = Math.round(carSpeedToKmh(state.bulli.speed));
+    if (kmh !== lastPhoneKmh) phoneSpeed.textContent = String(lastPhoneKmh = kmh);
+    if (s.gear !== lastPhoneGear) phoneGear.textContent = gearLabel(lastPhoneGear = s.gear);
+    // In steps a phone can show
+    const revs = Math.round(revFill(s.rpm, redlineOf(state.bulli.carType, params)) * 100) / 100;
+    if (revs !== lastPhoneRevs) {
+        phoneRevs.style.transform = `scaleX(${lastPhoneRevs = revs})`;
+        phoneRevs.classList.toggle('red', revs > REV_RED_FROM);
     }
 }
 
