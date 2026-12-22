@@ -96,9 +96,9 @@ keeps the player's session and car for 30 s. Details, environment variables
 and the restart policy: [docs/ops.md](docs/ops.md).
 
 ### URL flags
-The game drives with the fixed-step v2 physics (single-track model with
-drift, boost and car contact, see
-[docs/phase-1a-design.md](docs/phase-1a-design.md)) without any flag.
+The game drives with the fixed-step sim v3 (a rigid body on four sprung
+wheels with drift, boost and car contact, see
+[docs/sim-v3-design.md](docs/sim-v3-design.md)) without any flag.
 
 - `?sandbox=1` opens the offline test pad of the v2 physics instead of the
   map (always v2, no server connection needed). See below.

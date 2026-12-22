@@ -24,6 +24,8 @@ import { stepWorld } from '../../src/shared/sim/world.js';
 export const TICK_RATE = 60;
 // Ticks before the start (countdown), as in the phase 2 bot tests
 export const START_TICKS = 60;
+// A flight belongs to a ramp the car's centre left at most this long ago
+const LEAVE_TICKS = 15;
 
 // ramp: the index of the track's ramp the flight began on, -1 anywhere else
 export interface Flight { x: number; z: number; ticks: number; ramp: number }
@@ -58,6 +60,9 @@ export function driveTrack(map: MapData, track: MapTrackDef, car: CarClassId, le
     driver.startRace(START_TICKS);
     const progress = createRaceProgress();
     const flights: Flight[] = [];
+    // Ramp the car was last on and when: its last wheel leaves the lip while
+    // its centre is already past it
+    let lastRamp = -1, lastRampTick = -Infinity;
     let resets = 0, missedGates = 0, missed = false, topSpeed = 0, air = 0, takeoff: Flight | null = null;
     for (let t = 1; t < START_TICKS + TICK_RATE * maxSeconds && progress.status === 'racing'; t++) {
         // A missed gate: the reset puts the car back before it (RaceBot)
@@ -66,7 +71,11 @@ export function driveTrack(map: MapData, track: MapTrackDef, car: CarClassId, le
         raceInputFilter(t < START_TICKS ? 'countdown' : 'racing', t, START_TICKS, sim.input);
         const x0 = sim.state.x, z0 = sim.state.z;
         const at = world.rampAt(x0, z0);
-        const onRamp = at >= first ? at - first : -1;
+        if (at >= first) {
+            lastRamp = at - first;
+            lastRampTick = t;
+        }
+        const onRamp = t - lastRampTick <= LEAVE_TICKS ? lastRamp : -1;
         stepWorld([sim], world);
         const reset = sim.events.reset;
         if (reset) resets++;

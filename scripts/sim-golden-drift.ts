@@ -70,7 +70,7 @@ interface Drift {
     discrete: string[];
 }
 
-const ANGLES = new Set(['yaw', 'yawRate', 'steerAngle', 'betaPrev', 'flipAngle', 'flipRate']);
+const ANGLES = new Set(['yaw', 'yawRate', 'steerAngle', 'pitch', 'pitchRate', 'roll', 'rollRate']);
 
 function compare(name: string, frames: ScenarioFrame[], golden: ScenarioFrame[], drift: Drift): void {
     frames.forEach((frame, index) => {

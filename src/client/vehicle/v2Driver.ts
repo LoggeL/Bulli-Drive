@@ -13,6 +13,7 @@ import { LocalVehicle } from './LocalVehicle.js';
 import { netDriver } from '../net/netDriver.js';
 import { POWERUP_TYPE_IDS } from '../../shared/party/rules.js';
 import { TICK_RATE } from '../../shared/net/constants.js';
+import { DRIFT_BONUS } from '../../shared/sim/vehicle.js';
 import { currentSimWorld } from './simWorldClient.js';
 
 // The frame of the local car on the v2 physics (docs/phase-1a-design.md,
@@ -153,8 +154,9 @@ function playEventEffects(vehicle: LocalVehicle): void {
         playBoostPadSound();
         kickActiveChaseCamera(0.14, 5.5);
     }
-    if (ev.driftKick > 0.1) {
-        const kickTier: 1 | 2 | 3 = ev.driftKick >= 5.5 ? 3 : ev.driftKick >= 3.2 ? 2 : 1;
+    if (ev.driftKick > 0) {
+        // The share of the boost meter a clean drift earned (sim/gameplay.ts, DRIFT_BONUS)
+        const kickTier: 1 | 2 | 3 = ev.driftKick >= DRIFT_BONUS[3] ? 3 : ev.driftKick >= DRIFT_BONUS[2] ? 2 : 1;
         playDriftKickSound(kickTier);
         kickActiveChaseCamera(0.05 + kickTier * 0.03, 1.5 + kickTier * 1.2);
         const exhaustX = s.x - fx * 2.1, exhaustZ = s.z - fz * 2.1;

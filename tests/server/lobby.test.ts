@@ -296,7 +296,7 @@ describe('switching rooms', () => {
         expect(lobby.get('party-1')!.members.has(alice.id)).toBe(false);
         steps(alice.room!, 3);
         expect(carol.transport.events('spawn').map(e => e.id)).toContain(alice.id);
-        expect(alice.member!.car!.base.mass).toBe(1750);
+        expect(alice.member!.car!.base.mass).toBe(1700);
     });
 
     it('drops the Party score and starts fresh on the way back', () => {

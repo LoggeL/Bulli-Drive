@@ -8,12 +8,14 @@
 import { DT } from '../sim/constants.js';
 import { CAR_GROUNDED, type CompactCar } from './codec.js';
 import { EXTRAPOLATE_MAX_TICKS, INTERP_DELAY_MAX_TICKS, INTERP_DELAY_TICKS } from './constants.js';
-import { RenderOffset } from './renderOffset.js';
+import { attitudeFlips, RenderOffset } from './renderOffset.js';
 
 const BUFFER = 8;
 const TWO_PI = Math.PI * 2;
 // A jump farther than this between two samples is a teleport: no blending
 export const TELEPORT_DISTANCE = 20;
+// Leaning less than this (cos) a car counts as standing on its wheels
+const UPRIGHT = 0.7;
 
 export interface RemoteSample {
     tick: number;
@@ -25,10 +27,8 @@ export interface RemotePose {
     yaw: number;
     // Speed along the heading (m/s), for wheels and sound
     speed: number;
-    // Vertical speed (m/s) and suspension (m, + = extended) of the body,
-    // for its look (the client's vehicle/bodyMotion.ts)
+    // Vertical speed (m/s)
     vy: number;
-    susp: number;
     // Attitude (sim v3), same convention as VehicleState
     pitch: number;
     roll: number;
@@ -48,8 +48,20 @@ function hermite(p0: number, m0: number, p1: number, m1: number, s: number): num
     return (2 * s3 - 3 * s2 + 1) * p0 + (s3 - 2 * s2 + s) * m0 + (-2 * s3 + 3 * s2) * p1 + (s3 - s2) * m1;
 }
 
+// Vertical speed to go on with past the newest sample: all of it in the air.
+// On its wheels a car follows the grade it stands on (its pitch), and only a
+// little of what is left is not the springs' swing (a landing at 8 m/s would
+// go on into the ground)
+const SWING_MAX = 1;
+function climb(c: CompactCar): number {
+    if ((c.flags & CAR_GROUNDED) === 0) return c.vy;
+    const ahead = c.vx * Math.sin(c.yaw) + c.vz * Math.cos(c.yaw);
+    const grade = -ahead * Math.tan(Math.max(-1, Math.min(1, c.pitch)));
+    return Math.max(grade - SWING_MAX, Math.min(grade + SWING_MAX, c.vy));
+}
+
 export function createRemotePose(): RemotePose {
-    return { x: 0, y: 0, z: 0, yaw: 0, speed: 0, vy: 0, susp: 0, pitch: 0, roll: 0, car: null, extrapolated: false };
+    return { x: 0, y: 0, z: 0, yaw: 0, speed: 0, vy: 0, pitch: 0, roll: 0, car: null, extrapolated: false };
 }
 
 export class RemoteTrack {
@@ -118,12 +130,11 @@ export class RemoteTrack {
             const ahead = Math.min(Math.max(0, r - newest.tick), EXTRAPOLATE_MAX_TICKS) * DT;
             const c = newest.car;
             out.x = c.x + c.vx * ahead;
-            out.y = c.y + ((c.flags & CAR_GROUNDED) !== 0 ? 0 : c.vy * ahead);
+            out.y = c.y + climb(c) * ahead;
             out.z = c.z + c.vz * ahead;
             out.yaw = wrapAngle(c.yaw + c.yawRate * ahead);
             out.speed = c.vx * Math.sin(c.yaw) + c.vz * Math.cos(c.yaw);
             out.vy = c.vy;
-            out.susp = c.susp;
             out.pitch = c.pitch;
             out.roll = c.roll;
             out.car = c;
@@ -138,7 +149,6 @@ export class RemoteTrack {
             out.x = c.x; out.y = c.y; out.z = c.z; out.yaw = c.yaw;
             out.speed = c.vx * Math.sin(c.yaw) + c.vz * Math.cos(c.yaw);
             out.vy = c.vy;
-            out.susp = c.susp;
             out.pitch = c.pitch;
             out.roll = c.roll;
             out.car = c;
@@ -151,22 +161,21 @@ export class RemoteTrack {
         const ca = a.car, cb = b.car;
         out.x = hermite(ca.x, ca.vx * h, cb.x, cb.vx * h, s);
         out.z = hermite(ca.z, ca.vz * h, cb.z, cb.vz * h, s);
-        // vy is the body's vertical speed (on its springs), y the underside at
-        // the wheels: on the ground the secant is y's tangent, vy only in the
-        // air (docs/phase-1a-design.md, 26.9)
-        const dy = cb.y - ca.y;
-        const ma = (ca.flags & CAR_GROUNDED) !== 0 ? dy : ca.vy * h;
-        const mb = (cb.flags & CAR_GROUNDED) !== 0 ? dy : cb.vy * h;
-        out.y = hermite(ca.y, ma, cb.y, mb, s);
-        const yawB = ca.yaw + wrapAngle(cb.yaw - ca.yaw);
-        out.yaw = wrapAngle(hermite(ca.yaw, ca.yawRate * h, yawB, cb.yawRate * h, s));
+        out.y = hermite(ca.y, ca.vy * h, cb.y, cb.vy * h, s);
+        // On its wheels the car turns about the world's up axis, so the yaw
+        // rate is the yaw's tangent; tumbling it is not, and over the nose
+        // the Euler angles even jump
+        const upright = Math.cos(ca.pitch) * Math.cos(ca.roll) > UPRIGHT && Math.cos(cb.pitch) * Math.cos(cb.roll) > UPRIGHT;
+        const turn = wrapAngle(cb.yaw - ca.yaw);
+        const flips = attitudeFlips(ca.yaw, cb.yaw) && !upright;
+        out.yaw = flips ? cb.yaw
+            : wrapAngle(upright ? hermite(ca.yaw, ca.yawRate * h, ca.yaw + turn, cb.yawRate * h, s) : ca.yaw + turn * s);
         const ua = ca.vx * Math.sin(ca.yaw) + ca.vz * Math.cos(ca.yaw);
         const ub = cb.vx * Math.sin(cb.yaw) + cb.vz * Math.cos(cb.yaw);
         out.speed = ua + (ub - ua) * s;
         out.vy = ca.vy + (cb.vy - ca.vy) * s;
-        out.susp = ca.susp + (cb.susp - ca.susp) * s;
-        out.pitch = wrapAngle(ca.pitch + wrapAngle(cb.pitch - ca.pitch) * s);
-        out.roll = wrapAngle(ca.roll + wrapAngle(cb.roll - ca.roll) * s);
+        out.pitch = flips ? cb.pitch : wrapAngle(ca.pitch + wrapAngle(cb.pitch - ca.pitch) * s);
+        out.roll = flips ? cb.roll : wrapAngle(ca.roll + wrapAngle(cb.roll - ca.roll) * s);
         out.car = s < 1 ? ca : cb;
         out.extrapolated = false;
         return true;

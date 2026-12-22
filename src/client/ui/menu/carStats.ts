@@ -15,11 +15,11 @@ export const CAR_NAMES: Readonly<Record<CarClassId, string>> = {
 
 // From the comments on the classes
 const CHARACTER: Readonly<Record<CarClassId, string>> = {
-    bulli: 'Balanced, a little playful from the rear engine.',
-    beetle: 'Light and quick off the line, likes to drift.',
+    bulli: 'Tall and soft, leans deep into every corner.',
+    beetle: 'Light and lively, likes to drift.',
     pickup: 'Heavy and stable, pushes the others the most.',
-    sport: 'Fast and grippy, drifts deep.',
-    jeep: 'All-wheel drive, barely slowed off-road.'
+    sport: 'Low, quick and exact, grips the longest.',
+    jeep: 'All-wheel drive, long springs, at home off-road.'
 };
 
 export interface CarStats {
@@ -28,7 +28,7 @@ export interface CarStats {
     /** Top speed (km/h, whole) and its bar (BAR_FLOOR..1) */
     topSpeedKmh: number;
     topSpeedBar: number;
-    /** Acceleration (m/s²) and its bar (BAR_FLOOR..1) */
+    /** Strongest acceleration, in first gear (m/s²), and its bar (BAR_FLOOR..1) */
     accel: number;
     accelBar: number;
     /** Mass (kg) */

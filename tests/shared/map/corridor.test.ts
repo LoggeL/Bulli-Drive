@@ -417,6 +417,51 @@ describe('TerrainShaper: no fill on a cliff face', () => {
     });
 });
 
+describe('TerrainShaper: banks of a corridor', () => {
+    // A road at y = 0 through ground 4 m higher: flat zone 9 m to each side,
+    // then the cut climbs 1 m per `run` metres up to the ground
+    const cut = (run: number, bankSurface = -1) => {
+        const line = straight(-200, 0, 200, 0, () => 0);
+        const n = line.x.length;
+        const shaper = new TerrainShaper(GRID, plane(() => 4), EMBANKMENT_RUN, 0);
+        shaper.addLine({ ...line, run: new Array(n).fill(run), bankSurface: new Array(n).fill(bankSurface) });
+        return shaper;
+    };
+    const index = (x: number, z: number) => ((z - GRID.originZ) / GRID.cellSize) * GRID.cols + (x - GRID.originX) / GRID.cellSize;
+
+    it('climbs at the run of the line instead of the shaper\'s', () => {
+        const { heights, conflicts } = cut(2.5).finish();
+        expect(at(heights, 20, 8)).toBe(0);
+        expect(at(heights, 20, 14)).toBeCloseTo(5 / 2.5, 12);
+        expect(at(heights, 20, -14)).toBeCloseTo(5 / 2.5, 12);
+        // Up at the ground after 9 + 4 · 2.5 = 19 m, where 1 : 1.5 ends at 15 m
+        expect(at(heights, 20, 18)).toBeCloseTo(9 / 2.5, 12);
+        expect(at(heights, 20, 20)).toBe(4);
+        expect(conflicts.count).toBe(0);
+    });
+
+    it('reports the bank surface on the flat zone and the cut slope, not on the ground beyond', () => {
+        const shaper = cut(2.5, SURFACE.concrete);
+        for (const z of [0, 8, -14, 18]) expect(shaper.bankSurface(index(20, z)), `z ${z}`).toBe(SURFACE.concrete);
+        for (const z of [20, -40]) expect(shaper.bankSurface(index(20, z)), `z ${z}`).toBe(-1);
+        expect(cut(2.5).bankSurface(index(20, 14))).toBe(-1);
+    });
+
+    it('leaves a fill unpaved and ends where another corridor cuts deeper', () => {
+        const line = straight(-200, 0, 200, 0, () => 0);
+        const n = line.x.length;
+        const paved = { ...line, run: new Array(n).fill(2.5), bankSurface: new Array(n).fill(SURFACE.concrete) };
+        const fill = new TerrainShaper(GRID, plane(() => -4));
+        fill.addLine(paved);
+        expect(fill.bankSurface(index(20, 14))).toBe(-1);
+        // A road crossing at the same height: its own cut is not paved
+        const crossing = cut(2.5, SURFACE.concrete);
+        crossing.addLine(straight(60, -200, 60, 200, () => 0));
+        expect(crossing.bankSurface(index(60, 14))).toBe(-1);
+        expect(crossing.bankSurface(index(20, 14))).toBe(SURFACE.concrete);
+    });
+});
+
 describe('TerrainShaper: a road climbing a 20 % slope', () => {
     // Built inside each test, not while collecting them: Stryker only
     // activates a mutant while a test runs

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { SURFACE } from '../../../src/shared/map/types.js';
-import { BTN_BOOST, DT, SIM_TUNING as T } from '../../../src/shared/sim/constants.js';
+import { BTN_BOOST, DT } from '../../../src/shared/sim/constants.js';
 import { VEHICLE_CLASSES } from '../../../src/shared/sim/vehicleClasses.js';
 import { WATER_RESET_TICKS } from '../../../src/shared/sim/vehicle.js';
 import { stepVehicle } from '../../../src/shared/sim/world.js';
@@ -9,7 +9,7 @@ import { drive, spawnCar, speedOf } from './helpers.js';
 
 // Surfaces, water and falling out of the map on a map's ground
 // (docs/phase-3-design.md, 7, 8.1 and 8.3). The expectations come from
-// table 8.1 and the drive law of phase 1a by hand, not from the sim's code.
+// table 8.1 and the weight on the wheels by hand, not from the sim's code.
 
 interface GroundOptions {
     height?: (x: number, z: number) => number;
@@ -31,75 +31,86 @@ function groundWorld(options: GroundOptions = {}): SimWorld {
 }
 
 describe('surfaces', () => {
-    it('takes the rolling resistance of sand off the drive: 8.5 - 1.6 · 0.8 m/s² for the Bulli', () => {
-        // From rest at full throttle the drive covers the air and base drag
-        // (phase 1a), so the first tick gains (accel - roll) · DT
-        const firstTick = (surface: number) => {
-            const world = groundWorld({ surface: () => surface });
-            const car = spawnCar(world, 'a', 'bulli', 0, 0, 0);
-            drive(car, world, 1, { throttle: 255 });
+    // Rolling free at 15 m/s for half a second: how much faster a car slows
+    // down than on tarmac (m/s²) is the surface's rolling resistance alone.
+    // The surface is given by the distance ahead of the car and to its left
+    function extraDrag(surface: (ahead: number, left: number) => number, classId: 'bulli' | 'jeep' = 'bulli'): number {
+        const after = (ground: (ahead: number, left: number) => number) => {
+            let at = 0;
+            const world = groundWorld({ surface: (x, z) => ground(z - at, x) });
+            const car = spawnCar(world, 'a', classId, 0, 0, 0, 15);
+            drive(car, world, 30, {}, () => {
+                at = car.state.z;
+            });
             return car.state.vz;
         };
-        expect(firstTick(SURFACE.asphalt)).toBeCloseTo(8.5 * DT, 12);
-        expect(firstTick(SURFACE.sand)).toBeCloseTo((8.5 - 1.6 * 0.8) * DT, 12);
+        return (after(() => SURFACE.asphalt) - after(surface)) / (30 * DT);
+    }
+
+    it('slows a rolling car by the rolling resistance: 1.6 · 0.8 m/s² for the Bulli on sand', () => {
+        // The turning wheels add 2 % to the mass
+        expect(extraDrag(() => SURFACE.sand)).toBeCloseTo(1.6 * 0.8, 1);
+        expect(extraDrag(() => SURFACE.sand, 'jeep')).toBeCloseTo(1.6 * 0.2, 1);
         // Paved surfaces roll freely whatever their grip
-        expect(firstTick(SURFACE.wood)).toBeCloseTo(8.5 * DT, 12);
-        expect(firstTick(SURFACE.concrete)).toBeCloseTo(8.5 * DT, 12);
+        expect(extraDrag(() => SURFACE.wood)).toBeCloseTo(0, 2);
+        expect(extraDrag(() => SURFACE.concrete)).toBeCloseTo(0, 2);
     });
 
-    it('reads the surface under each axle: front on sand, rear on tarmac rolls with half the sand', () => {
-        const c = VEHICLE_CLASSES.bulli.colliderOffset;
-        // Sand for z > 0; the car's centre stands on tarmac at z = -0.3 c,
-        // its front axle at +0.7 c on sand, its rear at -1.3 c on tarmac
-        const world = groundWorld({ surface: (_x, z) => z > 0 ? SURFACE.sand : SURFACE.asphalt });
-        const car = spawnCar(world, 'a', 'bulli', 0, -0.3 * c, 0);
-        drive(car, world, 1, { throttle: 255 });
-        expect(car.state.vz).toBeCloseTo((8.5 - 1.6 * 0.8 / 2) * DT, 12);
+    it('reads the surface under each wheel: the front or the left wheels on sand roll with their share of the load', () => {
+        // Front axle 46 % of the weight (cgFront 0.54), a little more as it slows
+        const front = extraDrag(ahead => ahead > 0 ? SURFACE.sand : SURFACE.asphalt);
+        expect(front).toBeGreaterThan(0.43 * 1.28);
+        expect(front).toBeLessThan(0.52 * 1.28);
+        expect(extraDrag((_ahead, left) => left > 0 ? SURFACE.sand : SURFACE.asphalt)).toBeCloseTo(0.5 * 1.28, 1);
     });
 
     it('scales the tyre forces by the surface and, off paved roads, by the class', () => {
-        // A slide at 20 m/s forward and 8 m/s sideways, no input: the
-        // lateral change of the first tick is the tyre force alone, which
-        // is proportional to the grip (no drive force, so the grip circle is 1)
-        const lateralChange = (surface: number, classId: 'bulli' | 'jeep') => {
+        // Sliding straight sideways at 20 m/s the tyres push with their
+        // sliding friction, proportional to the grip of the ground
+        const push = (surface: number, classId: 'bulli' | 'jeep') => {
             const world = groundWorld({ surface: () => surface });
             const car = spawnCar(world, 'a', classId, 0, 0, 0);
-            car.state.vz = 20;
-            car.state.vx = 8;
+            car.state.vx = 20;
             stepVehicle(car, world);
-            // Yaw 0: left is +x, and the new velocity is set in the old frame
-            return car.state.vx - 8;
+            return 20 - speedOf(car);
         };
-        const asphalt = lateralChange(SURFACE.asphalt, 'bulli');
-        expect(asphalt).toBeLessThan(-0.1);
+        const asphalt = push(SURFACE.asphalt, 'bulli');
+        expect(asphalt / DT / 9.81).toBeGreaterThan(0.7);
         // Grass 0.7 × the Bulli's offroad grip 0.9, concrete 0.97 without it
-        expect(lateralChange(SURFACE.grass, 'bulli') / asphalt).toBeCloseTo(0.7 * 0.9, 9);
-        expect(lateralChange(SURFACE.concrete, 'bulli') / asphalt).toBeCloseTo(0.97, 9);
+        expect(push(SURFACE.grass, 'bulli') / asphalt).toBeCloseTo(0.7 * 0.9, 1);
+        expect(push(SURFACE.concrete, 'bulli') / asphalt).toBeCloseTo(0.97, 1);
         // The jeep keeps all its grip off-road (offroadGrip 1.0)
-        expect(lateralChange(SURFACE.dirt, 'jeep') / lateralChange(SURFACE.asphalt, 'jeep')).toBeCloseTo(0.75, 9);
+        expect(push(SURFACE.dirt, 'jeep') / push(SURFACE.asphalt, 'jeep')).toBeCloseTo(0.75, 1);
     });
 
-    it('lowers the top speed on sand to where the drive equals the rolling resistance', () => {
-        // accel · (1 - (v/vtop)^2.5) = roll: v = vtop · (1 - roll/accel)^0.4
+    it('lowers the top speed on sand, the Bulli\'s far more than the jeep\'s', () => {
         const topSpeed = (classId: 'bulli' | 'jeep') => {
             const world = groundWorld({ surface: () => SURFACE.sand });
             const car = spawnCar(world, 'a', classId, 0, -3000, 0);
-            drive(car, world, 60 * 40, { throttle: 255 });
-            return speedOf(car);
+            drive(car, world, 60 * 60, { throttle: 255 });
+            return speedOf(car) / VEHICLE_CLASSES[classId].topSpeed;
         };
-        const bulli = VEHICLE_CLASSES.bulli, jeep = VEHICLE_CLASSES.jeep;
-        expect(topSpeed('bulli')).toBeCloseTo(bulli.topSpeed * Math.pow(1 - 1.6 * 0.8 / bulli.accel, 1 / T.DRIVE_EXP), 1);
-        expect(topSpeed('jeep')).toBeCloseTo(jeep.topSpeed * Math.pow(1 - 1.6 * 0.2 / jeep.accel, 1 / T.DRIVE_EXP), 1);
+        const bulli = topSpeed('bulli'), jeep = topSpeed('jeep');
+        expect(bulli).toBeGreaterThan(0.62);
+        expect(bulli).toBeLessThan(0.8);
+        expect(jeep).toBeGreaterThan(0.85);
+        expect(jeep).toBeLessThan(0.97);
     });
 
     it('wades through shallow water like soft ground, with grip and drive', () => {
-        const world = groundWorld({ height: () => -0.5, surface: () => SURFACE.water, waterLevel: 0 });
-        const car = spawnCar(world, 'a', 'bulli', 0, 0, 0);
-        drive(car, world, 60, { throttle: 255 });
-        // Drive 8.5 minus the wading drag 3.0 · 0.8 for a second, minus the air drag
-        expect(car.state.vz).toBeGreaterThan(5);
-        expect(car.state.vz).toBeLessThan(8.5 - 3.0 * 0.8 + 0.01);
-        expect(car.state.waterTicks).toBe(0);
+        // The Bulli's rear wheels carry 54 % of it with a grip of 0.55 · 0.9
+        // · 1.25: at most 3.3 m/s², minus the wading drag 3.0 · 0.8; the
+        // jeep drives with all four and barely feels the drag (3.0 · 0.2)
+        const afterTwoSeconds = (classId: 'bulli' | 'jeep') => {
+            const world = groundWorld({ height: () => -0.5, surface: () => SURFACE.water, waterLevel: 0 });
+            const car = spawnCar(world, 'a', classId, 0, 0, 0);
+            drive(car, world, 120, { throttle: 255 });
+            expect(car.state.waterTicks).toBe(0);
+            return car.state.vz;
+        };
+        expect(afterTwoSeconds('bulli')).toBeGreaterThan(2.5);
+        expect(afterTwoSeconds('bulli')).toBeLessThan(6);
+        expect(afterTwoSeconds('jeep')).toBeGreaterThan(2 * afterTwoSeconds('bulli'));
     });
 });
 
@@ -156,8 +167,8 @@ describe('water', () => {
         car.state.y = 5;
         car.state.grounded = false;
         let dryTicks = 0, wetTicks = 0;
-        // Falls 5.6 m to the depth of 0.6 m in √(2 · 5.6 / 20) s = 45 ticks
-        drive(car, world, 70, {}, () => {
+        // Falls 5.6 m to the depth of 0.6 m in √(2 · 5.6 / 9.81) s = 64 ticks
+        drive(car, world, 80, {}, () => {
             if (car.state.y > -0.6) {
                 expect(car.state.waterTicks).toBe(0);
                 dryTicks++;

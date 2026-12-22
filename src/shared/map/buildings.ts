@@ -97,6 +97,8 @@ export function pieceFoundation(piece: KitPieceId): number {
     if (piece === 'landmark_quay_crane') return 3.0;
     return 0.4;
 }
+// Edge tag of paved roads no building fronts on (a flood channel, a runway)
+export const NO_LOTS_TAG = 'noLots';
 // After a dropped lot the next try starts this much further along (m)
 export const LOT_RETRY_STEP = 2;
 // The first lot of a row moves back towards the dropped try before it in
@@ -365,7 +367,7 @@ function sideLots(ctx: LotContext, edge: RoadEdgeData, side: 'left' | 'right', i
  */
 export function placeBuildings(ctx: LotContext): BuildingLot[] {
     const edges = ctx.net.edges
-        .filter(edge => edge.profile.surface === 'asphalt' || edge.profile.surface === 'concrete')
+        .filter(edge => (edge.profile.surface === 'asphalt' || edge.profile.surface === 'concrete') && !edge.def.tags?.includes(NO_LOTS_TAG))
         .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
     const index = new BoxIndex();
     const out: BuildingLot[] = [];

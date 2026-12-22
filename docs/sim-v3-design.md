@@ -25,7 +25,7 @@ Unverändert gelten: `CLAUDE.md` (Testregeln), der Server bleibt autoritativ, `s
 - `wFL, wFR, wRL, wRR`: Raddrehzahl in rad/s, positiv = vorwärts rollend.
 - `rpm`, `gear` (0 = Rückwärtsgang, ab 1 vorwärts), `shiftTicks` (Zugkraftunterbrechung).
 - `skid`: int 0..255, wie stark die Reifen rutschen. Steuert Qualm, Spuren und Quietschen, auch bei fremden Autos.
-- `susp`, `loadX`, `rearGrip`, `betaPrev` sind Zustände der alten Sim. **Nicht in neuem Code benutzen**; der Physik-Teil entfernt oder ersetzt sie.
+- `susp`, `loadX`, `rearGrip`, `betaPrev` der alten Sim gibt es nicht mehr (5.4).
 
 ### 2.3 Räder für Optik und Effekte
 
@@ -88,7 +88,7 @@ Orte und Regeln liegen je Karte in `src/shared/maps/<map>/activities.json`, das 
 - Ein Wrack in Sicht bleibt liegen, bis niemand hinsieht, oder nach 20 s, wenn kein Spieler näher als 70 m ist.
 - Damit die Ampeln zum Server passen, verschiebt der Client beim Betreten des Raums die Shaderzeit. Wellen und Wind springen dabei einmal.
 
-**Für die neue Physik.** Der Fahrer liest `steerLock`, `steerFalloff`, `wheelbase`, `brakeDecel`, `wheelRadius`, `colliderOffset` und `colliderRadius`. Bleiben sie mit gleicher Bedeutung erhalten, sollte er ohne Änderung laufen. Geprüft ist er nur mit der bisherigen Physik; nach dem Zusammenführen `npx vitest run tests/shared/traffic tests/server/traffic` ausführen.
+**Für die neue Physik.** Der Fahrer liest `steerLock`, `steerFalloff`, `wheelbase`, `brakeDecel`, `wheelRadius`, `colliderOffset` und `colliderRadius`. Ihre Bedeutung ist gleich geblieben, nur die Werte sind andere. Geändert hat sich eine Stelle im Fahrer: Der Pedalweg beim Bremsen folgt jetzt aus `brakeDecel` (`BRAKE_GAIN`), weil die neuen Autos mit 11–13 statt 18–24 m/s² bremsen. Mit der neuen Physik geprüft auf allen vier Karten: keine Wandkontakte, keine Berührung.
 
 ### 5.2 Aktivitäten
 
@@ -133,3 +133,157 @@ Die Schwellen im Repo stammen aus der bisherigen Physik (Schwerkraft 15).
 - Die Probefahrten nutzen einen einfachen Fahrer. Auf dem Eis des Alpenpasses schafft er die Driftzonen nur mit Geländewagen und Pickup, dort beruhen die Schwellen auf diesen beiden.
 - Rekorde gelten, solange der Raum besteht.
 - Blitzer, Tempozone und Zeitfahrt rechnen auf Client und Server getrennt. Nach einer Korrektur der Vorhersage können Anzeige und Rekord um eine Stelle abweichen.
+
+### 5.3 Karte Bulli Bay (mapVersion 5)
+
+**Ziel.** Zwischen den alten Straßen lag viel leeres Hügelland. Jetzt führen dort Rundkurse, Abkürzungen und Sprünge hindurch. Das Netz wächst von 19 auf 25,8 km. Alle Knoten sind ebenerdig, es gibt weiterhin keine Brücken.
+
+Koordinaten in m: +x Osten, +z Süden. Yaw 0 zeigt nach Süden, π/2 nach Osten.
+
+#### Neue Orte
+
+| Ort | Kanten | Verlauf (x, z) | Belag, Breite | Charakter |
+| --- | --- | --- | --- | --- |
+| Mission Channel | `channel-1` bis `channel-4`, `oak-creek` | (-553, 246) → (112, 268) → (274, 249) | Beton 9 m, danach Schotter 8 m | trockener Kanal am Südrand von Downtown, Vollgas, 0,83 km ohne enge Kurve |
+| Granite Quarry | `quarry-haul`, Boden um (300, 245) | (587, 240) → (459, 236) | Schotter 8 m | freie Fläche auf y 15,5, Stufen im Fels, Rutsche von der Kante (458, 244) auf y 46,5 nach Westen hinab |
+| Old Bay Airfield | `runway-1`, `runway-2`, `taxiway` | (-528, -382) → (-184, -382) | Asphalt 24 m | 344 m Landebahn, Vorfeld aus Beton um (-356, -326), zwei Hangars |
+| Skyline Grade | `skyline-1` | (532, -744) → (230, -847) | Asphalt 11 m | Serpentinen bis Radius 16 m, 12 % Gefälle, Driftstrecke mit 30-60 km/h |
+| Skyline Drive | `skyline-2`, `skyline-3` | (230, -847) → (-737, -895) | Asphalt 11 m | schnelle Bögen über dem Meer, 110-150 km/h |
+| Rattlesnake Canyon | `rattlesnake` | (25, -525) → (196, -845) | Schotter 8 m | Schlucht, 15 % Steigung, 60-90 km/h |
+| Backridge Trail | `backridge` | (890, 46) → (701, -777) | Schotter 8 m | hinter dem Grat zum Aussichtspunkt, drei Kuppen, 16 % |
+| County Road | `county-1`, `county-2`, `foundry-south` | (-627, 846) → (-20, 802) → (540, 700) | Asphalt 9 m | Landstraße von der Steilküste zur Ranch, 100-150 km/h |
+| Knoll Cut | `knoll-cut` | (650, 450) → (862, 420) | Erde 6 m | Abkürzung über den Hügel |
+| Lighthouse Track | `light-track` | (-455, 620) → (-647, 663) | Sand 7 m | versteckt am Fuß der Klippe, endet am Leuchtturm |
+
+Von weitem sichtbar sind die Hangars (-388, -291) und (-352, -291), zwei Lichtmasten am Flugplatz und der Wasserturm der Ranch (345, 765).
+
+#### Rundkurse
+
+Gefahren mit den Rennbots (mittel, je 8 Startwerte, bisherige Physik). Alle ohne Reset.
+
+| Rundkurs | Länge | Bulli | Sport | Jeep |
+| --- | --- | --- | --- | --- |
+| Küste, Downtown, Canyon Road, Ridge Road, Skyline | 4,85 km | 142 s | 130 s | 141 s |
+| Flugplatz, Chaparral, Coyote Trail, Rattlesnake, Küste | 3,16 km | 104-112 s | 95 s | 101 s |
+| County Road, Oak Canyon, Hafen | 1,76 km | 56 s | 51 s | 55 s |
+| Südküste, County Road, Wharf, Docks | 1,66 km | 59 s | 53 s | 58 s |
+| Ranch, Knoll Cut | 1,08 km | 44 s | 39 s | 41 s |
+
+`tests/shared/map/bulliBayRoads.test.ts` prüft, dass alle fünf geschlossen bleiben.
+
+#### Freie Sprünge
+
+Gerechnet als Wurfparabel mit 9,81 m/s² ohne Federung und Luftwiderstand. „Aufprall" ist die Geschwindigkeit senkrecht zum Boden.
+
+| Sprung | Rampe (x, z), Richtung | Tempo | Weite | Aufprall |
+| --- | --- | --- | --- | --- |
+| `canal-leap`, über den Kanal, Anlauf auf der 3rd Avenue | (-310, 223,5), Süden (yaw 0) | 100-130 km/h | 35-55 m | 7-8 m/s |
+| `quarry-kicker`, aus dem Steinbruch | (293, 246), Westen (yaw -π/2) | 80-130 km/h | 24-54 m | 7-9 m/s |
+| `dune-leap`, die Dünen hinab | (-664, -586), Süden (yaw 0) | 60-130 km/h | 20-78 m | 6-10 m/s |
+| `chaparral-flat`, versetzt | (-110, -656), Westen (yaw -π/2) | 60-130 km/h | 12-42 m | 4-7 m/s |
+
+`canal-leap` verlangt Tempo. Bei 60 km/h landet das Auto im Kanal, bei 80 km/h schlägt es mit rund 20 m/s in die Gegenböschung. `chaparral-flat` stand vorher bei (-146, -644). Dort endete der Flug mit echter Schwerkraft ab 110 km/h in einem Gegenhang.
+
+#### Kuppen
+
+Ab dem genannten Tempo wird das Auto bei 9,81 m/s² leicht. Die Kuppen wirken in beiden Richtungen.
+
+| Kuppe | Station | Ort (x, z) | leicht ab |
+| --- | --- | --- | --- |
+| Skyline Drive | `skyline-3` 350 | (-152, -859) | 120 km/h |
+| County Road West | `county-1` 555 | (-96, 796) | 122 km/h |
+| County Road Ost | `county-2` 195 | (173, 791) | 120 km/h |
+| Backridge Trail | `backridge` 70, 130, 372 | (889, -24), (879, -83), (852, -322) | 111 km/h (schärfste) |
+| Canyon Road Ost | `canyon-8` 48 | (847, 53) | 99 km/h |
+| Chaparral Trail | `chaparral-trail` 80, `chaparral-trail-1b` 45, 100 | (-140, -422), (-234, -499), (-276, -535) | 95 km/h |
+| Küstenstraße | `pch-cliff-4` 118 | (-582, -486) | 91 km/h |
+
+#### Vorschläge für Aktivitäten
+
+- Driftzone auf Skyline Grade, Tempozone im Mission Channel und auf dem Skyline Drive, Blitzer auf der Landebahn.
+- Sprünge an den drei neuen Rampen, Zeitfahrt auf dem Rundkurs Flugplatz-Rattlesnake.
+- Werbetafel oder Radkappe im Steinbruch, am Leuchtturm und im Rattlesnake Canyon.
+- Noch mehr als 300 m ohne Aktivität: um (196, -845) von `skyline-1` bis `skyline-3` samt oberem Rattlesnake Canyon sowie `backridge` bei (861, -251). Bis dort etwas steht, schlägt `tests/tools/activities.test.ts` für Bulli Bay fehl.
+
+#### Erweiterungen des Kartenformats
+
+Alle sind optional. Die drei anderen Karten backen byte-gleich.
+
+| Feld | Datei | Wirkung |
+| --- | --- | --- |
+| `bank` {`run`, `surface`} | Profil in `roads.json` | flache, fahrbare Böschung neben der Straße, auf Wunsch befestigt |
+| `terraces` | `base.json` | Stufen und Felsbänder in einem Polygon |
+| `relief` | `base.json` | zusätzliche Rippen und Senken in einem Polygon |
+| `rockSlope` | `base.json` | Neigung, ab der Fels erscheint |
+| Tag `noTraffic` | Kante | der Verkehr legt dort keine Spuren an |
+| Tag `noLots` | Kante | keine Gebäude an der Straße |
+
+Wilde Pflanzen wachsen nicht auf Beton, Asphalt und Schotter. Palmen im Gehweg sind davon ausgenommen.
+
+#### Hinweise für die Integration
+
+- **Optik des Bodens.** Betonzellen außerhalb der Straßen (Böschungen des Kanals) zeichnet der Client als braune Erde, Schotter (Steinbruch) sehr dunkel. Beides liegt in `src/client/world`.
+- **Physik.** Kuppen und Sprünge sind für 9,81 m/s² geplant und mit der bisherigen Physik (15) gefahren. Nach dem Wechsel `tests/shared/sim/mapCrests.test.ts` und die Schwellen der Aktivitäten neu bestimmen.
+- **Coyote Trail.** Die schnelle Kurve bergab ist jetzt weiter (Radius 144 statt 101 m). Der Käfer kam vorher in 11 von 16 Fahrten ab, jetzt in keiner, der Bulli noch in 2 von 16.
+- **Bestenlisten.** Fünf Strecken haben eine neue `trackVersion`, ihre alten Geister gelten nicht mehr. Nur Downtown Loop ist unverändert.
+
+### 5.4 Physik
+
+**Modell.** Das Auto ist ein Starrkörper mit sechs Freiheitsgraden auf vier Rädern. Eigener Code in `src/shared/sim`, ohne Bibliothek, 60 Ticks mit je 4 festen Teilschritten.
+
+| Datei | Aufgabe |
+| --- | --- |
+| `vehicle.ts` | Anlegen, Aufsetzen, Zurücksetzen, Reihenfolge eines Ticks |
+| `rig.ts` | Arbeitswerte je Auto (Achsen, Trägheit, Räder). **Kein Zustand:** Alles darin folgt aus `VehicleState`, sonst wäre das Nachrechnen im Client nicht bitgleich |
+| `suspension.ts`, `ground.ts` | Strahl je Rad entlang der Hochachse, Feder, Dämpfer (Druck 0,75, Zug 1,25), Anschlagpuffer, Stabilisator, Stufen |
+| `tire.ts` | Längs- und Querschlupf mit gemeinsamem Reibkreis, Lastabhängigkeit, Raddrehzahl (implizit), Haltereibung im Stand |
+| `drivetrain.ts` | Drehmoment, vier Gänge und Rückwärtsgang, Motorbremse, Sperre, Boost als Schub |
+| `air.ts` | Luftwiderstand, Abtrieb, Lage im Sprung |
+| `hull.ts` | Karosserie am Boden, Überschlag, Aufrichten |
+| `assists.ts` | Lenkeinschlag, Gegenlenken, Schleuderschutz |
+| `gameplay.ts` | Boost-Meter, Boost-Pads, Reset |
+| `collision.ts`, `contact.ts` | Wände und Auto gegen Auto: Kreismodell wie bisher, die Impulse wirken am Kontaktpunkt auf den Starrkörper |
+
+**Fahrhilfen.** Ab 3–6 m/s lenken die Räder nur so weit ein, wie die Reifen folgen. Rutscht die Hinterachse, drehen sie in die Fahrtrichtung. Gemessen wird der Schräglauf der **Hinterachse**, nicht der Schwimmwinkel am Schwerpunkt: Der liegt in einer engen langsamen Kurve schon ohne Rutschen bei 10°. ABS und Traktionshilfe sind Schlupfgrenzen im Reifen. `touch` hilft stärker als `standard`.
+
+**In der Luft.** Ohne Eingabe bleibt der Drehimpuls erhalten. Lenken dreht die Nase, mit Handbremse rollt das Auto, Bremsen senkt die Nase. Gas richtet das Auto an der Flugbahn aus, auch seitlich, sonst landet es nach einer schräg genommenen Kante quer.
+
+**Überschlag.** Ein Auto kann umkippen und rutscht dann aus. Liegt es 1,5 s lang fast still auf der Seite oder dem Dach, richtet es sich sanft auf. Gelingt das nicht (eingeklemmt), wird es nach gut 4 s zurückgesetzt.
+
+**Messwerte** (`npx tsx scripts/sim-drive.ts`, trockener Asphalt, Profil `standard`):
+
+| | Bulli | Pritsche | 356 | Käfer | Typ 181 |
+| --- | --- | --- | --- | --- | --- |
+| 0–100 km/h | 7,6 s | 8,0 s | 5,1 s | 6,8 s | 7,3 s |
+| Topspeed (Ziel) | 49,6 (50) | 46,7 (47) | 54,8 (55) | 47,8 (48) | 48,8 (49) m/s |
+| mit Boost | 70 | 67 | 75 | 68 | 69 m/s |
+| 100–0 km/h | 34,1 m | 33,8 m | 28,9 m | 31,5 m | 33,9 m |
+| quer bei 20 / 40 m/s, Mittel | 0,99 / 1,09 g | 0,99 / 1,07 g | 1,20 / 1,32 g | 1,13 / 1,19 g | 1,03 / 1,10 g |
+| Rollen in der Kurve bei 40 m/s | 8,6° | 4,4° | 2,7° | 5,6° | 7,4° |
+| Rollen im harten Slalom | 12,5° | 6,5° | 3,5° | 7,3° | 10,3° |
+
+Der Bulli bleibt in jeder Kurve und im Slalom auf den Rädern. Rutscht er quer gegen einen Bordstein, kippt er etwa ab 10 m/s. Auf 50 % Steigung steht jedes Auto still (unter 1 cm in 10 s).
+
+**Kosten** (`npm run perf:sim`, 32 Autos je Tick, gleiche Last auf dem Rechner):
+
+| | alte Physik | sim v3 |
+| --- | --- | --- |
+| Ebene | 0,076 ms | 0,30–0,35 ms |
+| Bulli Bay, Mittel | 0,08–0,09 ms | 0,16–0,18 ms |
+| Bulli Bay, p99 | 0,17–0,21 ms | 0,47–0,50 ms |
+
+Auf einem Handy ist das nicht gemessen.
+
+**Netz.** Der Datensatz fremder Autos hat 38 statt 41 Byte (`COMPACT_BYTES`). `decodeRemoteState(car, out, params)` braucht die Parameter der Klasse und setzt die Raddrehzahlen so, dass die Räder mitrollen. Toleranzen (`MATCH`) und Bildausgleich umfassen `pitch` und `roll`. Über ±90° `pitch` springen die Euler-Winkel. Die Interpolation übernimmt dort die neue Lage, statt das Auto durch falsche Zwischenlagen zu drehen.
+
+**Tests.** `rigidBody`, `suspension`, `tires`, `drivetrain`, `driving` und `handling` prüfen gegen unabhängige Rechnungen: Wurfparabel, Energie, Radlasten, Lastverlagerung, Bremsweg, Kippgrenze. `dynamics.test.ts` ist darin aufgegangen; der Test des Drift-Kicks entfällt, weil es den Kick nicht mehr gibt. Die Goldens sind neu erzeugt.
+
+**Was andere Teile wissen müssen.**
+
+- **Modell gegen Sim-Räder.** `x, z` ist der Schwerpunkt. Die Vorderachse der Sim liegt `cgFront · wheelbase` davor, die des Modells `z · MODEL_SCALE`. Damit die gezeichneten Räder auf den Sim-Rädern stehen, muss das Modell nach vorn (Bulli +0,12 m, Käfer +0,05 m) oder nach hinten (Pritsche −0,05 m, 356 −0,02 m, Typ 181 −0,10 m).
+- **Autos von außen bewegen.** Wer `vx, vz` selbst setzt (Testhaken, Aufsetzen mit Tempo), ruft danach `matchWheels(state, params)` auf. Sonst stehen die Räder und das Auto bremst.
+- **`driftKick`** meldet keinen Impuls mehr, sondern wie viel Boost der beendete Drift gebracht hat (0..1).
+- **Entfernt:** `integrateForces`, `stepVertical`, `effectiveSuspension`, `driftKickTier`, `driftKickSpeed`, `supportHeight`.
+- **Schwerkraft 9,81 statt 15.** Sprünge gehen weiter, scharfe Kuppen heben ab etwa 90 km/h ab. `G_TIRE`, `G_SLOPE` und `DRIVE_EXP` liest die Sim nicht mehr, nur noch `race/racingLine.ts` und `map/drivability.ts`.
+
+**Offen: Rennen und Streckenprüfung.** Rennlinie, Fahrbarkeit und Kartenprüfung rechnen noch mit dem alten Modell. Rot sind deshalb `tests/shared/race`, `tests/shared/map/drivability`, `tests/shared/map/multiMap`, `tests/tools/map` (`bulliBay`, `driveTrack`, `validateMap`), `tests/server/timeTrial` und sechs Fälle in `tests/server/raceRoom`. Bei der Abstimmung fallen auch echte Kartenfehler an: sieben Kurven, die für ihre Entwurfsgeschwindigkeit nun knapp zu eng sind, und Sprünge, deren Landung bei 130 km/h weiter liegt als die 60 m, die frei gehalten werden.

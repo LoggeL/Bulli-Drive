@@ -43,48 +43,56 @@ const p = (key: keyof AssistSettings, min: number, max: number, step?: number, d
 // panel, profile values the local car's assist profile)
 const FOLDERS: [string, Knob[]][] = [
     ['Antrieb', [
-        c('accel', 4, 16, 0.1), c('topSpeed', 35, 65, 0.5), c('brakeDecel', 10, 30, 0.5),
-        g('ENGINE_BRAKE', 0, 4, 0.1), g('C_AIR', 0, 0.002, 0.00005), g('DRIVE_EXP', 1, 4, 0.1)
+        c('accel', 4, 16, 0.1), c('topSpeed', 35, 65, 0.5), c('brakeDecel', 5, 20, 0.5),
+        c('gear1', 0.15, 0.6, 0.01), c('gear2', 0.25, 0.8, 0.01), c('gear3', 0.4, 1, 0.01), c('gear4', 1, 1.3, 0.01),
+        c('gearChange', 0, 40, 1), g('ENGINE_BRAKE', 0, 0.6, 0.01), g('ENGINE_INERTIA', 0, 0.5, 0.01),
+        g('WHEEL_INERTIA', 0.4, 4, 0.1), g('DIFF_LOCK', 0, 0.45, 0.01), g('ROLL', 0, 1, 0.01)
     ]],
     ['Reifen', [
-        c('gripFront', 1, 3.5, 0.05), c('gripRear', 1, 3.5, 0.05),
+        c('gripFront', 0.6, 2.5, 0.01), c('gripRear', 0.6, 2.5, 0.01),
         c('slipPeakFront', 3, 12, 0.1, true), c('slipPeakRear', 3, 12, 0.1, true),
         c('slideFront', 0.5, 1, 0.01), c('slideRear', 0.5, 1, 0.01), c('aeroGrip', 0, 0.6, 0.01),
-        g('GRIP_CIRCLE', 0, 1, 0.01)
+        g('SLIP_RATIO_PEAK', 0.04, 0.3, 0.005), g('LOAD_SENSITIVITY', 0, 0.4, 0.01),
+        c('offroadGrip', 0.5, 1.2, 0.01), c('offroadDrag', 0, 2, 0.05)
     ]],
     ['Lenkung', [
         c('steerLock', 25, 40, 0.5, true), c('steerFalloff', 10, 25, 0.5),
-        g('STEER_RATE_IN', 1, 10, 0.1), g('STEER_RATE_OUT', 1, 10, 0.1)
+        g('STEER_RATE_IN', 1, 10, 0.1), g('STEER_RATE_OUT', 1, 10, 0.1), g('STEER_RATE_FADE', 10, 200, 1),
+        g('STEER_SLIP_MAX', 0.6, 2, 0.01)
     ]],
     ['Drift', [
-        c('handbrakeGrip', 0.3, 0.7, 0.01), g('HB_DECEL', 0, 10, 0.1), g('HB_RECOVER_TIME', 0.1, 0.6, 0.01),
-        g('LOAD_GAIN', 0, 1.5, 0.05), g('driftReleaseKick', 0, 5, 0.1)
+        g('HANDBRAKE', 0, 4, 0.1), g('DRIFT_FILL', 0, 1, 0.01), c('driftFill', 0, 2, 0.05)
     ]],
     ['Assists', [
-        p('counterSteer', 0, 1, 0.01), p('spinGuardAngle', 20, 60, 0.5, true),
-        g('K_SPIN', 0, 40, 0.5), g('K_BD', 0, 15, 0.1), g('yawDampHigh', 0, 5, 0.1)
+        p('counterSteer', 0, 1.2, 0.01), p('spinGuardAngle', 10, 60, 0.5, true), p('tractionSlip', 0.5, 6, 0.1),
+        g('SELF_ALIGN', 0, 1.6, 0.01), g('ABS_SLIP', 0.5, 4, 0.1),
+        g('K_SPIN', 0, 40, 0.5), g('K_BD', 0, 15, 0.1), g('YAW_DAMP_HIGH', 0, 5, 0.1)
     ]],
     ['Boost', [
         g('BOOST_ACCEL', 6, 16, 0.1), g('BOOST_ADD', 0, 35, 0.5), g('BOOST_DRAIN', 0.1, 1, 0.01),
-        g('DRIFT_FILL', 0, 1, 0.01), g('AIR_FILL', 0, 0.5, 0.01)
+        g('AIR_FILL', 0, 0.5, 0.01)
     ]],
     ['Kollision', [
         c('restitutionWall', 0, 0.5, 0.01), g('WALL_FRICTION', 0, 0.5, 0.01),
         g('CAR_RESTITUTION', 0, 0.6, 0.01), g('CAR_FRICTION', 0, 0.6, 0.01), c('massRatioCap', 1, 4, 0.05),
-        g('CONTACT_DOMEGA_CAP', 0.5, 6, 0.1)
+        g('CONTACT_DOMEGA_CAP', 0.5, 6, 0.1), g('CONTACT_SPIN_MAX', 2, 9, 0.5), g('CONTACT_TILT_MAX', 0, 6, 0.1), g('BUMPER_HEIGHT', 0.2, 1, 0.01),
+        g('HULL_FRICTION', 0, 1, 0.01)
     ]],
-    ['Federung und Luft', [
-        g('SUSP_FREQ', 0.8, 4, 0.05), g('SUSP_DAMPING', 0.2, 1.5, 0.05), g('SUSP_TRAVEL', 0.05, 0.5, 0.01),
-        g('SUSP_LIFT', 0, 0.1, 0.005), g('FLANK_FROM', 0, 1, 0.05), g('FLANK_FULL', 0.05, 2, 0.05),
-        g('AIR_YAW_RESPONSE', 0, 10, 0.1), g('AIR_ALIGN', 0, 6, 0.1)
+    ['Federung', [
+        c('suspFreq', 0.8, 4, 0.05), c('suspDamping', 0.1, 1.2, 0.01), c('suspTravel', 0.08, 0.4, 0.01),
+        c('antiRollFront', 0, 1.5, 0.05), c('antiRollRear', 0, 1.5, 0.05),
+        g('SUSP_BUMP', 0.2, 2, 0.05), g('SUSP_REBOUND', 0.2, 2, 0.05), g('BUMP_FROM', 0.2, 0.9, 0.01), g('BUMP_STIFFNESS', 0, 20, 0.5)
+    ]],
+    ['Luft', [
+        g('AIR_PITCH', 0, 6, 0.1), g('AIR_YAW', 0, 6, 0.1), g('AIR_ROLL', 0, 6, 0.1), g('AIR_RATE_MAX', 0, 4, 0.1), g('AIR_ROLL_RATE_MAX', 0, 6, 0.1)
     ]],
     ['Fahrwerk', [
-        c('mass', 600, 3000, 10), c('wheelbase', 1.6, 3.6, 0.05), c('cgFront', 0.35, 0.65, 0.01),
-        c('cgHeight', 0.3, 1.2, 0.05), c('yawRadius', 0.8, 2, 0.05), c('driftFill', 0, 2, 0.05)
+        c('mass', 600, 3000, 10), c('cgFront', 0.35, 0.65, 0.01),
+        c('cgHeight', 0.3, 1.2, 0.01), c('yawRadius', 0.8, 2, 0.01)
     ]]
 ];
 // Global values in the top folder; the rest is listed under "Alle globalen"
-const TOP_GLOBALS: Knob[] = [g('gripScale', 0.8, 1.6, 0.01), g('GRAVITY', 8, 30, 0.5)];
+const TOP_GLOBALS: Knob[] = [g('gripScale', 0.8, 1.6, 0.01), g('GRAVITY', 5, 20, 0.1)];
 const ANGLE_GLOBALS = new Set<string>(['BETA_DAMP_FROM']);
 
 // Live values of the local car, written once per tick
