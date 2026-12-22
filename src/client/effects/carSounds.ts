@@ -145,6 +145,12 @@ export function impactSound(speed: number): HitMix | null {
     return { name: 'crash', level: Math.min(0.9, 0.6 + 0.02 * (speed - 11)), rate: Math.max(0.85, 1.05 - (speed - 11) * 0.012) };
 }
 
+/** What a wheel sounds like that takes a kerb at a speed (m/s, up or down); null: it rolls up quietly. */
+export function kerbSound(speed: number): HitMix | null {
+    if (speed < 0.25) return null;
+    return { name: 'kerb', level: Math.min(0.34, 0.05 + 0.085 * speed), rate: Math.max(0.9, 1.12 - 0.05 * speed) };
+}
+
 /** Loudness of a suspension strut that is pushed in at a speed (m/s). */
 export function strutThump(speed: number): number {
     return speed < 0.9 ? 0 : Math.min(0.4, (speed - 0.9) * 0.16);

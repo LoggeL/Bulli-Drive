@@ -43,6 +43,7 @@ const { models } = await import('../../src/client/assets/gameModels.js');
 const { CarModel } = await import('../../src/client/vehicle/CarModel.js');
 const { CarPose } = await import('../../src/client/vehicle/carPose.js');
 const { archTravel, MODEL_SCALE } = await import('../../src/client/vehicle/GltfCarBody.js');
+const { DrawnRoads, setDrawnRoads } = await import('../../src/client/world/drawnRoads.js');
 
 const sport = createVehicleParams('sport');
 const RADIUS = 0.326 * MODEL_SCALE.sport;
@@ -143,6 +144,73 @@ describe('the model on the pose of the sim', () => {
         // The same way rolled: angle times radius
         expect(spin('wheel_fl') * RADIUS).toBeCloseTo(1 * sport.wheelRadius, 6);
         expect(spin('wheel_rl')).toBeCloseTo(0, 9);
+    });
+
+    it('puts its own wheels onto a drawn kerb: hubs, contact points, shadow, up to where one sees it', () => {
+        // A sidewalk 0.15 m high right of x = 0, the car along it with its right wheels up
+        const slab = { positions: [-3, 0.15, -20, 0, 0.15, -20, 0, 0.15, 20, -3, 0.15, 20], index: [0, 1, 2, 0, 2, 3] };
+        const world = createGroundWorld(() => 0);
+        const ride = (distance: number) => {
+            const model = new CarModel(0x445566, 'sport');
+            const pose = new CarPose('sport', sport);
+            pose.fromPose({ x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, scale: 1 });
+            pose.probe(sport, world);
+            model.rideKerbs(pose, world, 1 / 60, distance);
+            model.setPose(pose);
+            model.updateFrame(1 / 60, 0, null);
+            model.group.updateMatrixWorld(true);
+            return { model, pose, hubs: Object.keys(PIVOTS).map(name => model.group.getObjectByName(name)!.getWorldPosition(new THREE.Vector3())) };
+        };
+        setDrawnRoads(new DrawnRoads([slab]));
+        try {
+            const { model, hubs, pose } = ride(0);
+            hubs.forEach((hub, i) => {
+                const under = i % 2 === 1 ? 0.15 : 0;
+                // (measured along the leaning body: some mm)
+                expect(Math.abs(hub.y - under - RADIUS), `wheel ${i}`).toBeLessThan(0.006);
+                expect(Math.abs(model.contactPoint(i, new THREE.Vector3()).y - under), `wheel ${i}`).toBeLessThan(0.004);
+            });
+            // The shadow's plane: half a kerb up in the middle, not "in the air"
+            expect(model.group.position.y).toBeCloseTo(0.075, 3);
+            expect(model.airHeight).toBe(0);
+            expect(new THREE.Vector3(1, 0, 0).applyQuaternion(model.group.quaternion).y).toBeCloseTo(-Math.sin(Math.atan(0.15 / (1.306 * MODEL_SCALE.sport))), 2);
+            expect(pose.roll).toBeLessThan(-0.08);
+            // Too far away to see: not even looked up
+            const lookup = vi.spyOn(DrawnRoads.prototype, 'wheelLift');
+            expect(ride(500).hubs[1].y).toBeCloseTo(RADIUS, 6);
+            expect(lookup).not.toHaveBeenCalled();
+            lookup.mockRestore();
+        } finally {
+            setDrawnRoads(null);
+        }
+        expect(ride(0).hubs[1].y).toBeCloseTo(RADIUS, 6);
+    });
+
+    it('moves the wheels up in their arches while the body still comes after', () => {
+        const slab = { positions: [-3, 0.1, -20, 0, 0.1, -20, 0, 0.1, 20, -3, 0.1, 20], index: [0, 1, 2, 0, 2, 3] };
+        setDrawnRoads(new DrawnRoads([slab]));
+        try {
+            const world = createGroundWorld(() => 0);
+            const model = new CarModel(0x445566, 'sport');
+            const pose = new CarPose('sport', sport);
+            // Beside the sidewalk, a frame later in the middle of it
+            for (const x of [5, -1.5]) {
+                pose.fromPose({ x, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, scale: 1 });
+                pose.probe(sport, world);
+                model.rideKerbs(pose, world, 1 / 60);
+                model.setPose(pose);
+                model.updateFrame(1 / 60, 0, null);
+                pose.jumped = false;
+            }
+            model.group.updateMatrixWorld(true);
+            expect(pose.position.y).toBeLessThan(0.03);
+            for (const name of Object.keys(PIVOTS)) {
+                const hub = model.group.getObjectByName(name)!.getWorldPosition(new THREE.Vector3());
+                expect(Math.abs(hub.y - 0.1 - RADIUS), name).toBeLessThan(0.006);
+            }
+        } finally {
+            setDrawnRoads(null);
+        }
     });
 
     it('lets the tyre give at the end of the arch instead of going through the fender', () => {

@@ -28,6 +28,8 @@ export interface VehicleHost {
     group: THREE.Group;
     // Lamps of the model (CarModel.setDriveState)
     setDriveState?(speed: number, steerAngle: number, braking: boolean, reversing: boolean): void;
+    // Raises the pose onto the drawn kerbs; how hard a wheel hit one (CarModel.rideKerbs)
+    rideKerbs?(pose: CarPose, world: SimWorld, dt: number): number;
     // Body and wheels in the sim's pose (CarModel.setPose)
     setPose?(pose: CarPose): void;
     carType: string;
@@ -56,6 +58,8 @@ export interface FrameEvents {
     gearShift: number;
     // The body scraping over the ground (m/s), 0 = not
     scrape: number;
+    // How hard a wheel took a kerb (m/s up or down, vehicle/kerbRide.ts), 0 = none
+    kerb: number;
 }
 
 export function assistProfileForDevice(): AssistProfile {
@@ -77,7 +81,7 @@ export class LocalVehicle {
     readonly events: FrameEvents = {
         wallImpact: 0, wallX: 0, wallZ: 0, carImpact: 0, landedImpact: 0,
         boostStarted: false, driftTier: 0, driftKick: 0, boostPadTriggered: false, boostPadId: '', surface: 0, reset: false,
-        gearShift: -1, scrape: 0
+        gearShift: -1, scrape: 0, kerb: 0
     };
     // Counters for the e2e hook
     ticks = 0;
@@ -193,7 +197,7 @@ export class LocalVehicle {
             this.alpha = this.loop.advance(dt, lag => this.tick(host, now - lag * 1000));
             this.simMsTotal += performance.now() - start;
         }
-        this.applyPose(host);
+        this.applyPose(host, dt);
     }
 
     /** Online: the ticks due by now, then the inputs out. Also called from a timer between frames. */
@@ -214,6 +218,7 @@ export class LocalVehicle {
         ev.boostPadId = '';
         ev.gearShift = -1;
         ev.scrape = 0;
+        ev.kerb = 0;
         this.hintChanged = false;
     }
 
@@ -317,13 +322,14 @@ export class LocalVehicle {
         if (this.resetHint && !hadHint) this.hintChanged = true;
     }
 
-    private applyPose(host: VehicleHost): void {
+    private applyPose(host: VehicleHost, dt: number): void {
         const prev = this.prev;
         const curr = this.car.state;
         // A correction of the prediction fades out instead of jumping
         const look = this.look;
         look.fromTicks(prev, curr, this.alpha, this.net?.offset ?? null);
         look.wheelsFromTicks(this.prevTravel, this.car.wheels, this.alpha, this.world);
+        this.events.kerb = Math.max(this.events.kerb, host.rideKerbs?.(look, this.world, dt) ?? 0);
         const pose = this.pose;
         pose.x = look.position.x;
         pose.y = look.position.y;

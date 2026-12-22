@@ -169,7 +169,7 @@ export class MapWorld {
     private readonly terrainTextures: TerrainTextures;
     private readonly terrainMaterial: THREE.Material;
     private readonly seaMesh: THREE.Mesh | null = null;
-    private readonly roads: Roads;
+    readonly roads: Roads;
     private readonly chunked: ChunkedMesh[] = [];
     private readonly heights: THREE.DataTexture | null = null;
     private readonly cover: GroundCover | null = null;

@@ -165,6 +165,7 @@ export function updateRemoteCars(dt: number, now: number, alpha: number): void {
     const renderTick = netDriver.clock.ready ? netDriver.clock.serverTickAt(now) - delay.delay : -1;
     let anyExtrapolated = false;
     const step = Math.max(0, dt) * 1000 / BLEND_MS;
+    const world = currentSimWorld(), eye = state.camera?.position;
     for (const id in state.remotePlayers) {
         const remote = state.remotePlayers[id] as unknown as Bulli;
         const view = viewOf(id);
@@ -228,9 +229,10 @@ export function updateRemoteCars(dt: number, now: number, alpha: number): void {
         // Traffic far off is not drawn on phones (net/trafficCars.ts)
         car.visible = remote.bodyGroup.visible && remote.group.visible;
         // The wheels stand where the ground is under this pose
-        car.wheels = look.probe(car.params, currentSimWorld());
+        car.wheels = look.probe(car.params, world);
         for (const wheel of car.wheels) (wheel as WheelContact).slip = wheel.contact ? car.skid / 255 : 0;
         estimateWheelSpeeds(car.speed, car.skid, input, car.params, look.scale, look.wheelSpeed);
+        remote.rideKerbs(look, world, dt, car.visible && eye ? eye.distanceTo(look.position) : Infinity);
         remote.setPose(look);
         remote.angle = look.yaw;
         remote.speed = car.speed / 60;

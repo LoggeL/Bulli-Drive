@@ -10,6 +10,7 @@ const { CarEffects, dustOf, GROUND_LOOK, markOf, smokeOf, sunlight } = await imp
 const { effectDetail } = await import('../../src/client/effects/carEffects.js');
 const { puffPool, SPRITE } = await import('../../src/client/effects/puffs.js');
 const { markRing } = await import('../../src/client/effects/tyreMarks.js');
+const { DrawnRoads, setDrawnRoads } = await import('../../src/client/world/drawnRoads.js');
 const { WORLD_UNIFORMS } = await import('../../src/client/render/look.js');
 
 // What a car throws up and leaves behind (effects/tyreEffects.ts), with a
@@ -101,6 +102,29 @@ describe('CarEffects', () => {
         for (let slot = 0; slot < ring.used; slot++) sides.add(Math.sign(ring.position[slot * 12]));
         expect([...sides].sort()).toEqual([-1, 1]);
         expect(inTheAir().count).toBeGreaterThan(20);
+    });
+
+    it('lays its marks on the sidewalk, not under it, and leaves the edge of the kerb clean', () => {
+        // The road up to z = 10, a sidewalk 15 cm high behind it
+        const slab = (z0: number, z1: number, y: number) => ({ positions: [-9, y, z0, 9, y, z0, 9, y, z1, -9, y, z1], index: [0, 1, 2, 0, 2, 3] });
+        setDrawnRoads(new DrawnRoads([slab(-50, 10, 0.035), slab(10, 50, 0.15)]));
+        try {
+            drive({ surface: SURFACE.asphalt, slip: 1, spin: 0 });
+        } finally {
+            setDrawnRoads(null);
+        }
+        const { position, used } = markRing();
+        let up = 0;
+        for (let slot = 0; slot < used; slot++) {
+            const corner = (k: number) => position.slice((slot * 4 + k) * 3, (slot * 4 + k) * 3 + 3);
+            const heights = [0, 1, 2, 3].map(k => corner(k)[1]), ends = [0, 2].map(k => corner(k)[2]);
+            // tyreMarks.ts lifts every mark onto the asphalt
+            const on = ends[1] > 10 ? 0.15 - 0.035 : 0;
+            for (const y of heights) expect(y, `mark from ${ends[0]} to ${ends[1]}`).toBeCloseTo(on, 5);
+            if (on) up++;
+        }
+        expect(up).toBeGreaterThan(10);
+        expect(used - up).toBeGreaterThan(20);
     });
 
     it('does neither in the air', () => {

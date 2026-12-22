@@ -7,6 +7,8 @@ import { lightingTier } from '../render/lighting.js';
 import { WORLD_UNIFORMS } from '../render/look.js';
 import type { CarModel } from '../vehicle/CarModel.js';
 import type { CarPose } from '../vehicle/carPose.js';
+import { drawnGround } from '../world/drawnRoads.js';
+import { ROAD_LIFT } from '../world/roadGeometry.js';
 import { spawnBoostFlame } from './particles.js';
 import { createPuff, puffPool, resetPuff, SPRITE } from './puffs.js';
 import { markRing, markTime, WheelTrail, type MarkStyle } from './tyreMarks.js';
@@ -141,6 +143,13 @@ export function sunlight(world: SimWorld, x: number, y: number, z: number): numb
     return sightLine(world, x, y, z, x + sun.x * 120, y + sun.y * 120, z + sun.z * 120) < 1 ? 0 : 1;
 }
 
+// The ground a mark is laid on: tyreMarks.ts lifts it onto the asphalt, up
+// on a sidewalk it lies a kerb higher
+let marked: SimWorld;
+const markGround = (x: number, z: number) => Math.max(marked.groundHeight(x, z), drawnGround(marked, x, z) - ROAD_LIFT);
+// A tyre that goes up or down a step like this (m) leaves its edge clean
+const MARK_STEP_UP = 0.04;
+
 // Width of a tyre's mark (m)
 const MARK_WIDTH = 0.17;
 // Phones and the software tier get fewer sprites and longer stretches of mark
@@ -150,6 +159,7 @@ const MARK_STEP = { desktop: 0.3, mobile: 0.5, software: 0.8 } as const;
 /** Everything one car throws up; keeps the open marks and the fractions of sprites due. */
 export class CarEffects {
     private readonly trails = [new WheelTrail(), new WheelTrail(), new WheelTrail(), new WheelTrail()];
+    private readonly kerbs = [0, 0, 0, 0];
     private readonly due = [0, 0, 0, 0];
     private readonly bitsDue = [0, 0, 0, 0];
     private exhaustDue = 0;
@@ -216,11 +226,15 @@ export class CarEffects {
             this.trails[i].lift();
             return;
         }
+        marked = world;
+        const kerb = markGround(at.x, at.z) - world.groundHeight(at.x, at.z);
+        if (Math.abs(kerb - this.kerbs[i]) > MARK_STEP_UP) this.trails[i].lift();
+        this.kerbs[i] = kerb;
         style.r = ground.mark.r;
         style.g = ground.mark.g;
         style.b = ground.mark.b;
         style.alpha = alpha;
-        this.trails[i].lay(markRing(), at.x, at.z, MARK_WIDTH * scale, Math.max(MARK_STEP[lightingTier()], speed * 0.028), style, markTime(), world.groundHeight);
+        this.trails[i].lay(markRing(), at.x, at.z, MARK_WIDTH * scale, Math.max(MARK_STEP[lightingTier()], speed * 0.028), style, markTime(), markGround);
     }
 
     private smoke(i: number, heat: number, amount: number, car: EffectCar, spin: number, fx: number, fz: number, scale: number): void {
@@ -389,7 +403,7 @@ export class CarEffects {
         for (let n = 0; this.scrapeDue >= 1 && n < 8; n++) {
             this.scrapeDue--;
             corner.lerpVectors(edgeStart, edgeEnd, Math.random()).add(look.position);
-            spark(corner.x, world.groundHeight(corner.x, corner.z) + 0.1, corner.z,
+            spark(corner.x, drawnGround(world, corner.x, corner.z) + 0.07, corner.z,
                 car.vx * between(0.45, 0.95), between(0.5, 3), car.vz * between(0.45, 0.95), world);
         }
     }
@@ -439,8 +453,7 @@ function spark(x: number, y: number, z: number, vx: number, vy: number, vz: numb
     puff.vz = vz + between(-1.6, 1.6);
     puff.drag = 0.5;
     puff.gravity = 9.8;
-    // The road lies a little over the sim's ground (world/roadGeometry.ts)
-    puff.ground = world.groundHeight(x, z) + 0.06;
+    puff.ground = drawnGround(world, x, z) + 0.025;
     puff.bounce = 0.4;
     puff.size = between(0.045, 0.09);
     puff.endSize = 0.03;
@@ -484,7 +497,7 @@ export function impactSparks(x: number, y: number, z: number, vx: number, vz: nu
         puff.alpha = 0.16 + 0.2 * force;
         puff.sprite = i % 2 ? SPRITE.cloudA : SPRITE.cloudB;
         puff.r = 0.55; puff.g = 0.5; puff.b = 0.45;
-        puff.ground = world.groundHeight(x, z);
+        puff.ground = drawnGround(world, x, z);
         pool.add(puff);
     }
 }

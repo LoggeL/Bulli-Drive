@@ -6,7 +6,7 @@ import { raceClient } from '../race/RaceClient.js';
 import { state } from '../state.js';
 import type { LocalVehicle } from '../vehicle/LocalVehicle.js';
 import { redlineOf } from '../vehicle/redline.js';
-import type { Listener, OtherCarSound, OwnCarSound } from './carSounds.js';
+import { kerbSound, type Listener, type OtherCarSound, type OwnCarSound } from './carSounds.js';
 import { carSounds } from './sounds.js';
 
 // Hands the cars of the frame to their sounds (effects/carSounds.ts): the
@@ -16,6 +16,9 @@ import { carSounds } from './sounds.js';
 const CLASSES: readonly CarClassId[] = ['bulli', 'pickup', 'sport', 'beetle', 'jeep'];
 // Two blows within this time (s) are one, unless the second is harder
 const SAME_BLOW_S = 0.15;
+// Kerbs: one thump in this time (s). Front and rear axle at 60 km/h are
+// 0.15 s apart and still two
+const KERB_PAUSE_S = 0.12;
 
 const own: OwnCarSound = {
     classId: 'bulli', redline: 5000, rpm: 0, throttle: 0, shifting: false, boosting: false, speed: 0, skid: 0, wheels: [], scraping: 0
@@ -27,6 +30,7 @@ const right = new THREE.Vector3();
 let scraping = 0;
 let sinceBlow = Infinity;
 let lastBlow = 0;
+let sinceKerb = Infinity;
 
 /** Computes the engines before they are needed: the chosen car's at once, the others' bit by bit. */
 export async function prepareCarSounds(classId: CarClassId): Promise<void> {
@@ -54,6 +58,11 @@ export function playCarEvents(vehicle: LocalVehicle): void {
         lastBlow = blow;
     }
     if (ev.landedImpact > 1.5) sounds.hit('thump', Math.min(0.8, ev.landedImpact * 0.07), Math.max(0.7, 1.05 - ev.landedImpact * 0.03));
+    const kerb = sinceKerb > KERB_PAUSE_S ? kerbSound(ev.kerb) : null;
+    if (kerb) {
+        sounds.hit(kerb.name, kerb.level, kerb.rate);
+        sinceKerb = 0;
+    }
     if (ev.gearShift >= 0) sounds.hit('shift', 0.1);
 }
 
@@ -81,6 +90,7 @@ export function updateCarAudio(dt: number): void {
     const sounds = carSounds();
     if (!sounds || !state.camera || dt <= 0) return;
     sinceBlow += dt;
+    sinceKerb += dt;
     if (state.inMenu) {
         sounds.silence();
         return;

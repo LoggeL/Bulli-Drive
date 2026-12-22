@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
     CarSounds, ENGINE_LAYERS, HEARD_WITHIN, audibleRpm, createTyreMix, distanceLevel, doppler, engineBrightness, engineLevel, impactSound,
-    layerLevels, strutThump, tyreMix, windLevel, type OtherCarSound, type OwnCarSound
+    kerbSound, layerLevels, strutThump, tyreMix, windLevel, type OtherCarSound, type OwnCarSound
 } from '../../src/client/effects/carSounds.js';
 import { SURFACE } from '../../src/shared/map/types.js';
 import type { WheelContact } from '../../src/shared/sim/types.js';
@@ -104,6 +104,15 @@ describe('wind, struts and hits', () => {
         expect(windLevel(500)).toBeLessThan(0.3);
         expect(strutThump(0.5)).toBe(0);
         expect(strutThump(3)).toBeGreaterThan(strutThump(1.5));
+    });
+
+    it('are a soft slap on a kerb, louder and deeper the harder, never as loud as a crash', () => {
+        expect(kerbSound(0)).toBeNull();
+        expect(kerbSound(0.2)).toBeNull();
+        const [slow, fast] = [kerbSound(0.5)!, kerbSound(3.4)!];
+        expect(fast.level).toBeGreaterThan(slow.level * 2);
+        expect(fast.rate).toBeLessThan(slow.rate);
+        expect(kerbSound(50)!.level).toBeLessThan(impactSound(11)!.level);
     });
 
     it('are a knock, a crunch or a crash by how hard they are', () => {
