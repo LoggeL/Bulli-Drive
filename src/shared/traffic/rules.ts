@@ -33,6 +33,11 @@ export const DECEL_MAX = 7;
 export const STANDSTILL_GAP = 2.5;
 export const TIME_GAP = 1.3;
 
+/** The speed from which a car stops within `distance` at DECEL. */
+export function stopSpeed(distance: number): number {
+    return distance <= 0.3 ? 0 : Math.sqrt(2 * DECEL * (distance - 0.3));
+}
+
 /** Lateral acceleration (m/s²) the drivers plan with on a surface ID. */
 export function lateralLimit(surface: number): number {
     return G * Math.min(LATERAL_G, GRIP_SHARE * GRIP_GUESS * (SURFACE_GRIP[surface] ?? 0.5));

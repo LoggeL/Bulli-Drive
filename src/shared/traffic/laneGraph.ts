@@ -652,8 +652,8 @@ export class LaneGrid {
     }
 
     /**
-     * The lane (one a car can stay on) whose way fits the car best within
-     * reach: near, and pointing where the car points (yaw). Null: none.
+     * The lane whose way fits the car best within reach: near, pointing
+     * where the car points (yaw), and rather one it can stay on. Null: none.
      */
     nearest(x: number, z: number, yaw: number, reach = 40): LaneHit | null {
         const fx = Math.sin(yaw), fz = Math.cos(yaw);
@@ -665,11 +665,10 @@ export class LaneGrid {
                 if (!list) continue;
                 for (let n = 0; n < list.length; n += 2) {
                     const lane = this.lanes[list[n]], k = list[n + 1];
-                    if (!lane.through) continue;
                     const distance = Math.hypot(lane.x[k] - x, lane.z[k] - z);
                     if (distance > reach) continue;
                     // A lane the other way costs as much as 12 m of distance
-                    const cost = distance + 6 * (1 - (lane.tx[k] * fx + lane.tz[k] * fz));
+                    const cost = distance + 6 * (1 - (lane.tx[k] * fx + lane.tz[k] * fz)) + (lane.through ? 0 : 20);
                     if (cost < bestCost) {
                         bestCost = cost;
                         best = { lane: lane.index, k, distance };

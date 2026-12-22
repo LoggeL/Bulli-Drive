@@ -11,7 +11,7 @@ import { BTN_HANDBRAKE, DT, SIM_HZ } from '../sim/constants.js';
 import type { SimCar, VehicleInput } from '../sim/types.js';
 import type { JunctionBook } from './junctions.js';
 import type { Lane, LaneGraph } from './laneGraph.js';
-import { ACCEL, DECEL, DECEL_MAX, STANDSTILL_GAP, steerLimit, TIME_GAP } from './rules.js';
+import { ACCEL, DECEL, DECEL_MAX, STANDSTILL_GAP, steerLimit, stopSpeed, TIME_GAP } from './rules.js';
 import { signalPhase, signalSeconds } from './signals.js';
 
 // Why a car cannot go on by itself; the manager puts it somewhere else
@@ -42,19 +42,27 @@ const SCAN_MAX = 95;
 const ONCOMING_WIDTH = 1.9;
 const SIDE_MARGIN = 0.2;
 // More room to a car that stands: enough to drive round it
-const ROUND_GAP = 4.5;
+const ROUND_GAP = 5;
 // Off the lane by this much, or facing elsewhere: look for a lane again
 const OFF_LANE = 3.6;
 const OFF_ANGLE = 75 * Math.PI / 180;
 // Blocked by a player: honk after, honk again after, drive round after (s)
-const HONK_AFTER = 2.2;
+const HONK_AFTER = 3;
 const HONK_AGAIN = 5;
-const ROUND_AFTER = 4.5;
+const ROUND_AFTER = 5.5;
 // Give up on a standing car ahead (s), also when it is another traffic car
 const GIVE_UP_AFTER = 45;
 // A junction that stays taken this long is entered all the same when free (s)
 const IMPATIENT_AFTER = 25;
 const ROUND_SPEED = 4;
+// ... slower until it is beside the lane it leaves, and how fast the way
+// shifts out and back (m/s)
+const ROUND_START_SPEED = 2;
+const SIDE_OUT = 4;
+const SIDE_BACK = 1.2;
+// Room beside the car it drives round: at least, and more where there is some (m)
+const ROUND_MARGIN = 0.4;
+const ROUND_EXTRA = 0.7;
 const FLIPPED = 1.1;
 
 // The nearest thing ahead on the way
@@ -158,7 +166,8 @@ export class TrafficDriver {
         }
 
         // Steering: towards a point of the way ahead
-        this.side += Math.max(-1.6 * DT, Math.min(1.6 * DT, this.sideWanted - this.side));
+        const sideStep = this.roundCar ? SIDE_OUT : SIDE_BACK;
+        this.side += Math.max(-sideStep * DT, Math.min(sideStep * DT, this.sideWanted - this.side));
         const ld = Math.max(4.5, Math.min(14, 3 + 0.5 * u));
         this.walk(scene.graph, ld);
         const tx = this.wx + this.wtz * this.side, tz = this.wz - this.wtx * this.side;
@@ -225,7 +234,9 @@ export class TrafficDriver {
         const dx = x - lane.x[k], dz = z - lane.z[k];
         const lateral = dx * lane.tz[k] - dz * lane.tx[k];
         const heading = Math.abs(wrapAngle(yaw - Math.atan2(lane.tx[k], lane.tz[k])));
-        const off = Math.abs(lateral - this.side) > OFF_LANE || heading > OFF_ANGLE || Math.abs(this.station - lane.s[k]) > 8;
+        // Driving round something the car is anywhere between lane and side
+        const beside = Math.min(Math.abs(lateral), Math.abs(lateral - this.side));
+        const off = beside > OFF_LANE || heading > OFF_ANGLE || Math.abs(this.station - lane.s[k]) > 8;
         this.offTicks = off ? this.offTicks + 1 : 0;
         // Pushed off: the lane that fits best now (after a moment, and again
         // from time to time while that is not reached)
@@ -313,14 +324,21 @@ export class TrafficDriver {
             ahead += lane.length;
         }
         v = Math.min(v, this.steerSpeed(car, scene.graph));
-        if (this.route.length < 2 && first.end) v = Math.min(v, stopSpeed(first.length - this.station - 2));
+        // No way on (a bump put the car on a dead end): stop before it
+        if (ahead < ROUTE_AHEAD) {
+            v = Math.min(v, stopSpeed(ahead - 4));
+            if (ahead < 6) this.lost ??= 'blocked';
+        }
         this.scan(car, u, scene);
         v = Math.min(v, this.followSpeed(car, scene));
         const line = this.junctionSpeed(car, u, scene);
         const waiting = line < v;
         v = Math.min(v, line);
         this.block(car, u, scene, waiting);
-        if (this.sideWanted !== 0 || Math.abs(this.side) > 0.5) v = Math.min(v, ROUND_SPEED);
+        if (this.sideWanted !== 0) {
+            const beside = Math.abs(this.offset(car, scene.graph) - this.sideWanted) < ROUND_EXTRA + 0.2;
+            v = Math.min(v, beside ? ROUND_SPEED : ROUND_START_SPEED);
+        } else if (Math.abs(this.side) > 0.5) v = Math.min(v, ROUND_SPEED);
         if (this.offTicks > 0) v = Math.min(v, 6);
         this.target = v;
     }
@@ -534,17 +552,22 @@ export class TrafficDriver {
     // Shifts the way to the side with room, when nobody comes there
     private driveRound(car: SimCar, scene: TrafficScene): void {
         const a = this.ahead, other = a.car!;
-        const need = car.params.colliderRadius + other.params.colliderRadius + 0.35;
+        const need = car.params.colliderRadius + other.params.colliderRadius + ROUND_MARGIN;
         const left = a.lateralMax + need, right = a.lateralMin - need;
         const lane = scene.graph.lanes[this.route[0]];
-        const body = 1;
-        const leftFits = left < lane.roomLeft - body && this.sideFree(car, other, left, scene);
-        const rightFits = right > -(lane.roomRight - body) && this.sideFree(car, other, right, scene);
+        // Half the body stays on the road
+        const roomLeft = lane.roomLeft - 1, roomRight = lane.roomRight - 1;
+        const leftFits = left < roomLeft && this.sideFree(car, other, left, scene);
+        const rightFits = right > -roomRight && this.sideFree(car, other, right, scene);
         if (!leftFits && !rightFits) return;
-        this.sideWanted = leftFits && (!rightFits || left < -right) ? left : right;
+        // A little more where there is room: the car swings out late
+        this.sideWanted = leftFits && (!rightFits || left < -right)
+            ? Math.min(roomLeft, left + ROUND_EXTRA)
+            : Math.max(-roomRight, right - ROUND_EXTRA);
         this.roundCar = other;
         // Too close to steer past it: back a little first
-        if (a.gap < ROUND_GAP - 1) this.backing = Math.round(1.6 * SIM_HZ);
+        const missing = 2 + 0.9 * Math.abs(this.sideWanted) - a.gap;
+        if (missing > 0) this.backing = Math.round((1 + missing / 2) * SIM_HZ);
     }
 
     private sideFree(car: SimCar, obstacle: SimCar, side: number, scene: TrafficScene): boolean {
@@ -596,11 +619,6 @@ export class TrafficDriver {
         if (pedal >= 0) out.throttle = Math.round(255 * Math.min(0.9, pedal));
         else if (pedal < -0.06) out.brake = Math.round(255 * Math.min(hardest, -0.6 * pedal));
     }
-}
-
-/** The speed from which a car stops within `distance` at DECEL. */
-export function stopSpeed(distance: number): number {
-    return distance <= 0.3 ? 0 : Math.sqrt(2 * DECEL * (distance - 0.3));
 }
 
 /**

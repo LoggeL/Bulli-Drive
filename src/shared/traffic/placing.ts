@@ -5,7 +5,7 @@ import type { SimCar } from '../sim/types.js';
 import { spawnVehicle } from '../sim/vehicle.js';
 import type { SimWorld } from '../world/colliders.js';
 import type { LaneGraph } from './laneGraph.js';
-import { DECEL } from './rules.js';
+import { DECEL, stopSpeed } from './rules.js';
 
 /** Places the car at point k of a lane; returns its speed (m/s). */
 export function placeOnLane(car: SimCar, graph: LaneGraph, world: SimWorld, lane: number, k: number): number {
@@ -20,7 +20,8 @@ export function placeOnLane(car: SimCar, graph: LaneGraph, world: SimWorld, lane
         speed = Math.min(speed, Math.sqrt(graph.lanes[next].speed[0] ** 2 + 2 * DECEL * (l.length - l.s[k])));
         ways++;
     }
-    speed *= ways > 0 ? 0.9 : 0.4;
+    if (ways === 0) speed = Math.min(speed, stopSpeed(l.length - l.s[k]));
+    speed *= 0.9;
     s.vx = l.tx[k] * speed;
     s.vz = l.tz[k] * speed;
     s.wFL = s.wFR = s.wRL = s.wRR = speed / car.params.wheelRadius;
