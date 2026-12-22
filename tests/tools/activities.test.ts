@@ -16,7 +16,7 @@ import { roadWay } from '../../tools/activities/routes.js';
 
 // How many a map of its size has to offer at least
 const MAPS: Record<MapId, { activities: number; signs: number; collectibles: number }> = {
-    'bulli-bay': { activities: 30, signs: 15, collectibles: 20 },
+    'bulli-bay': { activities: 45, signs: 20, collectibles: 30 },
     'alpen-pass': { activities: 20, signs: 8, collectibles: 10 },
     'stunt-forge': { activities: 15, signs: 6, collectibles: 10 },
     'logge-forge': { activities: 30, signs: 12, collectibles: 20 }
@@ -61,6 +61,13 @@ describe('the check of the activities', () => {
         expect(problems({ activities: [trap(-430, -20, Math.PI / 2)] })).toEqual([]);
         expect(problems({ activities: [trap(-430, -25, Math.PI / 2)] })[0]).toContain('beside its road');
         expect(problems({ activities: [trap(-430, -20, 0)] })[0]).toContain('turned 90 degrees');
+    });
+
+    it('finds a trap on a junction', () => {
+        // Main Street meets 2nd Avenue at (-390, -20)
+        const node = bay().net.nodes.find(n => n.id === 'dt-a2-s3')!;
+        expect(problems({ activities: [trap(node.x + 10, node.z, Math.PI / 2)] })[0]).toContain(`on the junction ${node.id}`);
+        expect(problems({ activities: [trap(node.x + 14, node.z, Math.PI / 2)] })).toEqual([]);
     });
 
     it('finds a jump without its ramp and a way that meets a ramp from behind', () => {
