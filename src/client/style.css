@@ -1469,8 +1469,23 @@ canvas {
     font-size: 1.7rem;
 }
 
+#speedo-gear {
+    position: absolute;
+    bottom: 21px;
+    font-family: var(--font-display);
+    font-size: 1.05rem;
+    line-height: 1;
+    color: var(--sunset-gold);
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
+    z-index: 1;
+}
+
+#speedo-value {
+    margin-top: -6px;
+}
+
 #speedo-turbo {
-    bottom: 13px;
+    bottom: 5px;
 }
 
 /* Touch controls: a single drive stick and two persistent actions. */
@@ -2035,6 +2050,11 @@ canvas {
     opacity: 0.7;
 }
 
+/* Speed, gear and revs on phones, which have no room for the dial */
+#phone-gauge {
+    display: none;
+}
+
 #drift-indicator {
     order: 3;
     color: var(--sunset-gold);
@@ -2124,6 +2144,86 @@ canvas {
         top: max(4.2rem, calc(env(safe-area-inset-top, 0px) + 3.6rem));
         bottom: auto;
         width: 120px;
+    }
+
+    /* The instrument of the phone: gear, speed, revs, boost on one pane */
+    #drive-meter {
+        padding: 4px 8px 6px;
+        gap: 3px;
+        box-sizing: border-box;
+        background: rgba(18, 20, 22, 0.55);
+        border: 1px solid rgba(243, 235, 221, 0.2);
+        border-radius: 12px;
+    }
+
+    #phone-gauge {
+        display: grid;
+        grid-template-columns: auto 1fr auto;
+        align-items: baseline;
+        column-gap: 6px;
+        row-gap: 2px;
+        color: var(--cream);
+        line-height: 1;
+    }
+
+    #phone-gear {
+        min-width: 0.8em;
+        font-family: var(--font-display);
+        font-size: 1.05rem;
+        color: var(--sunset-gold);
+    }
+
+    #phone-speed {
+        font-family: var(--font-display);
+        font-size: 1.3rem;
+        text-align: right;
+        font-variant-numeric: tabular-nums;
+    }
+
+    #phone-unit {
+        font-family: var(--font-body);
+        font-size: 0.6rem;
+        font-weight: 700;
+        opacity: 0.8;
+    }
+
+    /* The red end begins at REV_RED_FROM (speedoScale.ts) */
+    #phone-revs {
+        grid-column: 1 / -1;
+        position: relative;
+        height: 4px;
+        border-radius: 2px;
+        overflow: hidden;
+        background: linear-gradient(90deg, rgba(255, 255, 255, 0.2) 83.6%, rgba(255, 90, 77, 0.6) 83.6%);
+    }
+
+    #phone-revs-fill {
+        position: absolute;
+        inset: 0;
+        background: rgba(255, 248, 231, 0.92);
+        transform: scaleX(0);
+        transform-origin: left center;
+    }
+
+    #phone-revs-fill.red {
+        background: #FF5A4D;
+    }
+
+    /* The bolt of the boost button names the bar; the light of a drift
+       hangs under the pane */
+    #boost-meter-label {
+        display: none;
+    }
+
+    #boost-meter {
+        height: 8px;
+    }
+
+    #drift-indicator {
+        position: absolute;
+        top: calc(100% + 2px);
+        left: 0;
+        right: 0;
     }
 
     /* Over the bright evening sky: full opacity, bold, a dark halo */
@@ -2970,6 +3070,13 @@ body:not(.room-race) .race-only,
 /* The boost bar is empty on the grid; the countdown takes its place */
 body.race-counting #drive-meter {
     visibility: hidden;
+}
+
+/* Landscape phones: a message of the race comes up in the same place */
+@media (max-height: 480px) and (pointer: coarse) {
+    body:has(#race-banner:not([hidden])) #drive-meter {
+        visibility: hidden;
+    }
 }
 
 #race-banner {

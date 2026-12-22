@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
     CarSounds, ENGINE_LAYERS, HEARD_WITHIN, audibleRpm, createTyreMix, distanceLevel, doppler, engineBrightness, engineLevel, impactSound,
-    layerLevels, redlineOf, strutThump, tyreMix, windLevel, type OtherCarSound, type OwnCarSound
+    layerLevels, strutThump, tyreMix, windLevel, type OtherCarSound, type OwnCarSound
 } from '../../src/client/effects/carSounds.js';
 import { SURFACE } from '../../src/shared/map/types.js';
 import type { WheelContact } from '../../src/shared/sim/types.js';
+import { redlineOf } from '../../src/client/vehicle/redline.js';
 
 // From the car's state to what is heard (effects/carSounds.ts): the mixing
 // as plain functions, and the nodes with a stand-in audio context that

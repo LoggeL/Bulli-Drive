@@ -18,14 +18,6 @@ import {
 // Engine speeds the loops are made for, as shares of the redline
 export const ENGINE_LAYERS = [0.18, 0.36, 0.62, 0.95] as const;
 
-/** Engine speed at the redline of a class, where the sim's params do not say (rpm). */
-const REDLINE: Record<CarClassId, number> = { bulli: 5000, pickup: 4600, sport: 7000, beetle: 6000, jeep: 5200 };
-
-export function redlineOf(classId: CarClassId, params: object): number {
-    const own = (params as { redline?: number }).redline;
-    return own && own > 0 ? own : REDLINE[classId];
-}
-
 /**
  * How loud each layer plays at an engine speed (share of the redline): one
  * alone or two neighbours, together always equally loud.

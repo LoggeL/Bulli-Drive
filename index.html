@@ -664,6 +664,13 @@
         </div>
 
         <div id="drive-meter" role="meter" aria-label="Boost" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+            <!-- Phones: in place of the dial -->
+            <div id="phone-gauge" aria-hidden="true">
+                <span id="phone-gear">1</span>
+                <span id="phone-speed">0</span>
+                <span id="phone-unit">km/h</span>
+                <span id="phone-revs"><i id="phone-revs-fill"></i></span>
+            </div>
             <span id="drift-indicator" aria-hidden="true">DRIFT</span>
             <div id="boost-meter" aria-hidden="true">
                 <div id="boost-meter-fill"></div>
@@ -676,6 +683,7 @@
             <canvas id="speedo-canvas" width="140" height="140"></canvas>
             <div id="speedo-value">0</div>
             <div id="speedo-unit">km/h</div>
+            <div id="speedo-gear" aria-hidden="true">1</div>
             <div id="speedo-turbo" class="hidden">TURBO</div>
         </div>
 

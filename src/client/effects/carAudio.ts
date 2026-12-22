@@ -5,7 +5,8 @@ import { forEachRemoteCar, type RemoteCar } from '../net/remotes.js';
 import { raceClient } from '../race/RaceClient.js';
 import { state } from '../state.js';
 import type { LocalVehicle } from '../vehicle/LocalVehicle.js';
-import { redlineOf, type Listener, type OtherCarSound, type OwnCarSound } from './carSounds.js';
+import { redlineOf } from '../vehicle/redline.js';
+import type { Listener, OtherCarSound, OwnCarSound } from './carSounds.js';
 import { carSounds } from './sounds.js';
 
 // Hands the cars of the frame to their sounds (effects/carSounds.ts): the
