@@ -104,6 +104,9 @@ export interface MemberInfo {
     ready: boolean;
     // A server-side race bot (docs/phase-2-design.md, 6.3)
     bot?: boolean;
+    // A car of the open world's traffic (docs/sim-v3-design.md, 5): drawn
+    // like a player's car, but nobody one meets by name
+    traffic?: boolean;
 }
 
 // Both sides build the map from the same sources and terrain.bhf; the hash
