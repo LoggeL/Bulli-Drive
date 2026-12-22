@@ -2,8 +2,10 @@ import type { SimWorld } from '../../shared/world/colliders.js';
 import { forEachRemoteCar, type RemoteCar } from '../net/remotes.js';
 import { lightingTier } from '../render/lighting.js';
 import { state } from '../state.js';
+import { liveCarModels } from '../vehicle/CarModel.js';
 import { currentSimWorld } from '../vehicle/simWorldClient.js';
-import { updatePuffs } from './puffs.js';
+import { drawLampGlow } from './lampGlow.js';
+import { puffPool, updatePuffs } from './puffs.js';
 import { CarEffects, type EffectCar } from './tyreEffects.js';
 import { clearTyreMarks, updateTyreMarks } from './tyreMarks.js';
 
@@ -79,6 +81,7 @@ export function updateCarEffects(dt: number): void {
             if (!state.remotePlayers[id]) remotes.delete(id);
         }
     }
+    if (state.camera) drawLampGlow(puffPool(), liveCarModels(), state.camera.position);
     updateTyreMarks(dt);
     updatePuffs(dt);
 }

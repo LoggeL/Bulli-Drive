@@ -56,6 +56,9 @@ export interface GltfCarBodyOptions {
     castShadow?: boolean;
 }
 const LOD_HYSTERESIS = 2;
+// Share of the shader's brake light (assets/carMaterials.ts): at all of it the
+// tone mapping turns the red lens orange
+const BRAKE_LEVEL = 0.4;
 const WHEEL_NAMES = ['wheel_fl', 'wheel_fr', 'wheel_rl', 'wheel_rr'] as const;
 
 /** Where the wheels of a body stand (m, FL FR RL RR): x to the left, z ahead of the model's origin. */
@@ -106,6 +109,8 @@ export class GltfCarBody {
     readonly axles: DrawnAxles;
     /** The end of the tailpipe (scaled) */
     readonly exhaust = new THREE.Vector3(0.2, 0.25, -2.05);
+    /** The left tail lamp (scaled), the right one is its mirror image */
+    readonly tailLamp = new THREE.Vector3(0.6, 0.65, -2);
     /** Height of the nametag socket above the ground (scaled) */
     readonly nametagHeight: number;
     /** Every material clone of this car (all LODs) */
@@ -169,10 +174,13 @@ export class GltfCarBody {
             });
             const tailpipe = root.getObjectByName('socket_exhaust');
             if (tailpipe) this.exhaust.copy(tailpipe.position);
+            const lamp = root.getObjectByName('socket_taillight_l');
+            if (lamp) this.tailLamp.copy(lamp.position);
             nametag = Math.max(nametag, root.getObjectByName('socket_nametag')?.position.y ?? 0);
         }
 
         this.exhaust.multiplyScalar(this.scale);
+        this.tailLamp.multiplyScalar(this.scale);
         const entry = models.entry(id);
         const dims = entry?.dimensions;
         this.size = new THREE.Vector3(dims?.width ?? 1.8, dims?.height ?? 1.9, dims?.length ?? 4.3).multiplyScalar(this.scale);
@@ -242,7 +250,7 @@ export class GltfCarBody {
         _origin.setFromMatrixPosition(frame.matrixWorld);
         const w = -_left.dot(_origin);
         for (const lamps of this.lampSets) {
-            lamps.lamps.value.set(brake, blinkLeft, blinkRight);
+            lamps.lamps.value.set(brake * BRAKE_LEVEL, blinkLeft, blinkRight);
             lamps.carLeft.value.set(_left.x, _left.y, _left.z, w);
         }
     }

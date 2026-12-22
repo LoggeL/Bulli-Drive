@@ -34,8 +34,8 @@
         // Drivetrain
         const throttle = car.input.throttle / 255, brake = car.input.brake / 255;
         const wheel = u / p.wheelRadius;
-        if (u < -0.5) fake.gear = 0;
-        else if (fake.gear === 0) fake.gear = 1;
+        if (u < -0.5 && car.input.brake > 20) fake.gear = 0;
+        else if (fake.gear === 0 && u > -0.3) fake.gear = 1;
         if (fake.shift > 0) fake.shift--;
         const ratio = fake.gear === 0 ? 3.9 : RATIOS[fake.gear - 1];
         const target = Math.max(850, Math.abs(wheel) * 9.55 * ratio * 1.05 + throttle * 500 * (Math.abs(u) < 6 ? 3 : 0.3));

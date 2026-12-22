@@ -12,7 +12,8 @@ import { state } from '../state.js';
 // streaks along their flight.
 //
 // Fixed typed arrays, nothing is allocated after the first frame: a new
-// sprite takes the place of the oldest one.
+// sprite takes the place of the oldest one. Behind them lie the stills, glows
+// set anew every frame (the lamps, effects/lampGlow.ts).
 
 /** Cells of the sprite atlas. */
 export const SPRITE = { cloudA: 0, cloudB: 1, clods: 2, dot: 3, blade: 4, ring: 5 } as const;
@@ -20,6 +21,7 @@ const CELLS_X = 4;
 const CELLS_Y = 2;
 
 export const PUFF_BUDGET = { desktop: 480, mobile: 220, software: 110 } as const;
+export const STILL_BUDGET = { desktop: 48, mobile: 16, software: 8 } as const;
 
 /** The sprite add() takes: fill it (resetPuff first), then add it. No allocation per sprite. */
 export interface Puff {
@@ -96,12 +98,15 @@ export class PuffPool {
     private next: number;
     /** Sprites alive after the last step */
     live = 0;
+    /** Stills set since the last clearStills() */
+    stills = 0;
 
-    constructor(readonly size: number) {
-        this.center = new Float32Array(size * 4);
-        this.tint = new Float32Array(size * 4);
-        this.look = new Float32Array(size * 4);
-        this.stretch = new Float32Array(size * 4);
+    constructor(readonly size: number, readonly maxStills = 0) {
+        const all = (size + maxStills) * 4;
+        this.center = new Float32Array(all);
+        this.tint = new Float32Array(all);
+        this.look = new Float32Array(all);
+        this.stretch = new Float32Array(all);
         this.data = new Float32Array(size * F.Count);
         this.next = size - 1;
     }
@@ -175,7 +180,26 @@ export class PuffPool {
         this.live = live;
     }
 
+    /** A round glow that stays where it is for this frame; none beyond maxStills. */
+    still(x: number, y: number, z: number, size: number, color: readonly [number, number, number], alpha: number): void {
+        if (this.stills >= this.maxStills) return;
+        const k = (this.size + this.stills++) * 4;
+        this.center[k] = x; this.center[k + 1] = y; this.center[k + 2] = z; this.center[k + 3] = size;
+        this.tint[k] = color[0]; this.tint[k + 1] = color[1]; this.tint[k + 2] = color[2]; this.tint[k + 3] = alpha;
+        this.look[k + 1] = SPRITE.dot;
+        this.look[k + 2] = 1;
+        this.stretch[k + 3] = -1e6;
+    }
+
+    clearStills(): void {
+        const from = this.size * 4, to = from + this.stills * 4;
+        this.center.fill(0, from, to);
+        this.tint.fill(0, from, to);
+        this.stills = 0;
+    }
+
     clear(): void {
+        this.clearStills();
         this.data.fill(0);
         this.center.fill(0);
         this.tint.fill(0);
@@ -438,7 +462,7 @@ export class PuffRenderer {
             blendSrc: THREE.OneFactor,
             blendDst: THREE.OneMinusSrcAlphaFactor
         });
-        this.mesh = new THREE.InstancedMesh(geometry, material, pool.size);
+        this.mesh = new THREE.InstancedMesh(geometry, material, pool.size + pool.maxStills);
         this.mesh.name = 'puffs';
         this.mesh.frustumCulled = false;
         this.mesh.castShadow = false;
@@ -451,7 +475,7 @@ export class PuffRenderer {
     update(): void {
         // The first frames draw it empty, so its shader is ready when the
         // first tyre smokes
-        this.mesh.visible = this.pool.live > 0 || this.warmup > 0;
+        this.mesh.visible = this.pool.live + this.pool.stills > 0 || this.warmup > 0;
         if (!this.mesh.visible) return;
         if (this.warmup > 0) this.warmup--;
         // The light of the haze and the sky around
@@ -471,7 +495,7 @@ let renderer: PuffRenderer | null = null;
 function game(): PuffRenderer {
     if (!renderer) {
         const tier = lightingTier();
-        renderer = new PuffRenderer(new PuffPool(PUFF_BUDGET[tier]), tier === 'desktop' ? 128 : 64);
+        renderer = new PuffRenderer(new PuffPool(PUFF_BUDGET[tier], STILL_BUDGET[tier]), tier === 'desktop' ? 128 : 64);
     }
     if (state.scene) renderer.addTo(state.scene);
     return renderer;

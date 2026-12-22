@@ -4,6 +4,7 @@ import { models, whenModelsReady } from '../assets/gameModels.js';
 import { carPaintColor } from '../assets/carMaterials.js';
 import { lightingTier } from '../render/lighting.js';
 import { VEHICLE_CLASSES } from '../../shared/sim/vehicleClasses.js';
+import { CarLamps } from './carLamps.js';
 import { ackermann, modelOffset, travelAt, WheelMotion, type CarPose, type WheelGeometry } from './carPose.js';
 import { drawnAxles, GltfCarBody, PHONE_REMOTE_LOD_DISTANCES, type DrawnAxles, type GltfCarBodyOptions } from './GltfCarBody.js';
 
@@ -103,10 +104,6 @@ const MOTION_STALE_S = 0.3;
 const MOTION_BLEND = 0.45;
 const TELEPORT_M = 15;
 const BRAKE_DECEL = 3.5;          // m/s² of deceleration that counts as braking
-const BRAKE_HOLD_S = 0.25;
-const BLINK_STEER = 0.14;         // rad of steering that sets the blinker
-const BLINK_MAX_SPEED = 13;       // m/s: no blinking at speed
-const BLINK_PERIOD_S = 0.7;
 
 interface GhostMaterialState {
     opacity: number;
@@ -238,9 +235,8 @@ export class CarModel {
     private _steer = 0;
     private _braking = false;
     private _reversing = false;
-    private _brakeLight = 0;
-    private _brakeHold = 0;
-    private _blinkClock = 0;
+    /** What is switched on, and how bright */
+    readonly lamps = new CarLamps();
     private _lastX = NaN;
     private _lastZ = NaN;
     private _lastYaw = 0;
@@ -364,6 +360,20 @@ export class CarModel {
         return this.toWorld(out.fromArray(HOOD_VIEW[this.carType] ?? HOOD_VIEW.bulli));
     }
 
+    /**
+     * The tail lamp of a side (1 = left, -1 = right) and where it shines in
+     * the pose of this frame (world); false for a car without a sim pose.
+     */
+    rearLamp(side: number, at: THREE.Vector3, outward: THREE.Vector3): boolean {
+        if (!this._posed) return false;
+        if (this.gltf) at.copy(this.gltf.tailLamp);
+        else at.set(PROCEDURAL_FOOTPRINT[this.carType][0] * 0.38, 0.75, -PROCEDURAL_FOOTPRINT[this.carType][1] / 2);
+        at.x *= side;
+        this.toWorld(at);
+        outward.set(0, 0, -1).applyQuaternion(this._turn);
+        return true;
+    }
+
     /** The end of the tailpipe in the pose of this frame (world). */
     exhaustPoint(out: THREE.Vector3): THREE.Vector3 {
         if (this.gltf) out.copy(this.gltf.exhaust);
@@ -477,29 +487,15 @@ export class CarModel {
         const speed = this._speed;
         const steer = this._steer;
 
-        // Brake lights: on at once, off after a short hold (no flicker)
-        if (this._braking) this._brakeHold = BRAKE_HOLD_S;
-        else this._brakeHold = Math.max(0, this._brakeHold - dt);
-        const brakeTarget = this._brakeHold > 0 ? 1 : 0;
-        this._brakeLight += (brakeTarget - this._brakeLight) * Math.min(1, dt * (brakeTarget > this._brakeLight ? 40 : 12));
-
-        // Blinkers while turning at city speed
-        let blinkLeft = 0, blinkRight = 0;
-        if (Math.abs(steer) > BLINK_STEER && Math.abs(speed) < BLINK_MAX_SPEED) {
-            this._blinkClock += dt;
-            const on = (this._blinkClock % BLINK_PERIOD_S) < BLINK_PERIOD_S * 0.5 ? 1 : 0;
-            if (steer > 0) blinkLeft = on;
-            else blinkRight = on;
-        } else {
-            this._blinkClock = 0;
-        }
+        const { lamps } = this;
+        lamps.update(dt, speed, steer, this._braking, this._reversing);
 
         this.moveWheels(dt);
         const gltf = this.gltf;
         if (gltf) {
             if (cameraPosition) this.selectLod(cameraPosition);
             else gltf.applyWheels(this._wheels);
-            gltf.setLamps(this._brakeLight, blinkLeft, blinkRight, this.bodyGroup);
+            gltf.setLamps(lamps.brake, lamps.left, lamps.right, this.bodyGroup);
         } else {
             for (let i = 0; i < this.wheels.length; i++) {
                 const wheel = this.wheels[i];
@@ -507,7 +503,7 @@ export class CarModel {
                 wheel.rotation.set(this._wheels.spin[w], this._wheels.steer[w], this._wheels.camber[w], 'YZX');
                 wheel.position.y = this.wheelRadius + this._wheels.travel[w];
             }
-            if (this._taillight) this._taillight.emissiveIntensity = 0.35 + this._brakeLight * 2.6;
+            if (this._taillight) this._taillight.emissiveIntensity = 0.35 + lamps.brake * 2.6;
         }
     }
 
@@ -574,6 +570,7 @@ export class CarModel {
         this._speed = speed;
         this._steer = Math.max(-0.55, Math.min(0.55, steer));
         this._braking = Math.abs(speed) > 1.5 && decel > BRAKE_DECEL;
+        this._reversing = speed < -1;
     }
 
     // ---- GLB body ----

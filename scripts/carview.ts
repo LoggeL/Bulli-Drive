@@ -10,8 +10,10 @@ import { heightAt } from '../src/shared/map/heightfield.js';
 // camera modes, the gauge, on the desktop and on phones. Needs a build.
 //
 //   npm run build && npx tsx scripts/carview.ts --out=<dir> --port=<port>
-//       [--only=a,b] [--fake]
+//       [--only=a,b] [--fake] [--traffic]
 //
+// --traffic lets the server's traffic drive (off otherwise, as in every E2E
+// run) and adds the traffic views.
 // --fake loads scripts/carview/fakeChassis.js into the page: stand-in values
 // for attitude, wheels and drivetrain, to look at the rendering without the
 // chassis simulation.
@@ -24,6 +26,7 @@ const out = args.get('out') ?? 'screenshots/carview';
 const port = Number(args.get('port') ?? 8310);
 const only = args.get('only')?.split(',');
 const fake = args.has('fake');
+const withTraffic = args.has('traffic');
 const want = (name: string) => !only || only.some(part => name === part || (part.endsWith('*') && name.startsWith(part.slice(0, -1))));
 const log = (message: string) => process.stderr.write(`[carview] ${message}\n`);
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
@@ -36,7 +39,7 @@ const debug = (page: Page, method: string, ...values: unknown[]): Promise<any> =
 
 async function startServer(): Promise<ChildProcess> {
     const server = spawn(process.execPath, ['dist/server/index.js'], {
-        env: { ...process.env, PORT: String(port), E2E: '1', GRACE_MS: '1000' }, stdio: ['ignore', 'ignore', 'inherit']
+        env: { ...process.env, PORT: String(port), E2E: '1', GRACE_MS: '1000', ...(withTraffic ? { TRAFFIC_CARS: '13' } : {}) }, stdio: ['ignore', 'ignore', 'inherit']
     });
     for (let i = 0; i < 150; i++) {
         if (server.exitCode !== null) throw new Error(`Server exited with code ${server.exitCode}`);
@@ -204,7 +207,7 @@ const CAMERA_CARS = ['bulli', 'pickup', 'sport', 'beetle', 'jeep'];
 
 async function camera(browser: Browser, options: BrowserContextOptions, prefix: string): Promise<void> {
     for (const car of CAMERA_CARS) {
-        const names = ['near', 'far', 'hood', 'speed', 'corner', 'hoodcorner', 'brake', 'wall', 'over', 'orbit', 'reverse'].filter(view => want(`${prefix}-${car}-${view}`));
+        const names = ['near', 'far', 'hood', 'speed', 'corner', 'hoodcorner', 'brake', 'wall', 'over', 'orbit', 'reverse', 'turn'].filter(view => want(`${prefix}-${car}-${view}`));
         if (!names.length) continue;
         const page = await join(browser, options, car);
         // The flight from the menu to the car
@@ -221,6 +224,8 @@ async function camera(browser: Browser, options: BrowserContextOptions, prefix: 
             const { keyboard } = page;
             if (name === 'over') await page.evaluate(() => { (window as any).__fake.force = { roll: 2.6 }; });
             if (name === 'reverse') { await keyboard.down('s'); await sleep(1600); }
+            // The indicator: steering while standing, in its lit half
+            if (name === 'turn') { await keyboard.down('a'); await sleep(1050); }
             if (name === 'speed' || name === 'brake' || name.endsWith('corner')) { await keyboard.down('w'); await sleep(2600); }
             if (name.endsWith('corner')) { await keyboard.down('a'); await sleep(550); }
             if (name === 'brake') { await keyboard.up('w'); await keyboard.down('s'); await sleep(350); }
@@ -238,6 +243,46 @@ async function camera(browser: Browser, options: BrowserContextOptions, prefix: 
         }
         await page.context().close();
     }
+}
+
+// ---- In traffic: behind the densest group of cars, sliding past it ----
+async function traffic(browser: Browser, options: BrowserContextOptions, prefix: string): Promise<void> {
+    const names = ['follow', 'slide', 'side'].filter(view => want(`${prefix}-${view}`));
+    if (!names.length || !withTraffic) return;
+    const page = await join(browser, options);
+    await page.waitForFunction(() => !document.body.classList.contains('in-menu'), undefined, { timeout: 30_000 });
+    await sleep(12_000);
+    for (const name of names) {
+        // The one with most others within 70 m; its lane, 13 m behind it
+        const { remotes } = await debug(page, 'snapshot');
+        const cars = Object.values(remotes) as Array<{ x: number; z: number; angle: number }>;
+        const near = (car: { x: number; z: number }) => cars.filter(other => Math.hypot(other.x - car.x, other.z - car.z) < 70).length;
+        const [ahead] = cars.sort((a, b) => near(b) - near(a));
+        log(`${cars.length} cars of traffic, ${near(ahead)} together`);
+        await debug(page, 'placeLocalCar', ahead.x - Math.sin(ahead.angle) * 13, ahead.z - Math.cos(ahead.angle) * 13, ahead.angle);
+        await page.keyboard.down('w');
+        await sleep(name === 'follow' ? 700 : 1500);
+        if (name === 'slide') {
+            await page.keyboard.down('a');
+            await page.keyboard.down(' ');
+            await sleep(500);
+        }
+        if (name === 'side') await beside(page, 7, 3, 1.6);
+        await sleep(60);
+        await shoot(page, `${prefix}-${name}`);
+        // The dearest frame of the next seconds
+        let calls = 0, triangles = 0;
+        for (let i = 0; i < 20; i++) {
+            const { render } = await debug(page, 'snapshot');
+            calls = Math.max(calls, render.calls);
+            triangles = Math.max(triangles, render.triangles);
+            await sleep(100);
+        }
+        log(`${prefix}-${name}: at most ${calls} calls, ${triangles} triangles in 2 s`);
+        for (const key of ['w', 'a', ' ']) await page.keyboard.up(key);
+        await debug(page, 'setCameraOverride', null);
+    }
+    await page.context().close();
 }
 
 async function main(): Promise<void> {
@@ -258,6 +303,9 @@ async function main(): Promise<void> {
         const { defaultBrowserType: _browser2, ...landscape } = devices['iPhone 13 landscape'];
         await camera(browser, portrait, 'portrait');
         await camera(browser, landscape, 'landscape');
+        await traffic(browser, desktop, 'traffic');
+        await traffic(browser, portrait, 'traffic-portrait');
+        await traffic(browser, landscape, 'traffic-landscape');
         fs.writeFileSync(path.join(out, 'stats.json'), JSON.stringify(stats, null, 2) + '\n');
     } finally {
         await browser?.close();
