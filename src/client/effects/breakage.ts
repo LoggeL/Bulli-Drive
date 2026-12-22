@@ -76,7 +76,7 @@ function bits(event: Readonly<BreakEvent>, look: { bits: number; color: readonly
         puff.spin = between(-14, 14);
         // The blade fills a tenth of its sprite's width; every third one is a handful of crumbs
         const crumbs = n % 3 === 0;
-        puff.size = puff.endSize = crumbs ? between(0.25, 0.5) : leaves ? between(0.25, 0.45) : between(0.35, 0.95);
+        puff.size = puff.endSize = crumbs ? between(0.25, 0.5) : leaves ? between(0.25, 0.45) : between(0.25, 0.55);
         puff.life = leaves ? between(0.8, 1.6) : between(0.7, 1.4);
         puff.alpha = 1;
         puff.fadeIn = 0;

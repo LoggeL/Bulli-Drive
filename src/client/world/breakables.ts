@@ -39,10 +39,8 @@ const FRICTION = 15;
 const LANDING = 0.35;
 // Struck again later than this (s) a piece goes under the car, not ahead of it
 const THROWN_S = 0.6;
-// Off the ground a piece hops up at this speed at most (m/s), and its ends
-// move at this speed at most against each other
+// Off the ground a piece hops up at this speed at most (m/s)
 const HOP = 2.6;
-const SPIN = 8;
 // Under a car's body (m)
 const CLEARANCE = 0.24;
 // Pieces keep this far off its sides and its roof (m)
@@ -75,6 +73,8 @@ interface Style {
     rooted: 'slow' | 'always' | 'never';
     // Breaks in two where it is hit (its own x axis runs along it from 0 to 1)
     splits: boolean;
+    // So far (m) it reaches to both sides of its axis: it leans on the slope there
+    wide?: number;
 }
 
 const STYLES: Record<Exclude<BreakableKind, 'bush'>, Style> = {
@@ -83,7 +83,7 @@ const STYLES: Record<Exclude<BreakableKind, 'bush'>, Style> = {
     mailbox: { foot: [0, 0, 0], head: [0, 1.3, 0], flat: [0.05, 0.13], edge: [0.05, 0.24], up: 0, square: false, footShare: 0.25, rooted: 'slow', splits: false },
     pallet: { foot: [-0.6, 0.075, 0], head: [0.6, 0.075, 0], flat: [0.075, 0.075], edge: [0.5, 0.5], up: 1, square: false, footShare: 0.5, rooted: 'never', splits: false },
     sunshade: { foot: [0, 0, 0], head: [0, 2.2, 0], flat: [0.03, 1.1], edge: [0.03, 1.1], up: 0, square: true, footShare: 0.4, rooted: 'slow', splits: false },
-    net: { foot: [0, 0, 0], head: [0, 2.46, 0], flat: [0.05, 0.05], edge: [0.05, 0.05], up: 2, square: false, footShare: 0.5, rooted: 'always', splits: false }
+    net: { foot: [0, 0, 0], head: [0, 2.46, 0], flat: [0.05, 0.05], edge: [0.05, 0.05], up: 2, square: false, footShare: 0.5, rooted: 'always', splits: false, wide: 4.75 }
 };
 
 /** A car as the breakables see it: the middle of its body on the ground (m), its velocity and its size. */
@@ -563,12 +563,6 @@ export class Breakables {
             const f = piece.limit / head;
             piece.vx *= f; piece.vy *= f; piece.vz *= f;
         }
-        const dx = piece.vx - piece.ux, dy = piece.vy - piece.uy, dz = piece.vz - piece.uz, spin = Math.hypot(dx, dy, dz);
-        if (spin > SPIN && !piece.rooted) {
-            const f = (1 - SPIN / spin) / 2;
-            piece.ux += dx * f; piece.uy += dy * f; piece.uz += dz * f;
-            piece.vx -= dx * f; piece.vy -= dy * f; piece.vz -= dz * f;
-        }
     }
 
     // How far the piece is rolled about its axis out of lying flat (rad); 0 while it stands upright
@@ -576,6 +570,13 @@ export class Breakables {
         const { axis } = piece;
         _want.set(0, 1, 0).addScaledVector(axis, -axis.y);
         if (_want.lengthSq() < 0.05) return 0;
+        const { wide } = piece.style;
+        if (wide) {
+            const x = (piece.px + piece.qx) / 2, z = (piece.pz + piece.qz) / 2;
+            _cross.crossVectors(axis, _want).setLength(wide);
+            const rise = this.ground(x + _cross.x, z + _cross.z) - this.ground(x - _cross.x, z - _cross.z);
+            _want.normalize().addScaledVector(_cross, -rise / (2 * wide * wide));
+        }
         _up.copy(piece.up).applyQuaternion(piece.turn);
         const angle = Math.atan2(_cross.crossVectors(_want, _up).dot(axis), _up.dot(_want));
         const step = piece.style.square ? Math.PI / 2 : Math.PI;
@@ -631,15 +632,8 @@ export class Breakables {
                 piece.vx += nx * add * head; piece.vy += ny * add * head; piece.vz += nz * add * head;
             }
         }
-        if (!pushed) return false;
-        piece.limit = Math.max(piece.limit, Math.hypot(car.vx, car.vz) * 1.15 + 4);
-        // As long as before again, here and not in step(): there it would count as speed
-        const dx = piece.qx - piece.px, dy = piece.qy - piece.py, dz = piece.qz - piece.pz;
-        const d = Math.max(1e-6, Math.sqrt(dx * dx + dy * dy + dz * dz)), off = (d - piece.length) / d;
-        const foot = piece.rooted ? 0 : off / 2, head = off - foot;
-        piece.px += dx * foot; piece.py += dy * foot; piece.pz += dz * foot;
-        piece.qx -= dx * head; piece.qy -= dy * head; piece.qz -= dz * head;
-        return true;
+        if (pushed) piece.limit = Math.max(piece.limit, Math.hypot(car.vx, car.vz) * 1.15 + 4);
+        return pushed;
     }
 
     /** Puts every piece where it is now into the meshes. */

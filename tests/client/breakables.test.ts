@@ -222,6 +222,45 @@ describe('the pieces', () => {
         expect(f.gone(f.railItems)).toEqual([4, 5]);
     });
 
+    it('fly low: no post or mailbox shoots up like a rocket', () => {
+        for (const kind of ['post', 'mailbox', 'sunshade'] as const) {
+            for (let seed = 1; seed <= 12; seed++) {
+                const host = new FakeHost(), breakables = new Breakables(() => 0, 8, mulberry32(seed));
+                host.matrices.push(new THREE.Matrix4());
+                breakables.add({ kind, ax: 0, az: 0, bx: 0, bz: 0, radius: 0.06, y: 0, top: 1.25, host, part: 0 });
+                breakables.seal();
+                const own = car({ x: (seed % 7 - 3) * 0.3, z: -4, vz: 14 });
+                let high = 0;
+                for (let f = 0; f < 120; f++) {
+                    own.z += own.vz * FRAME;
+                    breakables.update(FRAME, [own], 1, LOOKING);
+                    for (const { matrix } of host.loose) high = Math.max(high, new THREE.Vector3(0, 0.6, 0).applyMatrix4(matrix).y);
+                }
+                expect(high).toBeGreaterThan(0.1);
+                expect(high, `${kind}, seed ${seed}`).toBeLessThan(2.4);
+            }
+        }
+    });
+
+    it('lean on the slope along their whole width: a volleyball net', () => {
+        const ground = (x: number, z: number) => 0.12 * x - 0.05 * z;
+        const host = new FakeHost();
+        const breakables = new Breakables(ground, 8, mulberry32(3));
+        host.matrices.push(new THREE.Matrix4());
+        breakables.add({ kind: 'net', ax: -4.75, az: 0, bx: 4.75, bz: 0, radius: 0.05, y: 0, top: 2.4, host, part: 0 });
+        breakables.seal();
+        const own = car({ x: 0, z: -6, vz: 14 });
+        for (let f = 0; f < 240; f++) {
+            own.z += own.vz * FRAME;
+            breakables.update(FRAME, [own], 1, LOOKING);
+        }
+        expect(host.loose).toHaveLength(1);
+        for (const x of [-4.75, 4.75]) {
+            const p = new THREE.Vector3(x, 2.4, 0).applyMatrix4(host.loose[0].matrix);
+            expect(Math.abs(p.y - ground(p.x, p.z))).toBeLessThan(0.15);
+        }
+    });
+
     it('vanish sooner where nobody sees them', () => {
         const f = fence();
         f.drive(car({ x: 0, z: -6, vz: 10 }), 0.8, AWAY);
