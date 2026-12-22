@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { MapData } from '../../src/shared/map/mapData.js';
 import { MAP_REGISTRY } from '../../src/shared/map/registry.js';
 import { buildRoadNetwork } from '../../src/shared/map/roadNetwork.js';
-import { ZONE } from '../../src/shared/map/types.js';
+import { SURFACE, ZONE } from '../../src/shared/map/types.js';
 import { coverCells, GROWS, GrowthMap, maxCoverCells } from '../../src/client/world/groundCover.js';
 import { buildGroundLayers } from '../../src/client/world/groundLayers.js';
 import { buildGroundMask, buildMoisture, MASK_NEAR, MASK_RANGE } from '../../src/client/world/groundMask.js';
@@ -65,6 +65,48 @@ describe('the ground mask', () => {
         expect(mask.data[texel(40, -46) + 2]).toBe(0);
         expect(mask.data[texel(40, -36) + 2]).toBe(255);
         expect(mask.data[texel(50, -46) + 2]).toBe(255);
+    });
+});
+
+describe('the paved banks of a flood channel', () => {
+    // Concrete between x = -40 and 40: from the street's middle up a bank to
+    // z = -20, and one cell more than the walk covers on the other side. A
+    // second patch without a road far off, and one of grass in the bank
+    const layers = (concrete: (x: number, z: number) => boolean) => {
+        const hf = makeHeightfield(() => 10);
+        for (let k = 0; k < hf.surface.length; k++) {
+            if (concrete(-100 + 2 * (k % COLS), -100 + 2 * Math.floor(k / COLS))) hf.surface[k] = SURFACE.concrete;
+        }
+        return { hf, ...buildGroundLayers(testMap(hf), hf) };
+    };
+    // Which side has the walk is up to the network
+    const walkSide = Math.sign(buildGroundMask(testMap()).data[texel(0, -10)] - buildGroundMask(testMap()).data[texel(0, 10)]);
+    const { hf, data, width, height, banks } = layers((x, z) => {
+        const beside = -z * walkSide;
+        return Math.abs(x) <= 40 && beside <= 20 && beside >= -9 && !(x === 20 && beside === 14);
+    });
+    const bank = (x: number, beside: number) => data[width * height * 12 + texel(x, -beside * walkSide) + 3];
+
+    it('are the concrete beside the roads, all the way to the road\'s edge, and nothing else', () => {
+        expect(banks).toBe(true);
+        for (const beside of [6, 10, 16]) expect(bank(0, beside), `${beside} m`).toBe(255);
+        // The other side has no concrete beyond the walk's own cell
+        expect(bank(0, -8)).toBe(0);
+        expect(bank(0, 26)).toBe(0);
+        expect(bank(60, 10)).toBe(0);
+        // Grass in the bank stays grass (a soft edge from its neighbours)
+        expect(bank(20, 14)).toBeLessThan(255);
+    });
+
+    it('carry no plants', () => {
+        const growth = new GrowthMap({ data, width, height, banks }, hf, true);
+        const [near, far] = [-8 * walkSide, -14 * walkSide].sort((a, b) => a - b);
+        expect(growth.any(-12, near, far - near)).toBe(false);
+        expect(growth.any(60, near, far - near)).toBe(true);
+    });
+
+    it('do not appear where a concrete road only covers its own cells', () => {
+        expect(layers((x, z) => Math.abs(x) <= 80 && Math.abs(z) <= 6).banks).toBe(false);
     });
 });
 

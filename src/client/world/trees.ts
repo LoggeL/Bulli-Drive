@@ -424,7 +424,6 @@ export class TreeField {
             this.dirty = true;
         };
         const restored = () => {
-            if (this.disposed) return;
             bakePictures(renderer, this.models, target, cell, this.leaves);
             this.baked = this.dirty = true;
         };
@@ -510,6 +509,8 @@ export class TreeField {
         this.unbind?.();
         this.unbind = null;
         for (const draw of [...this.near.values(), ...this.mid.values()]) draw.dispose();
+        // Baking the pictures drew the models themselves, not their instances
+        for (const model of this.models.values()) model.dispose();
         this.pictures?.dispose();
         this.target?.dispose();
         this.pictures = this.target = this.picture = null;

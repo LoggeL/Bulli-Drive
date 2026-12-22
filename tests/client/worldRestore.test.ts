@@ -3,6 +3,9 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createSky } from '../../src/client/render/sky.js';
 import { createPalms, palmStats, updatePalms, type PalmSpot } from '../../src/client/world/palms.js';
 import { createWorldMaterials } from '../../src/client/world/materials.js';
+import { TreeField } from '../../src/client/world/trees.js';
+import type { TreeSpot } from '../../src/client/world/treeSpecies.js';
+import { WORLD_QUALITY } from '../../src/client/world/worldQuality.js';
 
 // Blank textures instead of the KTX2 files of the client build
 vi.mock('../../src/client/world/textures.js', async () => {
@@ -29,6 +32,8 @@ function fakeRenderer() {
     const renderer = {
         domElement,
         renders: 0,
+        // Geometries it has on the GPU
+        geometries: new Set<THREE.BufferGeometry>(),
         autoClear: true,
         shadowMap: { autoUpdate: true },
         getRenderTarget: () => target,
@@ -37,7 +42,15 @@ function fakeRenderer() {
         getClearAlpha: () => 1,
         setClearColor: () => {},
         clear: () => {},
-        render: () => { renderer.renders++; }
+        render: (scene: THREE.Scene) => {
+            renderer.renders++;
+            scene.traverse(object => {
+                const { geometry } = object as THREE.Mesh;
+                if (!geometry || renderer.geometries.has(geometry)) return;
+                renderer.geometries.add(geometry);
+                geometry.addEventListener('dispose', () => renderer.geometries.delete(geometry));
+            });
+        }
     };
     return renderer;
 }
@@ -124,5 +137,47 @@ describe('the palm impostors after a lost context', () => {
         expect(renderer.renders).toBe(bakes + 2);
         updatePalms(camera);
         expect(palmStats()).toEqual({ near: 1, impostors: 2, baked: true });
+    });
+});
+
+describe('the pictures of the trees', () => {
+    const spots = (['oak', 'pine'] as const).map((species, i) => ({ species, x: 300 + 20 * i, y: 0, z: 0, size: 1, yaw: 0, tint: 0.5, snow: 0 } as TreeSpot));
+    const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 2000);
+    camera.lookAt(1, 0, 0);
+    camera.updateMatrixWorld();
+
+    it('stand for the far trees, models while a lost context is without them, and are baked again', async () => {
+        const renderer = fakeRenderer();
+        const trees = new TreeField(spots, WORLD_QUALITY.high.trees, 'desktop');
+        const stats = () => {
+            trees.update(camera);
+            const { near, mid, pictures } = trees.stats();
+            return { models: near + mid, pictures };
+        };
+        expect(stats()).toEqual({ models: 2, pictures: 0 });
+        await trees.prepare(renderer as unknown as THREE.WebGLRenderer);
+        const baked = renderer.renders;
+        expect(baked).toBeGreaterThan(0);
+        expect(stats()).toEqual({ models: 0, pictures: 2 });
+        fire(renderer, 'webglcontextlost');
+        expect(stats()).toEqual({ models: 2, pictures: 0 });
+        fire(renderer, 'webglcontextrestored');
+        expect(renderer.renders).toBe(2 * baked);
+        expect(stats()).toEqual({ models: 0, pictures: 2 });
+        trees.dispose();
+    });
+
+    it('leave nothing on the GPU and in the page when the world goes', async () => {
+        const renderer = fakeRenderer();
+        const trees = new TreeField(spots, WORLD_QUALITY.high.trees, 'desktop');
+        await trees.prepare(renderer as unknown as THREE.WebGLRenderer);
+        trees.update(camera);
+        renderer.render(new THREE.Scene().add(trees.group));
+        expect(renderer.geometries.size).toBeGreaterThan(spots.length);
+        trees.dispose();
+        expect(renderer.geometries.size).toBe(0);
+        const renders = renderer.renders;
+        fire(renderer, 'webglcontextrestored');
+        expect(renderer.renders).toBe(renders);
     });
 });
