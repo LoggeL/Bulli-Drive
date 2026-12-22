@@ -68,8 +68,8 @@ const REAL_CLIENT_MESSAGES: Record<string, ClientMessage> = {
 };
 
 describe('PROTOCOL_VERSION', () => {
-    it('is 7 since multi-map rooms, ALL_TRACK_IDS, and discovery events were added', () => {
-        expect(PROTOCOL_VERSION).toBe(7);
+    it('is 8 since the attitude, wheels and drivetrain of sim v3 travel in the snapshots', () => {
+        expect(PROTOCOL_VERSION).toBe(8);
     });
 });
 
