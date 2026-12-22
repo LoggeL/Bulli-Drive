@@ -136,7 +136,7 @@ export class Prediction {
     // freeze of the countdown on the own input (the history keeps the raw
     // one), and the start ghost on the own car and the contact set
     filterInput: ((tick: number, input: VehicleInput) => void) | null = null;
-    ghostFloor: ((tick: number, car: SimCar) => void) | null = null;
+    ghostFloor: ((tick: number, car: SimCar, cars: readonly SimCar[]) => void) | null = null;
     // Flags of the own car in the last snapshot (idle, lag)
     selfFlags = 0;
     // Newest snapshot tick taken into account
@@ -253,7 +253,7 @@ export class Prediction {
             if (remote.flags & CAR_TRAFFIC) ignoreBoostPads(remote.car, this.world);
             cars.push(remote.car);
         }
-        if (this.ghostFloor) for (const c of cars) this.ghostFloor(t, c);
+        if (this.ghostFloor) for (const c of cars) this.ghostFloor(t, c, cars);
         stepWorld(cars, this.world);
         for (const remote of this.remotes.values()) {
             if (remote.tick === t - 1) remote.tick = t;

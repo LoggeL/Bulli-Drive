@@ -25,6 +25,11 @@ export const TIMETRIAL_PREP_TICKS = 30;
 export const COUNTDOWN_TICKS = 180;
 // Contact ghost for every racer from S to S + 179
 export const START_GHOST_TICKS = 180;
+// A car still inside another one then stays a ghost until it is free, this
+// long at most, so that nobody drives through the field for good
+export const START_HOLD_TICKS = 180;
+// Free: this much air between the contact circles (m)
+export const START_HOLD_GAP = 0.2;
 // DNF 30 s after the first finisher
 export const DNF_AFTER_FIRST_TICKS = 1800;
 // Results and vote, 15 s

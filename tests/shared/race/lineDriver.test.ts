@@ -3,9 +3,10 @@ import { SURFACE } from '../../../src/shared/map/types.js';
 import { mulberry32 } from '../../../src/shared/math/rng.js';
 import { raceInputFilter } from '../../../src/shared/race/inputFilter.js';
 import { launchResult } from '../../../src/shared/race/launch.js';
-import { BOT_SKILLS, EVADE_OFFSET, LineDriver, PASS_GAP, TRACTION_MIN_SPEED, TRACTION_SLIP } from '../../../src/shared/race/lineDriver.js';
+import { BOT_SKILLS, EVADE_OFFSET, HULL_OFFSET, LineDriver, PASS_GAP, TRACTION_MIN_SPEED, TRACTION_SLIP } from '../../../src/shared/race/lineDriver.js';
 import { advanceProgress, createCourse, createRaceProgress, type Course } from '../../../src/shared/race/progress.js';
 import { BACKOFF_TICKS, BACKOFFS_BEFORE_RESET, RESET_TICKS, STUCK_TICKS } from '../../../src/shared/race/pursuit.js';
+import { START_GHOST_TICKS } from '../../../src/shared/race/rules.js';
 import { createRaceWorld } from '../../../src/shared/race/raceWorld.js';
 import { buildRacingLine, profileTime } from '../../../src/shared/race/racingLine.js';
 import { trackDef } from '../../../src/shared/race/tracks/index.js';
@@ -254,14 +255,19 @@ describe('LineDriver', () => {
             grid: [{ x: 0, z: -10, yaw: 0 }], hints: []
         };
         // Facing +z: the left axis is +x, so the lateral offset is plain x
-        function offsetAfter(level: BotLevel, other: { x: number; z: number; vz: number }, speed = 25, ticks = 120): LineDriver {
+        // The start ghost is over, unless `S` says otherwise
+        function offsetAfter(
+            level: BotLevel, other: { x: number; z: number; vz: number; ghostTicks?: number }, speed = 25, ticks = 120, S = -START_GHOST_TICKS, ghostTicks = 0
+        ): LineDriver {
             const course = createCourse(straight, buildRacingLine(straight));
             const car = createSimCar('bot', 'bulli');
             car.state.z = 100;
             car.state.vz = speed;
             const driver = new LineDriver(course, car.params, level, mulberry32(3));
-            driver.startRace(0);
-            for (let t = 1; t <= ticks; t++) driver.drive(car.state, car.params, t, 0, [{ x: other.x, z: other.z, vx: 0, vz: other.vz }], car.input);
+            driver.startRace(S);
+            car.state.ghostTicks = ghostTicks;
+            const seen = { x: other.x, z: other.z, vx: 0, vz: other.vz, yaw: 0, ghostTicks: other.ghostTicks ?? 0 };
+            for (let t = 1; t <= ticks; t++) driver.drive(car.state, car.params, t, S, [seen], car.input);
             return driver;
         }
 
@@ -301,6 +307,27 @@ describe('LineDriver', () => {
             for (const other of [{ x: 0, z: 95, vz: 0 }, { x: 4, z: 110, vz: 0 }, { x: 0, z: 230, vz: 0 }, { x: 0, z: 160, vz: 20 }]) {
                 expect(Math.abs(offsetAfter('hard', other).laneOffset), JSON.stringify(other)).toBeLessThanOrEqual(BOT_SKILLS.hard.noise);
             }
+        });
+
+        it('drives through a contact ghost it is past before it turns solid, whichever of the two is the ghost', () => {
+            // A car standing 30 m ahead: to be past it the bot needs 30 m and
+            // a gap of 5 + 1.2 m, 36.2 m. In 2 s it gets 50 m and more, in
+            // half a second 13 to 14 m
+            const ahead = { x: 1, z: 130, vz: 0 };
+            const dodge = 1 - PASS_GAP;
+            expect(offsetAfter('hard', ahead).laneOffset).toBeCloseTo(dodge, 1);
+            const free = [
+                offsetAfter('hard', { ...ahead, ghostTicks: 120 }),
+                offsetAfter('hard', ahead, 25, 120, -START_GHOST_TICKS, 120),
+                // The start ghost of everyone, 2 s of it left after the last tick
+                offsetAfter('hard', ahead, 25, 120, 120 + 120 - START_GHOST_TICKS)
+            ];
+            for (const [i, driver] of free.entries()) expect(Math.abs(driver.laneOffset), `${i}`).toBeLessThanOrEqual(BOT_SKILLS.hard.noise);
+            // Solid again before the bot is there: an obstacle like any other
+            expect(offsetAfter('hard', { ...ahead, ghostTicks: 30 }).laneOffset).toBeCloseTo(dodge, 1);
+            expect(offsetAfter('hard', ahead, 25, 120, -START_GHOST_TICKS, 30).laneOffset).toBeCloseTo(dodge, 1);
+            // One that drives on at 20 m/s is still ahead after 2 s: 30 + 40 m
+            expect(offsetAfter('hard', { x: 1, z: 112, vz: 20, ghostTicks: 120 }).laneOffset).toBeCloseTo(dodge, 1);
         });
 
         it('takes the slipstream lane of a car 20 m ahead from medium on, not as easy, not of a slow car', () => {
@@ -398,14 +425,14 @@ describe('LineDriver', () => {
             bot.state.ghostTicks = slow.state.ghostTicks = 0;
             bot.state.vz = 35;
             const driver = new LineDriver(straightCourse(room), bot.params, level, mulberry32(5));
-            driver.startRace(0);
+            driver.startRace(-START_GHOST_TICKS);
             let nearest = Infinity, impact = 0, passed = -1, speed = 0;
             for (let t = 1; t <= seconds * 60; t++) {
                 slow.state.x = 0;
                 slow.state.vx = 0;
                 slow.state.vz = 12;
                 slow.state.yaw = slow.state.yawRate = 0;
-                driver.drive(bot.state, bot.params, t, 0, [slow.state], bot.input);
+                driver.drive(bot.state, bot.params, t, -START_GHOST_TICKS, [slow.state], bot.input);
                 stepWorld([bot, slow], world);
                 impact = Math.max(impact, bot.events.carImpact);
                 nearest = Math.min(nearest, Math.hypot(bot.state.x - slow.state.x, bot.state.z - slow.state.z));
@@ -432,6 +459,153 @@ describe('LineDriver', () => {
             expect(passed).toBeLessThan(8);
             // Beside it with the gap it plans, less the lag of the steering
             expect(nearest).toBeGreaterThan(PASS_GAP - 0.5);
+        });
+
+        // The bot at `speed` m/s, `gap` m behind a car that stands at an
+        // angle of `yaw`; both in the middle of the road unless `from` and
+        // `lat` say otherwise (m, + = left)
+        function pastStanding(
+            level: BotLevel, road: number | Course, gap: number, speed: number, yaw: number, seconds: number, from = 0, lat = 0
+        ) {
+            const world = createSimWorld({ ...FLAT_TERRAIN, size: 8000 }, [], []);
+            const bot = createSimCar('bot', 'bulli'), other = createSimCar('other', 'bulli');
+            spawnVehicle(bot.state, world, from, 0, 0);
+            spawnVehicle(other.state, world, lat, gap, yaw);
+            bot.state.ghostTicks = other.state.ghostTicks = 0;
+            bot.state.vz = speed;
+            const driver = new LineDriver(typeof road === 'number' ? straightCourse(road) : road, bot.params, level, mulberry32(5));
+            driver.startRace(-START_GHOST_TICKS);
+            let impact = 0, passed = -1, beside = NaN, pace = NaN;
+            for (let t = 1; t <= seconds * 60 && passed < 0; t++) {
+                driver.drive(bot.state, bot.params, t, -START_GHOST_TICKS, [other.state], bot.input);
+                stepWorld([bot, other], world);
+                impact = Math.max(impact, bot.events.carImpact);
+                if (Number.isNaN(beside) && bot.state.z > other.state.z) beside = Math.abs(bot.state.x - other.state.x);
+                if (Number.isNaN(pace) && bot.state.z > other.state.z - 7) pace = bot.state.vz;
+                if (bot.state.z > other.state.z + 6) passed = t / 60;
+            }
+            return { impact, passed, beside, pace, resets: driver.stuck.resets };
+        }
+
+        it.each(['easy', 'medium', 'hard'] as const)('%s: gives a car across the road the room of its length', level => {
+            // Its contact circles (radius 1.3) lie 1.16 m to either side of
+            // its middle and 0.12 off it, the bot's own takes 1.3: contact
+            // up to 3.88 m, where one standing along the road takes 2.6
+            const { impact, passed, beside, pace } = pastStanding(level, 6, 120, 30, Math.PI / 2, 15);
+            expect(impact).toBe(0);
+            expect(passed).toBeGreaterThan(0);
+            expect(beside).toBeGreaterThan(3.88);
+            expect(beside).toBeLessThan(PASS_GAP + HULL_OFFSET + 0.6);
+            // 18 m/s at its bumper at the most: 2 m before that 18.4 at the
+            // 4 m/s² it brakes with, and for those the brake pedal (all of
+            // it at 6 m/s too much) needs 0.45 · 6 = 2.7 more. And briskly
+            expect(pace).toBeLessThan(21.6);
+            expect(pace).toBeGreaterThan(14);
+        });
+
+        it.each([
+            ['easy', 2.5], ['medium', 2.5], ['hard', 2.5], ['easy', 3.6], ['medium', 3.6], ['hard', 3.6]
+        ] as const)('%s: pushes past a car across a road that is too narrow (%s m), at a walk', (level, room) => {
+            // 3.9 m needed to either side
+            const { impact, passed, pace, resets } = pastStanding(level, room, 120, 30, Math.PI / 2, 25);
+            expect(passed).toBeGreaterThan(0);
+            expect(resets).toBe(0);
+            // 5 m/s at its bumper, 6.7 at the 2 m before that braking with
+            // 5 m/s², 2.7 for the pedal and 1 for the reaction delay: not
+            // the 30 it came with nor the 18 of a free lane
+            expect(pace).toBeLessThan(11);
+            expect(impact).toBeGreaterThan(0);
+            expect(impact).toBeLessThan(7);
+        });
+
+        it.each(['easy', 'medium', 'hard'] as const)('%s: gets round a car standing right in front of it without a reset', level => {
+            // Bumper to bumper is 4.9 m, both stand
+            const { passed, resets, impact } = pastStanding(level, 6, 7, 0, 0, 8);
+            expect(passed).toBeGreaterThan(0);
+            expect(resets).toBe(0);
+            expect(impact).toBeLessThan(5);
+        });
+
+        it('does not wait behind a car across a road without any lane', () => {
+            // Half a metre to either side: it goes up to it at 5 m/s, which
+            // is 2.5 m/s and the rebound for each of the two. Stuck in it,
+            // it takes the reset, whose ghost is through in 2 s
+            const { impact, resets, passed } = pastStanding('hard', 0.5, 12, 0, Math.PI / 2, 25);
+            expect(impact).toBeGreaterThan(2);
+            expect(impact).toBeLessThan(4);
+            expect(resets).toBe(1);
+            expect(passed).toBeGreaterThan(0);
+        });
+
+        it('brakes for a standing car as long as it is not in the lane past it', () => {
+            // At 5.5 m, the car across it at 2: no room left of it (6.5 m),
+            // so 8 m over to the right, right behind it, within 70 m
+            const { impact, passed, beside } = pastStanding('hard', 6, 70, 25, Math.PI / 2, 15, 5.5, 2);
+            expect(impact).toBe(0);
+            expect(passed).toBeGreaterThan(0);
+            expect(beside).toBeGreaterThan(3.88);
+        });
+
+        it('stays in the lane past a standing car while its own line crosses the road', () => {
+            // The line runs from 3 m right to 3 m left between 70 and 110 m,
+            // into the car at 120 m; the lane past that car is at -0.3
+            const course = straightCourse(6);
+            course.line.points.forEach((p, i) => { course.lane!.best[i] = Math.max(-3, Math.min(3, -3 + 6 * (p.z - 70) / 40)); });
+            const { impact, beside } = pastStanding('hard', course, 120, 25, 0, 15, -3, 3);
+            expect(impact).toBe(0);
+            // The gap it plans, less the lag of the steering
+            expect(beside).toBeGreaterThan(PASS_GAP - 0.3);
+            // The place it aims at does not go along with the line: the car
+            // led along that lane at 25 m/s. It sees the other one 2.5 s
+            // ahead, at 58 m, and moves its aim 2.7 m over within a second
+            const car = createSimCar('bot', 'bulli');
+            car.state.x = -0.3;
+            car.state.vz = 25;
+            const driver = new LineDriver(course, car.params, 'hard', mulberry32(3));
+            driver.startRace(-START_GHOST_TICKS);
+            const seen = { x: 3, z: 120, vx: 0, vz: 0, yaw: 0, ghostTicks: 0 };
+            let off = 0;
+            for (let t = 1; car.state.z < 112; t++) {
+                car.state.z += 25 / 60;
+                driver.drive(car.state, car.params, t, -START_GHOST_TICKS, [seen], car.input);
+                if (car.state.z > 85) off = Math.max(off, Math.abs(driver.target.x + 0.3));
+            }
+            expect(off).toBeLessThan(0.2);
+        });
+
+        it('looks for the room past a standing car where the car stands, not on the way there', () => {
+            // A bridge without any lane from 40 to 60 m, the car at 110 m
+            const course = straightCourse(6);
+            course.line.points.forEach((p, i) => { if (p.z > 40 && p.z < 60) course.lane!.left[i] = course.lane!.right[i] = 0.3; });
+            const seen = { x: 0, z: 110, vx: 0, vz: 0, yaw: 0, ghostTicks: 0 };
+            const car = createSimCar('bot', 'bulli');
+            car.state.z = 38;
+            car.state.vz = 30;
+            const driver = new LineDriver(course, car.params, 'hard', mulberry32(3));
+            driver.startRace(-START_GHOST_TICKS);
+            for (let t = 1; t <= 120; t++) driver.drive(car.state, car.params, t, -START_GHOST_TICKS, [seen], car.input);
+            expect(Math.abs(driver.laneOffset)).toBeCloseTo(PASS_GAP, 1);
+        });
+
+        it('keeps to its lane past a standing car while a third one drives past it just ahead', () => {
+            // The one ahead, 8 m in front and as fast, drives in the lane to
+            // the left; nothing wrong with following it
+            const drive = (z: number, vz: number, x = 3, yaw = 0) => {
+                const car = createSimCar('bot', 'bulli');
+                car.state.x = 3;
+                car.state.vz = 15;
+                const driver = new LineDriver(straightCourse(6), car.params, 'hard', mulberry32(3));
+                driver.startRace(-START_GHOST_TICKS);
+                const traffic = [{ x: -1, z: 30, vx: 0, vz: 0, yaw: 0, ghostTicks: 0 }, { x, z, vx: 0, vz, yaw, ghostTicks: 0 }];
+                for (let t = 1; t <= 120; t++) driver.drive(car.state, car.params, t, -START_GHOST_TICKS, traffic, car.input);
+                return driver.laneOffset;
+            };
+            expect(drive(8, 15)).toBeCloseTo(PASS_GAP - 1, 1);
+            // One that stands there closes the lane: the other side
+            expect(drive(32, 0)).toBeCloseTo(-1 - PASS_GAP, 1);
+            // 2.7 m beside the lane it does not, unless it stands across it
+            expect(drive(32, 0, 5)).toBeCloseTo(PASS_GAP - 1, 1);
+            expect(drive(32, 0, 5, Math.PI / 2)).toBeCloseTo(-1 - PASS_GAP, 1);
         });
     });
 
@@ -460,7 +634,7 @@ describe('LineDriver', () => {
             car.state.vz = 21.3 * p.tz;
             const driver = new LineDriver(course, car.params, 'hard', mulberry32(3));
             driver.startRace(0);
-            for (let t = 1; t <= 10; t++) driver.drive(car.state, car.params, t, 0, [{ x: 0, z: 1, vx: 0, vz: 0 }], car.input);
+            for (let t = 1; t <= 10; t++) driver.drive(car.state, car.params, t, 0, [{ x: 0, z: 1, vx: 0, vz: 0, yaw: 0, ghostTicks: 0 }], car.input);
             return car.input;
         }
         // Below its plan of 22.1: more throttle than the 60 of coasting

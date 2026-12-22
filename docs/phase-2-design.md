@@ -135,6 +135,7 @@ tools/bots/
 | `TIMETRIAL_PREP_TICKS` | 30 | dasselbe im Zeitfahren (schneller Neustart) |
 | `COUNTDOWN_TICKS` | 180 | Drei Lichter bei S − 180, S − 120, S − 60, Grün bei S = `startTick` |
 | `START_GHOST_TICKS` | 180 | Kontakt-Ghost für alle von S bis S + 179 |
+| `START_HOLD_TICKS` | 180 | so lange danach bleibt höchstens Ghost, wer noch in einem anderen Auto steckt |
 | `DNF_AFTER_FIRST_TICKS` | 1800 | 30 s nach dem ersten Zieleinlauf |
 | `RESULTS_TICKS` | 900 | 15 s Ergebnisse und Abstimmung |
 | `GATE_TOLERANCE` | 1,0 m | Kreuzungspunkt darf so weit über die Gate-Enden hinaus liegen |
@@ -373,7 +374,8 @@ RaceRoom.step(T):
     beforeStep(T):
         T == startTick: Launch-Ergebnis je Fahrer (launch.ts) → Fenster für mods.launch/bogged, Event 'launch'
         mods.launch/bogged aus den Fenstern
-        forceGhost: Start-Ghost (T < startTick + 180), Falschfahrer, im Ziel, DNF
+        raceGhostFloor: Start-Ghost (T < startTick + 180, in einem anderen Auto bis zu 180 Ticks länger)
+        forceGhost: Falschfahrer, im Ziel, DNF
     Idle-/Lag-Regeln (1b), stepWorld(Fahrer, raceWorld)   // Windschatten in stepWorld
     afterStep(T):
         je Fahrer: Gate-Test p(T−1) → p(T) (Abschnitt 8), Fortschritt, Falschfahrer, verpasstes Gate
@@ -459,7 +461,7 @@ Alle Fälle nutzen die bestehende Mechanik: `applyContactGhostFloor(car)` pro Ti
 
 | Fall | Dauer | Wer entscheidet | Wie der Client es erfährt | Prediction |
 |---|---|---|---|---|
-| Startphase | `startTick` bis `startTick + 179` (3 s), alle Fahrer | Regel aus `startTick` | `raceState.startTick` | `raceGhostFloor(phase, t, startTick)` für das eigene Auto und die Autos im Kontakt-Set, identisch |
+| Startphase | `startTick` bis `startTick + 179` (3 s), alle Fahrer; wer dann noch in einem anderen Auto steckt, bis er frei ist, höchstens 3 s länger (`START_HOLD_TICKS`) | Regel aus `startTick` und `ghostTicks` | `raceState.startTick` | `raceGhostFloor(phase, t, startTick, car, cars)` für das eigene Auto und die Autos im Kontakt-Set, identisch |
 | Nach Reset | 120 Ticks + Overlap-Hold | Sim (`ghostTicks`) | im Zustand | identisch (Sim) |
 | Falschfahrer | solange `wrongWay` | Server | Flag `CAR_RACE_GHOST` | Flag → Boden, wie `CAR_IDLE` in 1b |
 | Im Ziel / DNF | bis zum Ende des Rennens | Server | Flag `CAR_RACE_GHOST` | wie oben |

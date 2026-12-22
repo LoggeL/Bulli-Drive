@@ -10,7 +10,7 @@ import { LAGGY_RECOVER_TICKS } from '../../src/shared/net/constants.js';
 import type { ClientMessage } from '../../src/shared/protocol.js';
 import {
     COUNTDOWN_PREP_TICKS, COUNTDOWN_TICKS, DNF_AFTER_FIRST_TICKS, LOBBY_ALL_READY_TICKS, LOBBY_AUTOSTART_TICKS,
-    RACE_STATUS_EVERY, RESULTS_TICKS, START_GHOST_TICKS
+    RACE_STATUS_EVERY, RESULTS_TICKS, START_GHOST_TICKS, START_HOLD_TICKS
 } from '../../src/shared/race/rules.js';
 import { createProjection, pointAt } from '../../src/shared/race/geometry.js';
 import { nextGateIndex } from '../../src/shared/race/progress.js';
@@ -355,6 +355,11 @@ describe('countdown and start', () => {
         // (the springs settle by up to 0.1 mm)
         expect(dist(pos(a), at)).toBeLessThan(0.001);
         expect(dist(pos(b), { x: at.x, z: at.z + 1 })).toBeLessThan(0.001);
+        // Nor after it, as long as they stand in each other; the snapshots
+        // say so, or a client's prediction would push them apart
+        tick(60);
+        expect(dist(pos(a), at)).toBeLessThan(0.001);
+        expect([a, b].map(s => s.transport.lastSnapshot!.self!.state.ghostTicks)).toEqual([1, 1]);
         // A drives off, B stands: B is never flung away
         let bTop = 0;
         for (let i = 0; i < 240; i++) {
@@ -372,6 +377,48 @@ describe('countdown and start', () => {
         expect(snap.self!.flags & CAR_RACE_GHOST).toBe(0);
         expect(snap.cars.find(c => c.slot === a.member!.slot)!.flags & CAR_RACE_GHOST).toBe(0);
         expect(a.transport.lastSnapshot!.self!.flags & CAR_RACE_GHOST).toBe(0);
+    });
+});
+
+describe('the end of the start ghost', () => {
+    it('makes a car solid that is still inside another one START_HOLD_TICKS later', () => {
+        const a = human('A');
+        const b = human('B');
+        const S = startRace([a, b]);
+        tickUntil(() => room.tick === S - 1, S);
+        // Side by side, 1 m between the middles
+        const at = a.member!.car!.state;
+        placeVehicle(b.member!.car!.state, room.map.simWorld, at.x + Math.cos(at.yaw), at.z - Math.sin(at.yaw), at.yaw);
+        b.member!.car!.state.y = at.y;
+        const END = S + START_GHOST_TICKS + START_HOLD_TICKS;
+        tickUntil(() => room.tick === END, END);
+        expect(dist(pos(a), pos(b))).toBeCloseTo(1, 2);
+        // Pushed out of each other: the contact circles reach further than 2 m
+        tick(120);
+        expect(dist(pos(a), pos(b))).toBeGreaterThan(2);
+        expect([a, b].map(s => s.member!.car!.state.ghostTicks)).toEqual([0, 0]);
+    });
+
+    it('leaves idle and lagging cars out of what the bots see: they are driven through', () => {
+        const a = human('A');
+        const b = human('B');
+        const S = startRace([a, b]);
+        tickUntil(() => room.tick === S + 10, S + 10);
+        expect(room.trafficStates).toHaveLength(6);
+        b.disconnectedAt = 0;
+        tick(2);
+        expect(b.member!.idle).toBe(true);
+        expect(room.trafficStates).toHaveLength(5);
+        expect(room.trafficStates).not.toContain(b.member!.car!.state);
+        // Back again: a ghost for a while, and in their sight
+        b.disconnectedAt = -1;
+        tick(2);
+        expect(room.trafficStates).toContain(b.member!.car!.state);
+        expect(b.member!.car!.state.ghostTicks).toBeGreaterThan(30);
+        // The same for one whose inputs do not arrive (a lag ghost)
+        b.member!.laggy = true;
+        tick(2);
+        expect(room.trafficStates).not.toContain(b.member!.car!.state);
     });
 });
 
@@ -465,12 +512,13 @@ describe('finish, DNF and results', () => {
         const a = human('A');
         const S = startRace([a]);
         a.transport.clear();
-        // 8 s: the last bot starts 21 m behind the pole and has to brake and
-        // steer round the player, who never pulls away
-        tickUntil(() => room.tick === S + 40 * RACE_STATUS_EVERY - 1, S + 40 * RACE_STATUS_EVERY);
+        // 5 s: the last bot starts 21 m behind the pole, and the player, who
+        // never pulls away, is a ghost for the first 3 s: at 5 m/s² it is
+        // through after 2.9 s, and nobody waits behind the player
+        tickUntil(() => room.tick === S + 25 * RACE_STATUS_EVERY - 1, S + 25 * RACE_STATUS_EVERY);
         const status = a.transport.of('raceStatus');
         expect(status.map(m => m.tick % RACE_STATUS_EVERY)).toEqual(status.map(() => 0));
-        expect(status.length).toBeGreaterThanOrEqual(39);
+        expect(status.length).toBeGreaterThanOrEqual(24);
         const last = status.at(-1)!;
         expect(last.order.map(e => e.id)).toEqual(room.standings().map(r => r.id));
         // The player stood at the pole: every bot drove past

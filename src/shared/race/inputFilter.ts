@@ -5,7 +5,7 @@
 import { BTN_HANDBRAKE } from '../sim/constants.js';
 import { applyContactGhostFloor } from '../sim/inputs.js';
 import type { SimCar, VehicleInput } from '../sim/types.js';
-import { START_GHOST_TICKS } from './rules.js';
+import { START_GHOST_TICKS, START_HOLD_GAP, START_HOLD_TICKS } from './rules.js';
 import type { RacePhase } from './types.js';
 
 /**
@@ -49,13 +49,37 @@ export function inStartGhost(tick: number, startTick: number | null): boolean {
     return startTick !== null && tick >= startTick && tick < startTick + START_GHOST_TICKS;
 }
 
+// Whether the contact circles of two cars (sim/contact.ts) lie within START_HOLD_GAP
+function insideEachOther(a: SimCar, b: SimCar): boolean {
+    const sa = a.state, sb = b.state, pa = a.params, pb = b.params;
+    const reach = pa.colliderRadius + pb.colliderRadius + START_HOLD_GAP;
+    for (let pair = 0; pair < 4; pair++) {
+        const ca = pa.bodyShift + (pair < 2 ? pa.colliderOffset : -pa.colliderOffset);
+        const cb = pb.bodyShift + (pair % 2 === 0 ? pb.colliderOffset : -pb.colliderOffset);
+        const dx = sa.x + ca * Math.sin(sa.yaw) - sb.x - cb * Math.sin(sb.yaw);
+        const dz = sa.z + ca * Math.cos(sa.yaw) - sb.z - cb * Math.cos(sb.yaw);
+        if (dx * dx + dz * dz < reach * reach) return true;
+    }
+    return false;
+}
+
 /**
- * Applies the contact ghost floor of the start phase to a racer's car (own
- * car and the cars in the contact set in the prediction). Returns whether
- * it applied.
+ * The contact ghost of the start on a racer's car before the step of tick
+ * t, on the server and in the prediction (own car and the contact set):
+ * the start ghost, and after it, for START_HOLD_TICKS at most, as long as
+ * the car is still inside another of `cars` (its own entry does not
+ * count), so that the end of the ghost shoves nobody aside. Who has been
+ * free once is solid from then on: the state's ghostTicks tell, so a
+ * replay from a snapshot comes to the same. Returns whether it applied.
  */
-export function raceGhostFloor(phase: RacePhase, tick: number, startTick: number | null, car: SimCar): boolean {
-    if ((phase !== 'racing' && phase !== 'finished') || !inStartGhost(tick, startTick)) return false;
+export function raceGhostFloor(phase: RacePhase, tick: number, startTick: number | null, car: SimCar, cars: readonly SimCar[]): boolean {
+    if ((phase !== 'racing' && phase !== 'finished') || startTick === null) return false;
+    if (!inStartGhost(tick, startTick)) {
+        if (tick < startTick || tick >= startTick + START_GHOST_TICKS + START_HOLD_TICKS || car.state.ghostTicks === 0) return false;
+        let inside = false;
+        for (const other of cars) if (other !== car && insideEachOther(car, other)) inside = true;
+        if (!inside) return false;
+    }
     applyContactGhostFloor(car);
     return true;
 }

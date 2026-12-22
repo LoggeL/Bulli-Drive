@@ -2,7 +2,8 @@
 // 5.8): pure pursuit along the driving line, the speed from the class's
 // speed profile, a seeded slowly drifting lane offset (so the bots do not
 // drive like a train), a safe distance to the car ahead and a lane past it
-// where the road has the room, the slipstream, boost out of the corners,
+// where the road has the room (more of it past a car that stands across the
+// road, none past a contact ghost), the slipstream, boost out of the corners,
 // the stuck logic of the road bots and the throttle timing of the start.
 // Three levels. Pure: the caller supplies the car, the tick and the other
 // cars; the randomness comes from a seeded RandomSource. The server runs it
@@ -11,7 +12,7 @@
 import type { RandomSource } from '../math/rng.js';
 import { isPaved, SURFACE } from '../map/types.js';
 import { BTN_BOOST, BTN_HANDBRAKE } from '../sim/constants.js';
-import { brakeLimit, type LimitParams } from '../sim/limits.js';
+import { brakeLimit, driveLimit, type LimitParams } from '../sim/limits.js';
 import { VEHICLE_CLASSES } from '../sim/vehicleClasses.js';
 import type { CarClassId, VehicleInput, VehicleParams, VehicleState } from '../sim/types.js';
 import { drivingPath } from './drivingLine.js';
@@ -19,7 +20,7 @@ import { createProjection, lineDelta, pointAt, projectGlobal, projectNear, type 
 import type { Course } from './progress.js';
 import { forwardSpeed, pursuitSteer, StuckWatch, wrapAngle } from './pursuit.js';
 import { profileTime, speedProfile } from './racingLine.js';
-import { DRAFT_MIN_SPEED, LAUNCH_WINDOW_TICKS } from './rules.js';
+import { DRAFT_MIN_SPEED, LAUNCH_WINDOW_TICKS, START_GHOST_TICKS } from './rules.js';
 import type { BotLevel } from './types.js';
 
 export interface BotSkill {
@@ -90,13 +91,29 @@ const TRAFFIC_CLOSE = 9;
 // circles take up to 2.8 m (two pickups), the rest is for the swing of the
 // steering. Swept from 2.7 to 3.3 over all tracks: the fewest contacts
 export const PASS_GAP = 3.3;
+// The road may be this much too narrow for it (m)
+const ROOM_SHORT = 0.4;
 // Closer across the road than this (m), the bot would run into the car
 // ahead: it brakes for it
 const LANE_OVERLAP = 2.3;
+// A car standing at an angle takes up to this much more of the road (m) to
+// either side: its contact circles lie this far ahead of and behind its middle
+export const HULL_OFFSET = 1.2;
 // Bumper to bumper: distance of two cars' centres (m), and what the bot
 // keeps on top
 const CAR_LENGTH = 5;
 const FOLLOW_GAP = 1.2;
+// Past a car that all but stands (CRAWL, m/s) the bot always gets on, at
+// NUDGE (m/s) even where the road is too narrow: beside it as far as there
+// is room, pushing its end aside if need be. Standing behind it, it could
+// not even steer round it
+const CRAWL = 2;
+const NUDGE = 5;
+// ... and how far before and behind it the road has to have the room (m)
+const PASS_STRETCH = 12;
+// Past a car in its way the bot is at most this much faster (m/s): at more
+// it does not hold the lane past it to the half metre there is
+const PASS_FASTER = 18;
 // Share of the braking the bot counts on behind another car: it keeps the
 // distance from which this is enough
 const FOLLOW_BRAKE = 0.45;
@@ -154,12 +171,20 @@ const OFF_LINE_RESET_TICKS = 120;
 
 const DT = 1 / 60;
 
-// Another car as the bot sees it: position and velocity (m, m/s)
+// Another car as the bot sees it: position, velocity and heading (m, m/s,
+// rad) and the ticks left as a contact ghost
 export interface TrafficCar {
     x: number;
     z: number;
     vx: number;
     vz: number;
+    yaw: number;
+    ghostTicks: number;
+}
+
+// How much more of the road than one driving along it a car takes to either side (m)
+function hullAcross(o: TrafficCar, road: { tx: number; tz: number }): number {
+    return HULL_OFFSET * Math.abs(Math.sin(o.yaw) * road.tz - Math.cos(o.yaw) * road.tx);
 }
 
 // Smooth value noise in [-1, 1], one knot every `period` ticks
@@ -200,6 +225,8 @@ export class LineDriver {
     private readonly projection: Projection = createProjection();
     private readonly ahead: Projection = createProjection();
     private readonly other: Projection = createProjection();
+    // The cars it takes into account this tick
+    private readonly solid: TrafficCar[] = [];
     private middle: Float64Array | null = null;
     private lineIndex = -1;
     private sLine = 0;
@@ -207,6 +234,8 @@ export class LineDriver {
     private lastZ = NaN;
     private offset = 0;
     private offsetRate = 0;
+    // Place of its line at the last tick it was passing a car, else NaN
+    private lastOwn = NaN;
     private readonly lane: Wander;
     private readonly mood: Wander;
     private pressTick = Infinity;
@@ -284,6 +313,7 @@ export class LineDriver {
         this.offLineTicks = 0;
         this.lastX = this.lastZ = NaN;
         this.offset = this.offsetRate = 0;
+        this.lastOwn = NaN;
         this.side = this.sideTicks = 0;
         this.swingTicks = -SWING_REST;
         this.stuck.restart();
@@ -351,13 +381,19 @@ export class LineDriver {
         let wanted = this.lane.at(tick) * this.skill.noise;
         // blocked: a car in the way; held: and no lane past it
         let blocked = false, held = false;
+        const lastOwn = this.lastOwn;
+        this.lastOwn = NaN;
         if (this.sideTicks > 0) this.sideTicks--;
         if (traffic.length > 0) {
             const carLat = (s.x - hit.x) * lx + (s.z - hit.z) * lz;
             const straight = this.maxCurvature(hit.s, hit.s + STRAIGHT_AHEAD) < CORNER_CURVATURE;
             const brake = FOLLOW_BRAKE * brakeLimit(this.params, this.course.surfaces?.[hit.index] ?? SURFACE.asphalt, Math.max(0, u));
-            let nearest = Infinity, lane = 0, speed = 0, draftLat = NaN;
+            let nearest = Infinity, lane = 0, room = PASS_GAP, speed = Infinity, draftLat = NaN;
             let least = -Infinity, most = Infinity;
+            const solid = this.solid;
+            solid.length = 0;
+            // Contact ghosts drive through each other: the start, a reset
+            const ghost = Math.max(s.ghostTicks, startTick + START_GHOST_TICKS - tick);
             for (const o of traffic) {
                 const dx = o.x - s.x, dz = o.z - s.z;
                 const range = Math.max(TRAFFIC_AHEAD, DRAFT_SEEK_RANGE, TRAFFIC_TIME * Math.max(u, planned)) + CAR_LENGTH;
@@ -367,11 +403,16 @@ export class LineDriver {
                 const gap = lineDelta(line, hit.s, other.s);
                 const uo = o.vx * other.tx + o.vz * other.tz;
                 if (gap < -ALONGSIDE - ALONGSIDE_TIME * Math.max(0, uo - u)) continue;
+                // Through it before the two can touch: nothing in the way
+                const wait = Math.max(ghost, o.ghostTicks) * DT;
+                if (wait > 0 && gap > 0 && this.travel(u, planned, wait) > gap + uo * wait + CAR_LENGTH + FOLLOW_GAP) continue;
+                solid.push(o);
                 const lat = (o.x - other.x) * other.tz - (o.z - other.z) * other.tx;
-                if (gap < ALONGSIDE && Math.abs(lat - carLat) > LANE_OVERLAP - 0.8) {
+                const wide = hullAcross(o, other);
+                if (gap < ALONGSIDE && Math.abs(lat - carLat) > LANE_OVERLAP - 0.8 + wide) {
                     // Side by side: leave it its room
-                    if (lat > carLat) most = Math.min(most, lat - PASS_GAP);
-                    else least = Math.max(least, lat + PASS_GAP);
+                    if (lat > carLat) most = Math.min(most, lat - PASS_GAP - wide);
+                    else least = Math.max(least, lat + PASS_GAP + wide);
                     continue;
                 }
                 if (gap <= 0) continue;
@@ -379,15 +420,23 @@ export class LineDriver {
                 const there = this.profileMin(other.s, other.s + 0.5 * Math.max(0, uo)) * this.pace;
                 // What braking FOLLOW_BRAKE still gets down to its speed before the bumper
                 const free = gap - CAR_LENGTH - FOLLOW_GAP - Math.max(0, u - uo) * this.follow;
-                if (Math.abs(lat - carLat) < LANE_OVERLAP || (gap < TRAFFIC_AHEAD && Math.abs(lat - own - this.offset) < LANE_OVERLAP - 0.8)) {
+                if (Math.abs(lat - carLat) < LANE_OVERLAP + wide || (gap < TRAFFIC_AHEAD && Math.abs(lat - own - this.offset) < LANE_OVERLAP - 0.8 + wide)) {
                     const slow = Math.max(0, Math.min(uo, there + 1));
-                    limit = Math.min(limit, free > 0 ? Math.sqrt(slow * slow + 2 * brake * free) : Math.max(0, slow - 1 + free));
+                    const behind = free > 0 ? Math.sqrt(slow * slow + 2 * brake * free) : Math.max(0, slow - 1 + free);
+                    limit = Math.min(limit, uo < CRAWL ? Math.max(NUDGE, behind) : behind);
                 }
-                const reach = Math.max(TRAFFIC_AHEAD, TRAFFIC_TIME * ((uo < Math.min(u, there) - TRAFFIC_CRAWLS ? Math.max(u, planned) : u) - uo));
+                const crawls = uo < Math.min(u, there) - TRAFFIC_CRAWLS;
+                const reach = Math.max(TRAFFIC_AHEAD, TRAFFIC_TIME * ((crawls ? Math.max(u, planned) : u) - uo));
                 const inTheWay = uo < u - TRAFFIC_SLOWER || uo < planned - TRAFFIC_SLOWER || gap < TRAFFIC_CLOSE;
-                if (gap <= reach && inTheWay && Math.abs(lat - (own + this.offset)) < PASS_GAP && gap < nearest) {
+                // From where the bot aims now, and from where its line meets a far slower car
+                const meet = crawls ? this.pathOffset(hit.s + gap * u / (u - uo)) : own + this.offset;
+                const across = Math.min(Math.abs(lat - own - this.offset), Math.abs(lat - meet));
+                // The nearest, but one that stands before those that drive past it too
+                const first = (uo < CRAWL) === (speed < CRAWL) ? gap < nearest : uo < CRAWL;
+                if (gap <= reach && inTheWay && across < PASS_GAP + wide && first) {
                     nearest = gap;
                     lane = lat;
+                    room = PASS_GAP + wide;
                     speed = uo;
                     blocked = true;
                 } else if (this.skill.draft && straight && uo >= DRAFT_MIN_SPEED && gap <= DRAFT_SEEK_RANGE && Math.abs(lat - carLat) < 2 * EVADE_OFFSET) {
@@ -395,12 +444,22 @@ export class LineDriver {
                 }
             }
             if (blocked) {
-                const pass = this.passLane(hit.s, nearest + Math.max(0, u), lane, carLat, traffic, hit.index);
+                // One that stands is passed on the spot, one that drives over a stretch
+                const from = speed < CRAWL ? Math.max(0, nearest - PASS_STRETCH) : 0;
+                const pass = this.passLane(hit.s, from, nearest + (speed < CRAWL ? PASS_STRETCH : Math.max(0, u)), lane, room, carLat, hit.index, speed);
                 // No room on either side: stay behind it
-                if (!Number.isNaN(pass)) wanted = pass - own;
-                else {
+                if (!Number.isNaN(pass)) {
+                    wanted = pass - own;
+                    const over = Math.max(0, speed) + (Math.abs(pass - lane) < room - ROOM_SHORT ? NUDGE : PASS_FASTER);
+                    limit = Math.min(limit, Math.sqrt(over * over + 2 * brake * Math.max(0, nearest - CAR_LENGTH)));
+                    // The lane past it stays where it is while the line moves across the road
+                    if (!Number.isNaN(lastOwn)) this.offset += lastOwn - own;
+                    this.lastOwn = own;
+                } else {
                     held = true;
-                    limit = Math.min(limit, Math.max(0, speed) + Math.max(0, nearest - CAR_LENGTH - FOLLOW_GAP));
+                    const free = Math.max(0, nearest - CAR_LENGTH - FOLLOW_GAP);
+                    const its = Math.max(speed < CRAWL ? NUDGE : 0, speed);
+                    limit = Math.min(limit, its + free);
                 }
             } else if (!Number.isNaN(draftLat)) {
                 wanted = Math.max(-EVADE_OFFSET, Math.min(EVADE_OFFSET, draftLat - own));
@@ -548,17 +607,19 @@ export class LineDriver {
     }
 
     /**
-     * The lane past a car in lane `lat` over the next `reach` m, NaN without
-     * room: the nearer side, or the one chosen a moment ago, unless the road
-     * is too narrow there or another car drives in it.
+     * The lane past a car in lane `lat` that drives at `speed`, `room` m
+     * from it, over the stretch from `from` to `reach` m ahead; NaN without
+     * room: the nearer side, or the one chosen a moment ago, unless the
+     * road is too narrow there or another car drives in it. Past one that
+     * all but stands half of the room will do.
      */
-    private passLane(s: number, reach: number, lat: number, carLat: number, traffic: readonly TrafficCar[], hint: number): number {
+    private passLane(s: number, from: number, reach: number, lat: number, room: number, carLat: number, hint: number, speed: number): number {
         const line = this.course.line, lane = this.course.lane;
         let left = EVADE_OFFSET, right = EVADE_OFFSET;
         if (lane) {
             left = right = Infinity;
             const n = lane.left.length, i1 = this.indexAt(s + reach);
-            for (let i = this.indexAt(s); ; i = (i + 1) % n) {
+            for (let i = this.indexAt(s + from); ; i = (i + 1) % n) {
                 left = Math.min(left, lane.left[i]);
                 right = Math.min(right, lane.right[i]);
                 if (i === i1) break;
@@ -566,20 +627,23 @@ export class LineDriver {
         }
         let best = NaN, cost = Infinity, chosen = 0;
         for (const side of [1, -1]) {
-            const place = lat + side * PASS_GAP;
+            const place = lat + side * room;
             // On a course without its room the lane may end short of the gap
             const kept = Math.max(-right, Math.min(left, place));
-            if (Math.abs(kept - place) > (lane ? 0.4 : PASS_GAP)) continue;
+            const short = Math.abs(kept - place);
+            if (short > (!lane ? room : speed < CRAWL ? room / 2 : ROOM_SHORT)) continue;
             let taken = false;
-            for (const o of traffic) {
+            for (const o of this.solid) {
                 const other = projectNear(line, o.x, o.z, hint, this.other);
                 const gap = lineDelta(line, s, other.s);
                 if (gap < -ALONGSIDE || gap > reach) continue;
+                // One ahead that drives past it as well leaves the lane free
+                if (gap > (speed < CRAWL ? 0 : TRAFFIC_CLOSE) && o.vx * other.tx + o.vz * other.tz > speed + TRAFFIC_SLOWER) continue;
                 const at = (o.x - other.x) * other.tz - (o.z - other.z) * other.tx;
-                if (Math.abs(at - kept) < LANE_OVERLAP - 0.3 && Math.abs(at - lat) > 0.01 && (gap > 0 || Math.abs(at - carLat) > 0.5)) { taken = true; break; }
+                if (Math.abs(at - kept) < LANE_OVERLAP - 0.3 + hullAcross(o, other) && Math.abs(at - lat) > 0.01 && (gap > 0 || Math.abs(at - carLat) > 0.5)) { taken = true; break; }
             }
             if (taken) continue;
-            const c = Math.abs(kept - carLat) + (this.sideTicks > 0 && side !== this.side ? 4 : 0);
+            const c = Math.abs(kept - carLat) + 10 * short + (this.sideTicks > 0 && side !== this.side ? 4 : 0);
             if (c < cost) {
                 cost = c;
                 best = kept;
@@ -591,6 +655,15 @@ export class LineDriver {
             this.sideTicks = SIDE_TICKS;
         }
         return best;
+    }
+
+    // How far the car gets in t s towards the speed v (m), pulling away as it can at u
+    private travel(u: number, v: number, t: number): number {
+        const speed = Math.max(0, u);
+        const gain = Math.max(0, v - speed);
+        const push = Math.max(1, driveLimit(this.params, SURFACE.asphalt, speed));
+        const until = Math.min(t, gain / push);
+        return speed * t + push * until * (t - until / 2);
     }
 
     private maxCurvature(s0: number, s1: number): number {

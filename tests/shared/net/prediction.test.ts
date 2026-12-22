@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CAR_IDLE, CAR_RACE_GHOST, INPUT_FROZEN, type CompactCar, type Snapshot } from '../../../src/shared/net/codec.js';
 import { Prediction, type SlotInfo } from '../../../src/shared/net/prediction.js';
+import { raceGhostFloor } from '../../../src/shared/race/inputFilter.js';
 import { BTN_RESET } from '../../../src/shared/sim/constants.js';
 import { createFlatWorld } from '../../../src/shared/sim/scenarios.js';
 import { copyVehicleState, createVehicleInput, createVehicleState, type VehicleInput, type VehicleState } from '../../../src/shared/sim/types.js';
@@ -514,5 +515,33 @@ describe('race hooks (docs/phase-2-design.md, 17.1)', () => {
         p.advance(gas, 0);
         expect(floored.sort()).toEqual(['me', 'r3']);
         expect(p.car.state.ghostTicks).toBeGreaterThan(0);
+    });
+
+    it('stands in another car past the end of the start ghost as the server has it, also in a replay', () => {
+        // Started at tick 100, so the start ghost ends with tick 279; the
+        // remote stands 1.5 m beside the own car, inside it
+        const inside = (ghostTicks: number) => {
+            const { p } = setup({ 3: info(3) });
+            p.ghostFloor = (tick, car, cars) => { raceGhostFloor('racing', tick, 100, car, cars); };
+            p.startAt(271);
+            p.spawnAt(0, 0, 0, 0);
+            const still = createVehicleInput();
+            const other = (ticks: number) => [record(3, 1.5, 0, { ghostTicks: ticks })];
+            for (let i = 0; i < 3; i++) p.advance(still, 0);
+            p.reconcile(snapshot(273, predicted(p, 273), other(1), p.entry(273)!.seq));
+            for (let i = 0; i < 20; i++) p.advance(still, 0);
+            const before = Math.hypot(p.car.state.x, p.car.state.z);
+            // A snapshot of tick 285, and the ticks after it once more
+            const self = predicted(p, 285);
+            self.ghostTicks = ghostTicks;
+            p.reconcile(snapshot(285, self, other(ghostTicks), p.entry(285)!.seq));
+            for (let i = 0; i < 10; i++) p.advance(still, 0);
+            return { before, after: Math.hypot(p.car.state.x, p.car.state.z) };
+        };
+        const held = inside(1);
+        expect(held.before).toBeLessThan(0.001);
+        expect(held.after).toBeLessThan(0.001);
+        // Had the server made them solid, the two would push each other away
+        expect(inside(0).after).toBeGreaterThan(0.1);
     });
 });

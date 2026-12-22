@@ -443,13 +443,19 @@ Beschrieben in [`docs/world-look.md`](world-look.md) („Licht, Himmel und Nachb
 
 **Ideallinie.** `drivingLine.ts` misst den Platz neben der Straßenmitte (Belag, Wände, Rampen) und legt außen-innen-außen hinein. Liegt eine Kurve auf einer Kuppe, die dem Auto mindestens 30 % seines Gewichts nimmt, plant der Bot mit der Last, die den Reifen bleibt. Sonst bremst der Plan vor Kuppen nur, wenn die Strecke innerhalb der nächsten 0,9 s Flug abbiegt (vorher 0,6 s, mit 9,81 fliegt ein Auto länger). Die leichten Bots nutzen von der Ideallinie 30 %, die mittleren 70 %, die schweren alles.
 
-**Stufen.** Sie unterscheiden sich in Tempo (0,82, 0,92 und 0,98 des Plans), Linie, Blick voraus, Ruhe am Lenkrad, Reaktionszeit und Start. Boost, Windschatten und Handbremse nutzen mittel und schwer. Allein auf der Strecke ist leicht 10 bis 14 % langsamer als mittel und mittel 3 bis 10 % langsamer als schwer.
+**Stufen.** Sie unterscheiden sich in Tempo (0,82, 0,92 und 0,98 des Plans), Linie, Blick voraus, Ruhe am Lenkrad, Reaktionszeit und Start. Boost, Windschatten und Handbremse nutzen mittel und schwer. Allein auf der Strecke ist leicht 9 bis 15 % langsamer als mittel und mittel 2 bis 10 % langsamer als schwer.
 
 **Kein Gummiband.** Vor dem Start gleicht das Feld drei Viertel des Klassenunterschieds aus (`CLASS_LEVELLING`), dazu kommt eine Tagesform von ±1,5 %. Danach ändert sich das Tempo nur noch langsam und zufällig (±1,5 bis ±4 %) und nie nach dem Abstand zu anderen.
 
 **Verkehr im Rennen.** Bots überholen auf der näheren freien Seite mit 3,3 m Abstand von Mitte zu Mitte und ziehen rechtzeitig heraus. Ist kein Platz, folgen sie und bremsen, statt aufzufahren. Wer mehr als 2 m neben seine Linie gerät, fährt in Kurven nach dem langsameren Plan der Straßenmitte.
 
+- **Kontaktgeister** sind kein Hindernis, wenn der Bot vorbei ist, bevor sie wieder fest werden (Start, Reset). Idle-, Lag- und Renngeister sieht er gar nicht.
+- **Schräg und quer stehende Autos** bekommen den Platz ihrer Hülle quer zur Straße, quer 4,5 statt 3,3 m.
+- **Ein stehendes Auto** zählt dort, wo die eigene Linie es trifft, und geht vor Autos, die ebenfalls vorbeifahren. Der Bot fährt höchstens 18 m/s schneller vorbei als das Auto. Fehlt der Platz, schiebt er sich mit 5 m/s vorbei, statt auf einen Reset zu warten.
+
 **Handbremse.** Nur in Kehren unter 14 m Radius auf festem Belag, höchstens 10 Ticks. Mehr davon kostete im Versuch 1 bis 2,5 % Zeit, auf losem Boden brachte sie nie etwas.
+
+**Ende des Startgeists.** Wer 3 s nach Grün noch in einem anderen Auto steckt, bleibt Geist, bis 0,2 m Luft sind, höchstens 3 s länger. Server und Vorhersage rechnen das mit derselben Funktion (`raceGhostFloor`).
 
 **Start.** Nach 5 s liegt ein perfekter Start 5 bis 7 m vor einem normalen, ein zu früher 5 bis 7 m dahinter. `launch.ts` blieb deshalb unverändert.
 
@@ -457,97 +463,108 @@ Beschrieben in [`docs/world-look.md`](world-look.md) („Licht, Himmel und Nachb
 
 | Strecke | Stufe | Bulli | Pritsche | Sport | Käfer | Jeep | Resets |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `downtown-loop` | leicht | 180,2 | 182,1 | 163,0 | 173,2 | 179,8 | 0 |
-|  | mittel | 163,8 | 166,4 | 148,1 | 158,6 | 163,8 | 0 |
-|  | schwer | 156,1 | 158,0 | 140,2 | 150,4 | 156,1 | 0 |
-| `coast-sprint` | leicht | 79,3 | 80,4 | 72,2 | 77,2 | 79,4 | 0 |
-|  | mittel | 70,5 | 71,3 | 63,8 | 68,7 | 71,3 | 0 |
-|  | schwer | 68,3 | 69,1 | 62,7 | 66,6 | 69,2 | 0 |
-| `hill-sprint` | leicht | 101,1 | 102,4 | 89,1 | 96,8 | 100,5 | 0 |
-|  | mittel | 91,6 | 93,9 | 81,3 | 88,3 | 91,5 | 0 |
-|  | schwer | 89,2 | 91,3 | 79,0 | 86,1 | 89,0 | 0 |
-| `harbor-circuit` | leicht | 213,8 | 215,0 | 197,5 | 205,5 | 210,6 | 0 |
-|  | mittel | 190,3 | 191,5 | 172,3 | 183,5 | 187,2 | 0 |
-|  | schwer | 177,3 | 178,5 | 159,5 | 170,4 | 175,2 | 0 |
-| `dune-rally` | leicht | 115,6 | 115,6 | 107,7 | 110,2 | 105,3 | 0 |
-|  | mittel | 105,5 | 104,4 | 95,3 | 98,9 | 94,4 | 0 |
-|  | schwer | 100,0 | 100,1 | 91,0 | 95,0 | 90,0 | 0 |
-| `grand-tour` | leicht | 227,4 | 229,9 | 207,7 | 219,2 | 223,2 | 0 |
-|  | mittel | 205,9 | 208,6 | 185,6 | 199,3 | 202,1 | 0 |
-|  | schwer | 196,2 | 198,2 | 176,4 | 189,3 | 192,3 | 0 |
-| `alpen-touge-descent` | leicht | 207,8 | 209,7 | 188,6 | 200,6 | 207,5 | 0 |
-|  | mittel | 183,3 | 185,3 | 166,4 | 177,1 | 183,2 | 0 |
-|  | schwer | 171,1 | 173,5 | 153,7 | 165,2 | 171,1 | 0 |
-| `gipfel-climb` | leicht | 162,1 | 164,5 | 146,6 | 156,2 | 158,7 | 0 |
-|  | mittel | 145,9 | 148,3 | 131,3 | 140,7 | 143,2 | 0 |
-|  | schwer | 137,7 | 140,3 | 123,9 | 132,6 | 135,2 | 0 |
-| `frozen-lake-drift` | leicht | 248,3 | 251,0 | 233,7 | 241,1 | 229,8 | 0 |
-|  | mittel | 218,2 | 220,2 | 204,9 | 211,5 | 201,5 | 0 |
-|  | schwer | 198,4 | 199,6 | 185,8 | 191,7 | 183,5 | 0 |
-| `quarry-rallycross` | leicht | 286,8 | 288,4 | 261,0 | 276,7 | 278,6 | 0 |
-|  | mittel | 256,2 | 258,2 | 233,4 | 247,2 | 248,5 | 0 |
-|  | schwer | 241,3 | 243,4 | 219,4 | 233,2 | 234,4 | 0 |
-| `bowl-sprint` | leicht | 102,6 | 103,1 | 93,4 | 99,2 | 99,3 | 0 |
-|  | mittel | 93,4 | 93,8 | 84,8 | 89,8 | 90,1 | 0 |
-|  | schwer | 89,4 | 90,4 | 81,3 | 86,5 | 86,3 | 0 |
-| `forge-grand-circuit` | leicht | 246,6 | 250,3 | 222,0 | 238,1 | 247,3 | 0 |
-|  | mittel | 223,8 | 226,9 | 200,1 | 216,1 | 224,0 | 0 |
-|  | schwer | 212,7 | 215,9 | 189,6 | 206,2 | 213,1 | 0 |
-| `arcade-dash` | leicht | 200,0 | 202,3 | 178,6 | 192,0 | 199,8 | 0 |
-|  | mittel | 180,3 | 184,0 | 162,0 | 174,1 | 180,6 | 0 |
-|  | schwer | 169,1 | 171,8 | 152,1 | 163,6 | 169,2 | 0 |
-| `ramsen-summit-sprint` | leicht | 121,3 | 123,0 | 109,5 | 116,7 | 120,8 | 0 |
-|  | mittel | 110,1 | 112,3 | 98,1 | 106,5 | 110,0 | 0 |
-|  | schwer | 103,8 | 106,0 | 92,8 | 100,7 | 104,1 | 0 |
+| `downtown-loop` | leicht | 180,3 | 182,1 | 163,1 | 173,2 | 179,1 | 0 |
+|  | mittel | 164,4 | 166,9 | 148,5 | 158,9 | 163,5 | 0 |
+|  | schwer | 157,4 | 159,2 | 141,6 | 151,8 | 156,9 | 0 |
+| `coast-sprint` | leicht | 79,3 | 80,4 | 72,2 | 77,2 | 79,6 | 0 |
+|  | mittel | 70,8 | 71,6 | 64,1 | 69,0 | 71,4 | 0 |
+|  | schwer | 68,6 | 69,4 | 62,9 | 66,9 | 69,1 | 0 |
+| `hill-sprint` | leicht | 101,1 | 102,4 | 89,1 | 96,8 | 100,1 | 0 |
+|  | mittel | 91,6 | 93,9 | 81,2 | 88,3 | 91,1 | 0 |
+|  | schwer | 89,1 | 91,2 | 78,9 | 86,1 | 88,9 | 0 |
+| `harbor-circuit` | leicht | 213,8 | 215,0 | 197,5 | 205,5 | 209,5 | 0 |
+|  | mittel | 190,3 | 191,5 | 172,4 | 183,4 | 186,4 | 0 |
+|  | schwer | 177,3 | 178,5 | 159,5 | 170,4 | 174,5 | 0 |
+| `dune-rally` | leicht | 115,6 | 115,6 | 107,7 | 110,2 | 105,0 | 0 |
+|  | mittel | 105,5 | 104,4 | 95,3 | 98,9 | 94,0 | 0 |
+|  | schwer | 100,0 | 100,1 | 91,0 | 95,0 | 89,6 | 0 |
+| `grand-tour` | leicht | 227,4 | 229,9 | 207,7 | 219,2 | 222,7 | 0 |
+|  | mittel | 205,9 | 208,6 | 185,6 | 199,4 | 201,5 | 0 |
+|  | schwer | 196,2 | 198,2 | 176,4 | 189,3 | 191,5 | 0 |
+| `alpen-touge-descent` | leicht | 207,8 | 209,7 | 188,6 | 200,6 | 206,3 | 0 |
+|  | mittel | 183,3 | 185,3 | 166,4 | 177,1 | 182,2 | 0 |
+|  | schwer | 171,1 | 173,5 | 153,7 | 165,3 | 170,3 | 0 |
+| `gipfel-climb` | leicht | 162,1 | 164,5 | 146,6 | 156,2 | 158,0 | 0 |
+|  | mittel | 145,9 | 148,3 | 131,3 | 140,7 | 142,6 | 0 |
+|  | schwer | 137,7 | 140,3 | 123,9 | 132,6 | 134,8 | 0 |
+| `frozen-lake-drift` | leicht | 248,3 | 251,0 | 233,7 | 241,1 | 229,0 | 0 |
+|  | mittel | 218,2 | 220,2 | 204,9 | 211,5 | 200,9 | 0 |
+|  | schwer | 198,4 | 199,6 | 185,8 | 191,7 | 183,1 | 0 |
+| `quarry-rallycross` | leicht | 286,9 | 288,2 | 260,9 | 276,7 | 277,3 | 0 |
+|  | mittel | 256,3 | 258,2 | 233,4 | 247,2 | 247,4 | 0 |
+|  | schwer | 241,3 | 243,4 | 219,4 | 233,1 | 233,5 | 0 |
+| `bowl-sprint` | leicht | 102,7 | 103,1 | 93,4 | 99,2 | 99,0 | 0 |
+|  | mittel | 93,4 | 93,8 | 84,8 | 89,8 | 89,8 | 0 |
+|  | schwer | 89,4 | 90,4 | 81,3 | 86,5 | 86,0 | 0 |
+| `forge-grand-circuit` | leicht | 246,6 | 250,3 | 222,0 | 238,1 | 246,0 | 0 |
+|  | mittel | 223,8 | 226,9 | 200,0 | 216,1 | 223,0 | 0 |
+|  | schwer | 212,6 | 215,8 | 189,1 | 206,1 | 212,2 | 0 |
+| `arcade-dash` | leicht | 200,0 | 202,3 | 178,6 | 192,0 | 199,3 | 0 |
+|  | mittel | 180,3 | 183,9 | 161,9 | 174,1 | 179,9 | 0 |
+|  | schwer | 169,1 | 171,7 | 152,0 | 163,6 | 168,8 | 0 |
+| `ramsen-summit-sprint` | leicht | 121,3 | 123,0 | 109,5 | 116,7 | 120,4 | 0 |
+|  | mittel | 110,1 | 112,3 | 98,0 | 106,5 | 109,7 | 0 |
+|  | schwer | 103,8 | 106,0 | 92,8 | 100,7 | 103,8 | 0 |
 
 **Volles Feld** (Mittel je Rennen, 12 Startwerte je Zeile, `npx tsx scripts/race-sim.ts --level=easy,medium,hard --seeds=12`). Die Spalten 2. und Letzter nennen den Abstand zum Sieger in Sekunden. Duell ist der Anteil des Rennens, in dem die ersten beiden höchstens eine Sekunde trennt. Wand zählt Treffer ab 3 m/s, Auffahren zählt Stöße von hinten ab 2 m/s, beides für alle sechs Autos zusammen.
 
 | Strecke | Stufe | Sieger | 2. | Letzter | Führungswechsel | Überholen | Duell % | Resets | Wand | Auffahren | DNF |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `downtown-loop` | leicht | 182,1 | 2,8 | 10,3 | 1,2 | 10,5 | 24 | 0,00 | 0,08 | 1,08 | 0 |
-|  | mittel | 165,0 | 3,0 | 10,1 | 0,8 | 7,3 | 13 | 0,00 | 0,58 | 1,08 | 0 |
-|  | schwer | 156,5 | 2,5 | 9,6 | 0,3 | 5,0 | 18 | 0,00 | 0,50 | 0,58 | 0 |
-| `coast-sprint` | leicht | 81,0 | 1,6 | 5,7 | 0,8 | 5,3 | 58 | 0,00 | 0,50 | 0,92 | 0 |
-|  | mittel | 70,8 | 1,9 | 6,8 | 1,1 | 6,8 | 45 | 0,00 | 0,25 | 0,83 | 0 |
-|  | schwer | 68,2 | 1,3 | 5,7 | 1,1 | 5,2 | 74 | 0,00 | 0,33 | 0,33 | 0 |
-| `hill-sprint` | leicht | 102,9 | 1,6 | 6,1 | 0,7 | 5,1 | 46 | 0,00 | 0,00 | 1,50 | 0 |
-|  | mittel | 92,0 | 1,5 | 6,4 | 0,3 | 3,7 | 46 | 0,08 | 0,08 | 0,50 | 0 |
-|  | schwer | 89,2 | 1,2 | 5,7 | 0,3 | 3,8 | 62 | 0,00 | 0,17 | 0,08 | 0 |
-| `harbor-circuit` | leicht | 216,7 | 2,3 | 9,6 | 1,7 | 14,8 | 18 | 0,00 | 0,00 | 2,17 | 0 |
-|  | mittel | 190,1 | 1,7 | 8,0 | 0,6 | 7,4 | 14 | 0,00 | 0,00 | 1,50 | 0 |
-|  | schwer | 177,0 | 1,9 | 7,5 | 0,6 | 6,6 | 14 | 0,00 | 0,00 | 1,17 | 0 |
-| `dune-rally` | leicht | 116,5 | 2,8 | 12,9 | 0,9 | 10,0 | 18 | 0,00 | 0,00 | 0,92 | 0 |
-|  | mittel | 104,0 | 2,5 | 9,2 | 0,7 | 8,0 | 24 | 0,00 | 0,00 | 1,17 | 0 |
-|  | schwer | 99,1 | 3,1 | 10,3 | 0,7 | 6,9 | 18 | 0,00 | 0,08 | 0,58 | 0 |
-| `grand-tour` | leicht | 230,8 | 3,0 | 10,5 | 0,8 | 8,0 | 24 | 0,00 | 0,42 | 2,92 | 0 |
-|  | mittel | 205,9 | 2,9 | 9,5 | 0,5 | 7,3 | 16 | 0,00 | 0,00 | 1,00 | 0 |
-|  | schwer | 196,4 | 2,4 | 8,9 | 0,8 | 7,5 | 18 | 0,00 | 0,00 | 0,92 | 0 |
-| `alpen-touge-descent` | leicht | 211,5 | 2,0 | 8,7 | 2,0 | 12,8 | 24 | 0,00 | 0,08 | 0,67 | 0 |
-|  | mittel | 183,7 | 2,0 | 8,1 | 0,3 | 8,6 | 19 | 0,00 | 0,00 | 1,25 | 0 |
-|  | schwer | 172,6 | 1,4 | 7,3 | 0,0 | 7,8 | 39 | 0,00 | 0,42 | 0,67 | 0 |
-| `gipfel-climb` | leicht | 165,6 | 2,3 | 9,0 | 0,6 | 10,7 | 24 | 0,00 | 0,00 | 1,92 | 0 |
-|  | mittel | 146,0 | 2,4 | 9,1 | 0,4 | 4,9 | 17 | 0,00 | 0,00 | 1,17 | 0 |
-|  | schwer | 137,6 | 2,4 | 10,4 | 0,5 | 4,3 | 28 | 0,00 | 0,00 | 0,92 | 0 |
-| `frozen-lake-drift` | leicht | 254,7 | 3,1 | 12,3 | 0,1 | 2,7 | 13 | 0,00 | 0,00 | 0,42 | 0 |
-|  | mittel | 219,3 | 3,9 | 13,4 | 0,4 | 5,8 | 12 | 0,00 | 0,00 | 0,58 | 0 |
-|  | schwer | 203,4 | 4,1 | 14,4 | 0,3 | 8,8 | 19 | 0,00 | 0,00 | 1,42 | 0 |
-| `quarry-rallycross` | leicht | 290,9 | 2,7 | 9,5 | 0,4 | 7,4 | 28 | 0,00 | 0,00 | 2,00 | 0 |
-|  | mittel | 255,1 | 2,2 | 8,5 | 0,4 | 4,3 | 33 | 0,00 | 0,00 | 0,83 | 0 |
-|  | schwer | 241,6 | 2,6 | 8,8 | 0,4 | 5,0 | 34 | 0,00 | 0,00 | 1,00 | 0 |
-| `bowl-sprint` | leicht | 104,2 | 1,4 | 6,0 | 0,7 | 5,7 | 39 | 0,00 | 0,00 | 1,33 | 0 |
-|  | mittel | 93,3 | 1,0 | 5,6 | 1,1 | 6,3 | 64 | 0,00 | 0,00 | 1,25 | 0 |
-|  | schwer | 89,7 | 1,8 | 6,2 | 0,7 | 6,5 | 55 | 0,00 | 0,00 | 0,58 | 0 |
-| `forge-grand-circuit` | leicht | 250,0 | 3,0 | 9,3 | 0,3 | 6,2 | 37 | 0,08 | 0,00 | 1,33 | 0 |
-|  | mittel | 222,8 | 1,9 | 6,9 | 0,4 | 5,4 | 43 | 0,00 | 0,00 | 0,67 | 0 |
-|  | schwer | 212,4 | 2,0 | 6,5 | 0,5 | 6,7 | 42 | 0,00 | 0,00 | 0,42 | 0 |
-| `arcade-dash` | leicht | 201,2 | 2,8 | 10,5 | 0,5 | 10,7 | 13 | 0,00 | 0,50 | 1,08 | 0 |
-|  | mittel | 180,2 | 2,6 | 10,7 | 0,2 | 8,9 | 20 | 0,00 | 0,17 | 1,50 | 0 |
-|  | schwer | 169,4 | 2,6 | 9,9 | 0,3 | 5,7 | 9 | 0,00 | 0,33 | 0,67 | 0 |
-| `ramsen-summit-sprint` | leicht | 123,5 | 1,6 | 6,9 | 1,2 | 10,4 | 37 | 0,00 | 0,00 | 1,08 | 0 |
-|  | mittel | 110,4 | 1,8 | 7,3 | 0,6 | 8,0 | 29 | 0,00 | 0,00 | 0,75 | 0 |
-|  | schwer | 104,1 | 1,8 | 7,7 | 0,8 | 6,4 | 34 | 0,00 | 0,00 | 0,83 | 0 |
+| `downtown-loop` | leicht | 182,2 | 3,5 | 10,3 | 1,1 | 8,4 | 21 | 0,00 | 0,08 | 1,58 | 0 |
+|  | mittel | 164,6 | 2,9 | 10,4 | 0,5 | 8,1 | 16 | 0,00 | 0,42 | 1,08 | 0 |
+|  | schwer | 157,7 | 3,1 | 9,5 | 0,7 | 5,9 | 15 | 0,00 | 0,25 | 0,67 | 0 |
+| `coast-sprint` | leicht | 80,9 | 1,6 | 5,7 | 0,7 | 4,9 | 62 | 0,00 | 0,42 | 0,92 | 0 |
+|  | mittel | 71,2 | 1,7 | 6,8 | 0,8 | 4,6 | 56 | 0,00 | 0,42 | 0,75 | 0 |
+|  | schwer | 68,5 | 1,4 | 5,8 | 0,4 | 5,7 | 72 | 0,00 | 0,42 | 0,58 | 0 |
+| `hill-sprint` | leicht | 102,6 | 1,7 | 6,9 | 0,5 | 4,3 | 37 | 0,00 | 0,00 | 1,00 | 0 |
+|  | mittel | 91,8 | 1,3 | 6,7 | 0,8 | 4,4 | 48 | 0,00 | 0,08 | 0,50 | 0 |
+|  | schwer | 89,2 | 1,2 | 5,9 | 0,3 | 6,3 | 50 | 0,00 | 0,00 | 0,83 | 0 |
+| `harbor-circuit` | leicht | 216,5 | 2,4 | 10,4 | 1,3 | 14,3 | 15 | 0,08 | 0,00 | 2,83 | 0 |
+|  | mittel | 190,1 | 2,1 | 8,7 | 0,5 | 8,5 | 11 | 0,00 | 0,00 | 1,08 | 0 |
+|  | schwer | 177,4 | 1,7 | 7,7 | 0,5 | 7,5 | 18 | 0,00 | 0,00 | 0,58 | 0 |
+| `dune-rally` | leicht | 116,4 | 2,9 | 10,2 | 1,3 | 9,3 | 22 | 0,00 | 0,00 | 1,00 | 0 |
+|  | mittel | 103,1 | 3,3 | 9,7 | 0,8 | 8,3 | 17 | 0,00 | 0,00 | 0,50 | 0 |
+|  | schwer | 98,3 | 2,8 | 11,0 | 0,6 | 8,3 | 17 | 0,00 | 0,08 | 0,50 | 0 |
+| `grand-tour` | leicht | 231,0 | 3,0 | 10,0 | 1,8 | 11,6 | 26 | 0,00 | 0,08 | 1,92 | 0 |
+|  | mittel | 206,0 | 2,7 | 9,9 | 1,1 | 10,8 | 31 | 0,00 | 0,08 | 1,33 | 0 |
+|  | schwer | 196,3 | 2,7 | 9,8 | 0,6 | 10,3 | 19 | 0,00 | 0,00 | 1,00 | 0 |
+| `alpen-touge-descent` | leicht | 211,4 | 2,3 | 8,9 | 1,8 | 12,7 | 31 | 0,00 | 0,00 | 1,58 | 0 |
+|  | mittel | 183,9 | 2,5 | 8,1 | 0,3 | 10,7 | 16 | 0,00 | 0,00 | 1,33 | 0 |
+|  | schwer | 173,3 | 1,4 | 7,0 | 0,7 | 9,8 | 41 | 0,00 | 0,58 | 1,67 | 0 |
+| `gipfel-climb` | leicht | 165,2 | 2,6 | 9,3 | 1,4 | 8,5 | 22 | 0,00 | 0,17 | 2,25 | 0 |
+|  | mittel | 146,5 | 2,4 | 9,6 | 1,0 | 8,8 | 15 | 0,00 | 0,17 | 1,50 | 0 |
+|  | schwer | 137,5 | 3,6 | 11,2 | 0,8 | 9,0 | 18 | 0,00 | 0,00 | 1,92 | 0 |
+| `frozen-lake-drift` | leicht | 254,4 | 3,3 | 13,0 | 0,0 | 3,6 | 9 | 0,00 | 0,00 | 0,67 | 0 |
+|  | mittel | 220,4 | 2,8 | 13,2 | 0,3 | 4,9 | 17 | 0,00 | 0,00 | 0,92 | 0 |
+|  | schwer | 203,1 | 3,2 | 14,7 | 0,2 | 4,8 | 20 | 0,00 | 0,00 | 0,75 | 0 |
+| `quarry-rallycross` | leicht | 290,7 | 3,4 | 9,8 | 0,5 | 5,2 | 24 | 0,00 | 0,00 | 1,58 | 0 |
+|  | mittel | 255,5 | 2,3 | 8,5 | 0,4 | 5,2 | 35 | 0,00 | 0,00 | 1,25 | 0 |
+|  | schwer | 241,6 | 2,8 | 8,9 | 0,6 | 4,9 | 23 | 0,00 | 0,00 | 0,33 | 0 |
+| `bowl-sprint` | leicht | 104,3 | 1,4 | 6,2 | 0,8 | 8,3 | 39 | 0,00 | 0,00 | 2,50 | 0 |
+|  | mittel | 93,1 | 1,2 | 5,5 | 0,3 | 4,8 | 58 | 0,00 | 0,00 | 0,67 | 0 |
+|  | schwer | 89,6 | 1,4 | 6,0 | 0,4 | 4,9 | 68 | 0,00 | 0,00 | 0,92 | 0 |
+| `forge-grand-circuit` | leicht | 250,0 | 2,9 | 8,9 | 0,5 | 4,8 | 30 | 0,00 | 0,00 | 1,33 | 0 |
+|  | mittel | 222,5 | 2,3 | 7,0 | 0,6 | 6,1 | 25 | 0,00 | 0,00 | 1,83 | 0 |
+|  | schwer | 212,3 | 1,3 | 6,7 | 0,7 | 5,5 | 63 | 0,00 | 0,00 | 0,58 | 0 |
+| `arcade-dash` | leicht | 201,4 | 3,1 | 10,4 | 0,5 | 9,4 | 19 | 0,00 | 0,42 | 1,33 | 0 |
+|  | mittel | 180,0 | 2,6 | 11,0 | 0,3 | 9,1 | 17 | 0,00 | 0,08 | 1,83 | 0 |
+|  | schwer | 169,5 | 2,4 | 10,5 | 0,4 | 9,3 | 11 | 0,00 | 0,33 | 1,83 | 0 |
+| `ramsen-summit-sprint` | leicht | 123,4 | 1,8 | 7,1 | 1,6 | 9,5 | 34 | 0,00 | 0,00 | 1,33 | 0 |
+|  | mittel | 110,6 | 1,6 | 7,4 | 0,9 | 8,5 | 31 | 0,00 | 0,00 | 1,25 | 0 |
+|  | schwer | 104,0 | 1,7 | 8,4 | 0,5 | 8,5 | 32 | 0,00 | 0,08 | 1,08 | 0 |
 
-In diesen 504 Rennen kamen alle Autos ins Ziel, zwei brauchten einen Reset. Die zwei härtesten Stöße (25 und 16 m/s) sind Folgeunfälle: Ein Auto steht nach einem Dreher quer, und der Bot dahinter schätzt den Platz nach dessen Mittelpunkt. Quer stehende Autos erkennt er nicht.
+In diesen 504 Rennen kamen alle Autos ins Ziel, eins brauchte einen Reset. Der härteste Stoß hatte 10,9 m/s.
+
+**Stehende Autos.** Je 168 Rennen (4 Startwerte, alle Strecken und Stufen). „Spieler steht“ heißt: Er fasst nach Grün 10 s lang nichts an (`--stand=10`). „Auto quer“ heißt: Es steht das ganze Rennen quer auf der Spur der Bots, bei 30, 50 und 70 % der Strecke (`--across=0.5`). Vorher ist der Stand vor diesen Regeln mit derselben Physik.
+
+| Fall | Messwert | vorher | jetzt |
+| --- | --- | --- | --- |
+| Spieler steht | letzter Bot 50 m gefahren, Mittel (ohne stehenden Spieler 5,8 s) | 9,8 s | 5,8 s |
+|  | Resets | 6 | 0 |
+| Auto quer | Zeitverlust je Bot bei 30 / 50 / 70 % | 2,5 / 5,8 / 2,0 s | 1,1 / 3,2 / 1,1 s |
+|  | härtester Stoß in das Auto | 27,5 / 18,0 / 27,6 m/s | 10,8 / 14,4 / 7,0 m/s |
+|  | im Mittel je Strecke und Stufe | 13,8 / 12,1 / 15,3 m/s | 4,7 / 3,3 / 2,9 m/s |
+|  | Resets | 47 / 146 / 30 | 4 / 7 / 1 |
 
 **Strecken.** Mit den längeren Zeiten sind einige Rennen kürzer geschnitten. Geänderte Strecken haben eine neue `trackVersion`, alte Geister gelten dort nicht mehr.
 

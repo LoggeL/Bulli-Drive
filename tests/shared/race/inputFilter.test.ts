@@ -3,7 +3,7 @@ import { inStartGhost, raceFrozen, racePhaseAt, raceGhostFloor, raceInputFilter 
 import { BTN_BOOST, BTN_HANDBRAKE, BTN_RESET } from '../../../src/shared/sim/constants.js';
 import { createFlatWorld, spawnCar } from '../../../src/shared/sim/scenarios.js';
 import type { VehicleInput } from '../../../src/shared/sim/types.js';
-import { stepVehicle } from '../../../src/shared/sim/world.js';
+import { stepVehicle, stepWorld } from '../../../src/shared/sim/world.js';
 
 // Countdown freeze and start ghost (docs/phase-2-design.md, 11 and 12.1)
 
@@ -76,19 +76,63 @@ describe('start ghost', () => {
     it('applies the contact ghost floor to a racer\'s car only while it lasts, in racing and finished', () => {
         const world = createFlatWorld();
         const car = spawnCar(world, 'a', 'beetle', 0, 0, 0);
-        expect(raceGhostFloor('racing', S + 179, S, car)).toBe(true);
+        expect(raceGhostFloor('racing', S + 179, S, car, [car])).toBe(true);
         expect(car.state.ghostTicks).toBe(2);
         car.state.ghostTicks = 0;
-        expect(raceGhostFloor('finished', S + 10, S, car)).toBe(true);
+        expect(raceGhostFloor('finished', S + 10, S, car, [car])).toBe(true);
         expect(car.state.ghostTicks).toBe(2);
         car.state.ghostTicks = 0;
-        expect(raceGhostFloor('racing', S + 180, S, car)).toBe(false);
-        expect(raceGhostFloor('countdown', S - 10, S, car)).toBe(false);
-        expect(raceGhostFloor('results', S + 10, S, car)).toBe(false);
+        expect(raceGhostFloor('racing', S + 180, S, car, [car])).toBe(false);
+        expect(raceGhostFloor('countdown', S - 10, S, car, [car])).toBe(false);
+        expect(raceGhostFloor('results', S + 10, S, car, [car])).toBe(false);
         expect(car.state.ghostTicks).toBe(0);
         // A longer ghost (after a reset) is kept
         car.state.ghostTicks = 90;
-        raceGhostFloor('racing', S, S, car);
+        raceGhostFloor('racing', S, S, car, [car]);
         expect(car.state.ghostTicks).toBe(90);
+    });
+
+    it('holds a car that is still inside another one after it, until it is free, for 3 s at most', () => {
+        const world = createFlatWorld();
+        // Two Beetles: contact circles of 1.1 m, 1.13 m ahead of and behind
+        // the middle of the body. Side by side they touch below 2.2 m, one
+        // behind the other below 2 · 1.13 + 2.2 = 4.46 m; free with 0.2 more
+        const held = (dx: number, dz: number, tick: number, ghostTicks = 1) => {
+            const a = spawnCar(world, 'a', 'beetle', 0, 0, 0), b = spawnCar(world, 'b', 'beetle', dx, dz, 0);
+            a.state.ghostTicks = ghostTicks;
+            b.state.ghostTicks = 0;
+            const applied = raceGhostFloor('racing', tick, S, a, [b, a]);
+            expect(a.state.ghostTicks).toBe(applied ? 2 : ghostTicks);
+            return applied;
+        };
+        expect(held(2.39, 0, S + 180)).toBe(true);
+        expect(held(2.41, 0, S + 180)).toBe(false);
+        expect(held(0, 4.65, S + 180)).toBe(true);
+        expect(held(0, -4.65, S + 180)).toBe(true);
+        expect(held(0, 4.67, S + 180)).toBe(false);
+        // Solid once: a car that drives into another one later is no ghost
+        expect(held(1, 0, S + 181, 0)).toBe(false);
+        expect(held(1, 0, S + 359)).toBe(true);
+        expect(held(1, 0, S + 360)).toBe(false);
+    });
+
+    it('shoves nobody aside when it ends, and lets a car standing in another drive out of it', () => {
+        const world = createFlatWorld();
+        const a = spawnCar(world, 'a', 'sport', 0, 0, 0), b = spawnCar(world, 'b', 'sport', 0.6, 3.1, 0);
+        const cars = [a, b];
+        const step = (tick: number) => {
+            for (const car of cars) raceGhostFloor('racing', tick, S, car, cars);
+            stepWorld(cars, world);
+        };
+        for (let t = S; t < S + 240; t++) step(t);
+        // A second after the start ghost both stand where they stood
+        expect(Math.hypot(a.state.x, a.state.z)).toBeLessThan(0.01);
+        expect(Math.hypot(b.state.x - 0.6, b.state.z - 3.1)).toBeLessThan(0.01);
+        // B leaves: both solid from then on, A never felt it
+        b.input.throttle = 255;
+        for (let t = S + 240; t < S + 330; t++) step(t);
+        expect(b.state.z).toBeGreaterThan(8);
+        expect([a.state.ghostTicks, b.state.ghostTicks]).toEqual([0, 0]);
+        expect(Math.hypot(a.state.x, a.state.z)).toBeLessThan(0.01);
     });
 });
