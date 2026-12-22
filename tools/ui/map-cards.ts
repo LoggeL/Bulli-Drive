@@ -43,14 +43,14 @@ interface Motif {
 }
 
 const MOTIFS: Record<MapId, Motif> = {
-    // From the sea: the pier with the Bulli on it, beach, town and hills
-    'bulli-bay': { camera: [-770, 60, 16], lookAt: [-600, -60, 4], fov: 40, car: [-700, -20, 4.71] },
-    // The pass road between meadow and snow, the lake far below
-    'alpen-pass': { camera: [-170, 250, 22], lookAt: [120, 120, 0], fov: 45, car: [-124, 214, 1.31] },
+    // The coast road on the cliff, the sea and the headland behind
+    'bulli-bay': { camera: [-764.8, -789.7, 2.6], lookAt: [-767, -764.1, 1.4], fov: 42, car: [-767.7, -778.2, 0.15] },
+    // A bend of the pass road before the peaks
+    'alpen-pass': { camera: [-244.3, -296.7, 2.6], lookAt: [-270, -298.4, 1.4], fov: 42, car: [-255.9, -299.3, -1.4] },
     // The Bulli before the kicker of the stunt bowl, quarry walls and mountains
-    'stunt-forge': { camera: [-9, -86, 3.5], lookAt: [4, -40, 1], fov: 45, car: [-1, -68, 0] },
+    'stunt-forge': { camera: [-6.5, -80, 2.4], lookAt: [3, -40, 1.6], fov: 45, car: [-1, -68, 0] },
     // Die Esse, the gate of the forge plaza, between palms
-    'logge-forge': { camera: [-6, -108, 3], lookAt: [1, -56, 6], fov: 45, car: [3, -92, 0] }
+    'logge-forge': { camera: [-4.5, -98, 2.2], lookAt: [1, -56, 5.2], fov: 45, car: [2.8, -86, 0] }
 };
 
 async function render(mapId: MapId, file: string): Promise<void> {
