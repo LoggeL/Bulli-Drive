@@ -270,7 +270,7 @@ class Engine {
 }
 
 const OWN_ENGINE = 0.34;
-const OTHER_ENGINE = 0.75;
+const OTHER_ENGINE = 0.49;
 const MAX_OTHERS = 3;
 
 /** The own car as the sounds need it, per frame. */
