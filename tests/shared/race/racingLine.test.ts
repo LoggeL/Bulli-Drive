@@ -15,8 +15,14 @@ const G = 9.81;
 
 // Steady grip of each class on tarmac by hand (sim/limits.ts): m = 0.9 times
 // the weaker axle's grip, less 0.1·(m·cgHeight / half the track)² of it.
-// Bulli: m = 1.062, 1.062·0.6/0.7865 = 0.810, 1.062·(1 - 0.0656) = 0.9923
-const STEADY = { bulli: 0.9923, pickup: 0.9821, sport: 1.2010, beetle: 1.0769, jeep: 0.9926 };
+// Bulli: m = 1.062, 1.062·0.6/0.7865 = 0.810, 1.062·(1 - 0.0656) = 0.9923.
+// From the parameters, so a class may be tuned; the formula itself is held
+// against fixed numbers in tests/shared/sim/limits.test.ts
+function steady(classId: (typeof CAR_CLASS_IDS)[number]): number {
+    const p = createVehicleParams(classId);
+    const m = 0.9 * Math.min(p.gripFront, p.gripRear);
+    return m * (1 - 0.1 * (m * p.cgHeight / (p.trackWidth / 2)) ** 2);
+}
 // Speed² (m²/s²) of a bulli in a bend of radius R at 0.85 of a steady grip
 // mu: the air (0.12 more grip at 50 m/s) makes it a bit more than 0.85·mu·g·R
 const bend2 = (mu: number, R: number) => 0.85 * mu * G / (1 / R - 0.85 * mu * G * 0.12 / 2500);
@@ -44,7 +50,7 @@ describe('speedProfile', () => {
         const line = samplePath(roundCorners([{ x: 0, z: 0 }, { x: 0, z: 300 }, { x: 300, z: 300 }], false, 20));
         return { line, v: speedProfile(line, createVehicleParams('bulli')) };
     }
-    const bendLimit = Math.sqrt(bend2(STEADY.bulli, 20));   // 12.92 m/s
+    const bendLimit = Math.sqrt(bend2(steady('bulli'), 20));   // 12.92 m/s
 
     it('drives the bend at 0.85 of the steady grip', () => {
         const { line, v } = bend();
@@ -86,7 +92,7 @@ describe('speedProfile', () => {
         const at = wide.points.findIndex(p => p.s >= 284), ds = wide.points[at + 1].s - wide.points[at].s;
         expect(w[at]).toBeLessThan(v[at]);
         const a = (w[at] ** 2 - w[at + 1] ** 2) / (2 * ds);
-        const side = w[at + 1] ** 2 / 60 / (STEADY.bulli * G * (1 + 0.12 * w[at + 1] ** 2 / 2500));
+        const side = w[at + 1] ** 2 / 60 / (steady('bulli') * G * (1 + 0.12 * w[at + 1] ** 2 / 2500));
         expect(a).toBeCloseTo(0.8 * (11 + 1.519 / 2500 * w[at + 1] ** 2) * Math.sqrt(1 - side * side), 2);
         expect(a).toBeLessThan(0.8 * 11);
     });
@@ -118,7 +124,7 @@ describe('speedProfile', () => {
                 expect(profile[i]).toBeLessThanOrEqual(params.topSpeed);
                 if (Math.abs(p.curvature - 1 / 19) < 1e-6 || Math.abs(p.curvature + 1 / 19) < 1e-6) {
                     const air = 1 + params.aeroGrip * (profile[i] / params.topSpeed) ** 2;
-                    expect(profile[i] ** 2 / 19).toBeLessThanOrEqual(0.85 * (STEADY[classId] + 1e-4) * G * air);
+                    expect(profile[i] ** 2 / 19).toBeLessThanOrEqual(0.85 * (steady(classId) + 1e-4) * G * air);
                 }
             });
             // Braking wraps round the closed loop: the last point brakes for
@@ -229,7 +235,7 @@ describe('speedProfile at crests (docs/phase-1a-design.md, 27)', () => {
         // next lap starts straight: the flight turns about 0.03 rad, no cap;
         // the corner's own limit of 22.55 m/s holds
         const last = speedProfile(line, createVehicleParams('bulli'), null, crest(line.points[n - 1].s));
-        expect(last[n - 1]).toBeCloseTo(Math.sqrt(bend2(STEADY.bulli, 60)), 3);
+        expect(last[n - 1]).toBeCloseTo(Math.sqrt(bend2(steady('bulli'), 60)), 3);
     });
 
     it('does not wrap a sprint: a crest at its end sees no bend from its start', () => {
