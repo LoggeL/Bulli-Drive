@@ -6,7 +6,7 @@
 // randomness is handed in, no allocation per tick.
 
 import type { RandomSource } from '../math/rng.js';
-import { forwardSpeed, pursuitSteer, StuckWatch, wrapAngle } from '../race/pursuit.js';
+import { forwardSpeed, steerForAngle, StuckWatch, wrapAngle } from '../race/pursuit.js';
 import { BTN_HANDBRAKE, DT, SIM_HZ } from '../sim/constants.js';
 import type { SimCar, VehicleInput } from '../sim/types.js';
 import type { JunctionBook } from './junctions.js';
@@ -33,6 +33,13 @@ const PLAN_EVERY = 3;
 // The route is known this far ahead (m), in at most so many lanes
 const ROUTE_AHEAD = 130;
 const ROUTE_LANES = 12;
+// The car steers for the point of its way it reaches in this time (s), at
+// least and at most so far ahead (m)
+const AIM_SECONDS = 0.6;
+const AIM_MIN = 3;
+const AIM_MAX = 14;
+// Moving this far off the nose (rad) is a bend; more is a slide
+const DRIFT_MAX = 0.5;
 // Tight bends are looked for this far ahead (m)
 const STEER_AHEAD = 32;
 // Look for cars ahead this far (m) plus the braking distance
@@ -175,12 +182,20 @@ export class TrafficDriver {
         // Steering: towards a point of the way ahead
         const sideStep = this.roundCar ? SIDE_OUT : SIDE_BACK;
         this.side += Math.max(-sideStep * DT, Math.min(sideStep * DT, this.sideWanted - this.side));
-        const ld = Math.max(4.5, Math.min(14, 3 + 0.5 * u));
-        this.walk(scene.graph, ld);
-        const tx = this.wx + this.wtz * this.side, tz = this.wz - this.wtx * this.side;
-        const alpha = wrapAngle(Math.atan2(tx - s.x, tz - s.z) - s.yaw);
-        const behind = Math.abs(alpha) > Math.PI / 2;
-        out.steer = behind ? (alpha > 0 ? 127 : -127) : pursuitSteer(s, car.params, u, tx, tz, ld);
+        this.walk(scene.graph, Math.max(AIM_MIN, Math.min(AIM_MAX, AIM_SECONDS * u)));
+        const dx = this.wx + this.wtz * this.side - s.x, dz = this.wz - this.wtx * this.side - s.z;
+        const toTarget = Math.atan2(dx, dz);
+        const behind = Math.abs(wrapAngle(toTarget - s.yaw)) > Math.PI / 2;
+        if (behind) out.steer = wrapAngle(toTarget - s.yaw) > 0 ? 127 : -127;
+        else {
+            // The arc from the way the car moves, not from where its nose
+            // points: in a tight bend its middle moves towards the inside,
+            // and aimed by the nose it would cut every corner by a metre
+            const drift = u > 1.5 ? wrapAngle(Math.atan2(s.vx, s.vz) - s.yaw) : 0;
+            const course = s.yaw + Math.max(-DRIFT_MAX, Math.min(DRIFT_MAX, drift));
+            const curvature = 2 * Math.sin(wrapAngle(toTarget - course)) / Math.max(AIM_MIN, Math.hypot(dx, dz));
+            out.steer = steerForAngle(Math.atan(car.params.wheelbase * curvature), u, car.params);
+        }
         this.pedals(car, u, behind ? Math.min(this.target, 3) : this.target, out);
 
         this.stuck.watch(s, u, out, this.target > 1.5);
