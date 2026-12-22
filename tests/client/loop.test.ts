@@ -10,7 +10,7 @@ import { stepVehicle } from '../../src/shared/sim/world.js';
 // sequence of frame lengths over the same total time must produce the very
 // same state per tick.
 
-const TOTAL_SECONDS = 4;
+const TOTAL_SECONDS = 5;
 
 function runWithFrames(frames: number[]): VehicleState[] {
     // A ring-shaped bump 1 m high, 15-27 m from the start: the car crosses
@@ -26,8 +26,8 @@ function runWithFrames(frames: number[]): VehicleState[] {
     for (const frame of frames) {
         loop.advance(frame, () => {
             car.input.throttle = 255;
-            car.input.steer = tick > 60 && tick < 140 ? 90 : 0;
-            car.input.buttons = tick > 100 && tick < 130 ? BTN_HANDBRAKE : 0;
+            car.input.steer = tick > 60 && tick < 110 ? 60 : 0;
+            car.input.buttons = tick > 90 && tick < 102 ? BTN_HANDBRAKE : 0;
             stepVehicle(car, world);
             states.push(copyVehicleState(createVehicleState(), car.state));
             tick++;

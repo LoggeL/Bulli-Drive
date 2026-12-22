@@ -59,6 +59,8 @@ export const SNAP_YAW = Math.PI / 4;
 export const MATCH_POSITION = 1e-3;
 export const MATCH_VELOCITY = 1e-3;
 export const MATCH_YAW = 1e-4;
+// Pitch and roll: a millimetre at the bumper
+export const MATCH_TILT = 5e-4;
 
 // Contact events for effects: from this Δv, per pair at most every few ticks
 export const CONTACT_EVENT_MIN_DV = 3;

@@ -8,8 +8,9 @@ import { stepVehicle } from '../../../src/shared/sim/world.js';
 // (docs/phase-1a-design.md, 27): each lifts a car at 130 km/h for a short,
 // controlled flight and keeps it on the ground at town speed. The list is
 // the map's design; a crest left out of the bake, a rounding back to 150 m
-// or a GRAVITY back at 20 takes the lift away, a sharper one keeps it
-// flying longer or lifts it in town.
+// or a larger GRAVITY takes the lift away, a sharper one keeps it flying
+// longer or lifts it in town. They were drawn for GRAVITY 15; with 9.81
+// (sim v3) they lift from about 90 km/h on instead of 115, and further.
 
 // Edge, station of the crest (m), direction of travel along the edge
 // (+1 with the edge, -1 against it) and what it is
@@ -77,22 +78,15 @@ function longestFlight(edgeId: string, s0: number, dir: 1 | -1, kmh: number): nu
 }
 
 describe('Bulli Bay: the crests and bumps of the roads', () => {
-    it.each(CRESTS)('%s at s = %d (%d): %s: 0.15-0.6 s in the air at 130 km/h, on the ground at 60 km/h', (edge, s, dir) => {
-        // Designed for v²·κ > GRAVITY from about 110-120 km/h (terraces with
-        // R 60 m: √(15 · 60) = 30 m/s, bumps 1 m high and 34 m long: top
-        // curvature 16 · 1/34², √(15 · 34² / 16) = 32.9 m/s); at 60 km/h
-        // v²·κ is under a third of GRAVITY. Measured at 130 km/h:
-        // 12-25 ticks (0.20-0.42 s, scripts/sim-airtime.ts, 27)
+    it.each(CRESTS)('%s at s = %d (%d): %s: 0.3-0.85 s in the air at 130 km/h, on the ground at 80 km/h', (edge, s, dir) => {
+        // A crest lifts the car from v²·κ > 9.81 on: the terraces (R 60 m)
+        // from √(9.81 · 60) = 24.3 m/s = 87 km/h, the bumps (1 m high, 34 m
+        // long, top curvature 16 · 1/34²) from 26.6 m/s = 96 km/h. At 80
+        // km/h v²·κ is 0.84 and 0.70 of GRAVITY. Measured at 130 km/h:
+        // 21-47 ticks (scripts/sim-airtime.ts)
         const fast = longestFlight(edge, s, dir, 130);
-        expect(fast).toBeGreaterThanOrEqual(9);
-        expect(fast).toBeLessThanOrEqual(36);
-        expect(longestFlight(edge, s, dir, 60)).toBe(0);
-    });
-
-    it('keeps a car on the ground over all of them at 100 km/h: they lift between 100 and 130 km/h', () => {
-        // Regression lock of the design: v²·κ at 27.8 m/s is 0.86 of GRAVITY
-        // over the terraces and 0.71 over the bumps (measured: no flight at
-        // all, 12-25 ticks at 130 km/h)
-        for (const [edge, s, dir] of CRESTS) expect(longestFlight(edge, s, dir, 100), `${edge} ${s}`).toBe(0);
+        expect(fast).toBeGreaterThanOrEqual(18);
+        expect(fast).toBeLessThanOrEqual(51);
+        expect(longestFlight(edge, s, dir, 80)).toBe(0);
     });
 });

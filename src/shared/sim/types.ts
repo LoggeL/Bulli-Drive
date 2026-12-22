@@ -1,6 +1,8 @@
-// Data shapes of the v2 driving simulation (docs/phase-1a-design.md,
-// section 5). State and params are plain objects; the sim mutates them in
-// place and never allocates per tick.
+// Data shapes of the driving simulation (docs/sim-v3-design.md, 2). State
+// and params are plain objects; the sim mutates them in place and never
+// allocates per tick.
+
+import type { Rig } from './rig.js';
 
 export type CarClassId = 'bulli' | 'pickup' | 'sport' | 'beetle' | 'jeep';
 export type DriveLayout = 'rear' | 'all';
@@ -15,12 +17,13 @@ export interface VehicleInput {
 }
 
 export interface VehicleState {
-    // Pose (m, rad). y = underside of the car at the wheels: the ground
-    // height while the wheels touch it (docs/phase-1a-design.md, 26)
+    // Pose (m, rad): the point of the body under the centre of gravity that
+    // lies on the ground when the car stands on a level road. y is below the
+    // ground while the springs are compressed, above it in flight
     x: number; y: number; z: number;
     yaw: number;
-    // Velocity (world, m/s) and yaw rate (rad/s, + = left). vy is the
-    // vertical speed of the body (sprung mass)
+    // Velocity of the centre of gravity (world, m/s) and yaw rate (rad/s,
+    // + = left)
     vx: number; vy: number; vz: number;
     yawRate: number;
     // Attitude (sim v3, docs/sim-v3-design.md 2): Euler angles in the order
@@ -40,15 +43,11 @@ export interface VehicleState {
     // How hard the tyres slide, int 0 (rolling) .. 255 (full slide, locked
     // or spinning): smoke, marks and squeal, also of remote cars
     skid: number;
-    // Filter states - part of the 1b snapshot, or the replay diverges
     steerAngle: number;    // road wheel angle δ (rad), rate limited
-    loadX: number;         // low-pass filtered longitudinal acceleration (m/s²)
-    rearGrip: number;      // 0..1, handbrake blend
-    betaPrev: number;      // slip angle of the previous tick
     // Ground
-    grounded: boolean;     // the wheels touch the ground
-    airTicks: number;      // ticks since leaving the ground (air fill)
-    susp: number;          // body above its rest position over the wheels (m): + extended, - compressed
+    grounded: boolean;     // a wheel touches the ground
+    airTicks: number;      // ticks since the last wheel left the ground (air fill)
+    overTicks: number;     // ticks lying on the side or the roof; from RIGHT_AFTER_TICKS on the car rights itself
     // Gameplay
     boostMeter: number;    // 0..1
     boosting: boolean;
@@ -66,38 +65,46 @@ export interface VehicleState {
 }
 
 export interface VehicleParams {
-    mass: number;           // kg
-    wheelbase: number;      // L (m)
-    cgFront: number;        // a/L
-    cgHeight: number;       // m
-    yawRadius: number;      // rg (m), Iz = m·rg²
-    drive: DriveLayout;
-    topSpeed: number;       // vtop (m/s), exact at full throttle
-    accel: number;          // A (m/s²) from a standstill
-    brakeDecel: number;     // m/s²
-    gripFront: number; gripRear: number;          // μ (g)
-    aeroGrip: number;       // grip bonus at vtop (0.25 = +25 %)
-    slipPeakFront: number; slipPeakRear: number;  // rad
-    slideFront: number; slideRear: number;        // remaining grip beyond 2·α_peak
-    handbrakeGrip: number;  // rear grip factor with the handbrake pulled
-    steerLock: number;      // δ0 (rad)
-    steerFalloff: number;   // vS (m/s)
-    driftFill: number;      // class factor of the boost fill
-    offroadGrip: number; offroadDrag: number;     // take effect in phase 3
-    // Per-class suspension & chassis personality (scaled by SIM_TUNING global baselines)
-    suspFreq: number;       // natural frequency (Hz)
-    suspDamping: number;    // damping ratio (zeta)
-    suspTravel: number;     // compression travel from rest to bump stop (m)
-    rollGain: number;       // lateral roll response factor (for visual chassis lean)
-    pitchGain: number;      // longitudinal squat/dive response factor
-    // Wheels (sim v3): distance between the left and right wheels, radius of
-    // the tyre (m)
+    // Body: mass (kg), its size (m) and the centre of gravity
+    mass: number;
+    bodyLength: number; bodyWidth: number; bodyHeight: number;
+    cgFront: number;        // a/L: centre of gravity behind the front axle as a share of the wheelbase
+    cgHeight: number;       // above the ground at rest (m)
+    yawRadius: number;      // radius of gyration about the vertical axis (m), Iyaw = m·rg²
+    // Wheels: wheelbase L, distance between the left and right wheels,
+    // radius of the tyre (m)
+    wheelbase: number;
     trackWidth: number;
     wheelRadius: number;
+    // Drivetrain (drivetrain.ts)
+    drive: DriveLayout;
+    topSpeed: number;       // vtop (m/s), where drive and drag balance on the level
+    accel: number;          // strongest push in first gear (m/s²)
+    gear1: number; gear2: number; gear3: number; gear4: number;   // speed at the redline as a share of vtop
+    redline: number;        // 1/min
+    gearChange: number;     // ticks without drive while changing up
+    brakeDecel: number;     // m/s² with the brake fully down, where the tyres hold it
+    // Tyres (tire.ts)
+    gripFront: number; gripRear: number;          // μ at the static load
+    aeroGrip: number;       // downforce at vtop as a share of the weight
+    slipPeakFront: number; slipPeakRear: number;  // slip angle of the most grip (rad)
+    slideFront: number; slideRear: number;        // share of the grip left in a full slide
+    offroadGrip: number; offroadDrag: number;     // factors on unpaved ground
+    // Steering
+    steerLock: number;      // δ0 (rad)
+    steerFalloff: number;   // vS (m/s)
+    // Suspension (suspension.ts)
+    suspFreq: number;       // natural frequency of the body on its springs (Hz)
+    suspDamping: number;    // damping ratio (zeta)
+    suspTravel: number;     // travel of a wheel up and down from its rest position (m)
+    antiRollFront: number; antiRollRear: number;  // anti-roll bar as a share of the axle's spring rate
+    driftFill: number;      // class factor of the boost fill
     colliderRadius: number; // r of the two circles
     colliderOffset: number; // c: circle centres at ±c along the heading
-    counterSteer: number;   // K_CS (assist profile)
-    spinGuardAngle: number; // β0 (rad) (assist profile)
+    // Assist profile
+    counterSteer: number;   // share of the slip angle the wheels steer against
+    spinGuardAngle: number; // β0 (rad)
+    tractionSlip: number;   // most slip of a driven wheel, as a share of the tyre's peak
     contactMass: number;    // effective contact mass: mass × Mega/Shield, set by applyModifiers
     massRatioCap: number;   // R (1.8; Mega 3.5)
     restitutionWall: number;
@@ -120,11 +127,11 @@ export interface StepEvents {
     wallX: number; wallZ: number;  // contact point of the strongest wall hit
     carImpact: number;      // max |Δv| from car contact (m/s)
     carImpactId: string;    // opponent of the strongest contact ('' = none)
-    landedImpact: number;   // vertical impact speed
+    landedImpact: number;   // speed into the ground at the end of a flight (m/s)
     boostStarted: boolean;
     drifting: boolean;
-    driftTier: DriftTier;   // sustained drift mini-turbo charge tier (0..3)
-    driftKick: number;      // drift-release mini-turbo speed impulse applied this tick (m/s)
+    driftTier: DriftTier;   // how long the drift has been held (0..3)
+    driftKick: number;      // share of the boost meter a clean drift earned as it ended this tick (0..1)
     boostPadId: string;     // boost pad triggered this tick ('' = none)
     boostPadTriggered: boolean;
     surface: number;        // surface ID under car centre (-1 while airborne)
@@ -158,6 +165,8 @@ export interface SimCar {
     events: StepEvents;
     // The wheels after the last tick (telemetry, not part of the snapshot)
     wheels: WheelContact[];
+    // Working values of the sim, rebuilt from the state every tick (rig.ts)
+    rig: Rig;
     // Per-tick accumulators for the contact caps (Σ|Δv|, Σ|Δω|), reset by stepWorld
     contactDv: number;
     contactDw: number;
@@ -182,12 +191,9 @@ export function createVehicleState(): VehicleState {
         shiftTicks: 0,
         skid: 0,
         steerAngle: 0,
-        loadX: 0,
-        rearGrip: 1,
-        betaPrev: 0,
         grounded: true,
         airTicks: 0,
-        susp: 0,
+        overTicks: 0,
         boostMeter: 0,
         boosting: false,
         driftTicks: 0,
@@ -219,12 +225,9 @@ export function copyVehicleState(dst: VehicleState, src: VehicleState): VehicleS
     dst.shiftTicks = src.shiftTicks;
     dst.skid = src.skid;
     dst.steerAngle = src.steerAngle;
-    dst.loadX = src.loadX;
-    dst.rearGrip = src.rearGrip;
-    dst.betaPrev = src.betaPrev;
     dst.grounded = src.grounded;
     dst.airTicks = src.airTicks;
-    dst.susp = src.susp;
+    dst.overTicks = src.overTicks;
     dst.boostMeter = src.boostMeter;
     dst.boosting = src.boosting;
     dst.driftTicks = src.driftTicks;

@@ -8,14 +8,14 @@ import type { ScenarioFrame } from '../../../src/shared/sim/scenarios.js';
 //
 // scripts/sim-golden-drift.ts measures both sides:
 // - every inexact transcendental result nudged by ±1, 2 or 16 ulp (all at
-//   once or at random) moves no golden value by more than about 1e-11
-//   (scaled as below; ±1 ulp stays below 1e-12, the long slides of
-//   slalom-touch-beetle are the most sensitive); no counter or flag changes;
+//   once or at random) moves no golden value by more than about 1e-10
+//   (scaled as below; ±1 ulp stays below 1e-11, the shoved beetle of
+//   contact-t-bone is the most sensitive); no counter or flag changes;
 // - scaling any single SIM_TUNING value by 1 + 1e-6 moves the goldens by
 //   far more than the tolerance for every value the scenarios use.
-// 1e-9 leaves three orders of magnitude over ±1 ulp noise (two over 16 ulp)
-// and is still
-// three orders below the smallest deliberate change worth a golden update.
+// 1e-9 leaves two orders of magnitude over ±1 ulp noise (one over 16 ulp)
+// and is still two to three orders below what a change of one in a million
+// does.
 export const GOLDEN_TOLERANCE = 1e-9;
 
 // Numbers may differ by GOLDEN_TOLERANCE × max(1, |golden|): absolute for

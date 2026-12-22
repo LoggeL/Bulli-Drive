@@ -74,9 +74,10 @@ describe('v2 golden scenarios', () => {
     }
 
     it('catches a tyre-load change of one in a million in a scenario', () => {
-        // The tolerance only hides rounding noise: 1e-6 on the tyre load
-        // moves the accel run by about 1e-4 (scripts/sim-golden-drift.ts)
-        SIM_TUNING.G_TIRE *= 1 + 1e-6;
+        // The tolerance only hides rounding noise: 1e-6 on the weight, and
+        // with it on the load of every tyre, moves the runs by about 1e-5
+        // (scripts/sim-golden-drift.ts)
+        SIM_TUNING.GRAVITY *= 1 + 1e-6;
         const frames = asJson(recordScenario(findScenario('accel-grip-bulli')));
         expect(goldenMismatches(frames, readGolden('accel-grip-bulli')).length).toBeGreaterThan(0);
     });

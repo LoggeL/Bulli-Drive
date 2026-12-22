@@ -21,7 +21,7 @@ describe('applyModifiers', () => {
     it('Turbo: top speed ×1.3, acceleration ×1.5, no extra grip', () => {
         const out = applyModifiers(base, { ...createVehicleModifiers(), turbo: true }, 1, createVehicleParams('bulli'));
         expect(out.topSpeed).toBeCloseTo(65, 12);
-        expect(out.accel).toBeCloseTo(8.5 * 1.5, 12);
+        expect(out.accel).toBeCloseTo(7.2 * 1.5, 12);
         expect(out.aeroGrip).toBe(base.aeroGrip);
         expect(out.gripFront).toBe(base.gripFront);
     });
@@ -45,24 +45,24 @@ describe('applyModifiers', () => {
 
     it('race start: launch ×1.6, bogged ×0.5 on the acceleration only (phase-2-design 12.2)', () => {
         const launch = applyModifiers(base, { ...createVehicleModifiers(), launch: true }, 1, createVehicleParams('bulli'));
-        expect(launch.accel).toBeCloseTo(8.5 * 1.6, 12);
+        expect(launch.accel).toBeCloseTo(7.2 * 1.6, 12);
         expect(launch.topSpeed).toBe(50);
         const bogged = applyModifiers(base, { ...createVehicleModifiers(), bogged: true }, 1, createVehicleParams('bulli'));
-        expect(bogged.accel).toBeCloseTo(8.5 * 0.5, 12);
+        expect(bogged.accel).toBeCloseTo(7.2 * 0.5, 12);
         expect(bogged.topSpeed).toBe(50);
         // On top of Turbo
         const both = applyModifiers(base, { ...createVehicleModifiers(), turbo: true, launch: true }, 1, createVehicleParams('bulli'));
-        expect(both.accel).toBeCloseTo(8.5 * 1.5 * 1.6, 12);
+        expect(both.accel).toBeCloseTo(7.2 * 1.5 * 1.6, 12);
     });
 
     it('slipstream: draft 1 adds 4 m/s top speed and 15 % acceleration, draft 0.5 half of it (phase-2-design 13)', () => {
         const none = createVehicleModifiers();
         const full = applyModifiers(base, none, 1, createVehicleParams('bulli'), 1);
         expect(full.topSpeed).toBe(54);
-        expect(full.accel).toBeCloseTo(8.5 * 1.15, 12);
+        expect(full.accel).toBeCloseTo(7.2 * 1.15, 12);
         const half = applyModifiers(base, none, 1, createVehicleParams('bulli'), 0.5);
         expect(half.topSpeed).toBe(52);
-        expect(half.accel).toBeCloseTo(8.5 * 1.075, 12);
+        expect(half.accel).toBeCloseTo(7.2 * 1.075, 12);
         expect(applyModifiers(base, none, 1, createVehicleParams('bulli'), 0)).toStrictEqual(base);
         // With Turbo the slipstream adds to the raised top speed
         expect(applyModifiers(base, { ...none, turbo: true }, 1, createVehicleParams('bulli'), 1).topSpeed).toBeCloseTo(65 + 4, 12);

@@ -78,6 +78,9 @@ const SIDE_BACK = 1.2;
 const ROUND_MARGIN = 0.4;
 const ROUND_EXTRA = 0.7;
 const FLIPPED = 1.1;
+// Braking (m/s²) per unit of the speed control: the pedal follows from the
+// brakes of the car, so weak and strong ones slow down alike
+const BRAKE_GAIN = 12;
 
 // The nearest thing ahead on the way
 interface Ahead { car: SimCar | null; gap: number; speed: number; lateralMin: number; lateralMax: number; along: number }
@@ -654,7 +657,7 @@ export class TrafficDriver {
         this.integral = Math.max(-0.4, Math.min(0.9, this.integral + 0.35 * error * DT));
         const pedal = 0.28 * error + this.integral;
         if (pedal >= 0) out.throttle = Math.round(255 * Math.min(0.9, pedal));
-        else if (pedal < -0.06) out.brake = Math.round(255 * Math.min(hardest, -0.6 * pedal));
+        else if (pedal < -0.06) out.brake = Math.round(255 * Math.min(hardest, -BRAKE_GAIN * pedal / Math.max(1, car.params.brakeDecel)));
     }
 }
 

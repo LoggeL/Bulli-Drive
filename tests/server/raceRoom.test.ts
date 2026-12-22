@@ -85,6 +85,10 @@ function startRace(players: Player[], track: 'hill-sprint' | 'downtown-loop' = '
     return room.startTick!;
 }
 
+function dist(p: { x: number; z: number }, q: { x: number; z: number }): number {
+    return Math.hypot(p.x - q.x, p.z - q.z);
+}
+
 function pos(player: Session): { x: number; z: number } {
     const s = player.member!.car!.state;
     return { x: s.x, z: s.z };
@@ -307,7 +311,8 @@ describe('countdown and start', () => {
         const grid = room.racers.map(r => ({ x: r.member!.car!.state.x, z: r.member!.car!.state.z }));
         const everything = { throttle: 255, brake: 255, steer: 127, buttons: BTN_BOOST | BTN_RESET | BTN_HANDBRAKE };
         tickUntil(() => room.tick === S - 1, S, new Map([[a, everything]]));
-        expect(room.racers.map(r => ({ x: r.member!.car!.state.x, z: r.member!.car!.state.z }))).toEqual(grid);
+        // The springs settle on the uneven road, which moves the body by up to 0.1 mm
+        room.racers.forEach((r, i) => expect(dist(r.member!.car!.state, grid[i])).toBeLessThan(0.001));
         expect(a.member!.car!.state.resetHold).toBe(0);
         tick(60, new Map([[a, { throttle: 255 }]]));
         expect(room.phase).toBe('racing');
@@ -345,8 +350,9 @@ describe('countdown and start', () => {
         b.member!.car!.state.y = a.member!.car!.state.y;
         tickUntil(() => room.tick === S + START_GHOST_TICKS - 1, S + START_GHOST_TICKS);
         // Standing in each other through the start ghost: nobody moved
-        expect(pos(a)).toEqual(at);
-        expect(pos(b)).toEqual({ x: at.x, z: at.z + 1 });
+        // (the springs settle by up to 0.1 mm)
+        expect(dist(pos(a), at)).toBeLessThan(0.001);
+        expect(dist(pos(b), { x: at.x, z: at.z + 1 })).toBeLessThan(0.001);
         // A drives off, B stands: B is never flung away
         let bTop = 0;
         for (let i = 0; i < 240; i++) {
@@ -630,8 +636,6 @@ describe('wrong way and the reset', () => {
 });
 
 describe('the lag ghost in the race', () => {
-    const dist = (p: { x: number; z: number }, q: { x: number; z: number }) => Math.hypot(p.x - q.x, p.z - q.z);
-
     it('costs a racer who leaves out every 4th input those ticks: the stop input, not the last one repeated', () => {
         const a = human('A');
         const b = human('B');
@@ -649,7 +653,9 @@ describe('the lag ghost in the race', () => {
         expect(a.member!.laggy).toBe(false);
         // Repeated, B's car would drive like A's; braking every 4th tick
         // it is left far behind
-        expect(dist(pos(a), gridA)).toBeGreaterThan(40);
+        // The Bulli does 0-100 km/h in 7.6 s: in 4 s at least ½ · 3.65 m/s² · 4² = 29 m, for
+        // it pulls hardest at the start
+        expect(dist(pos(a), gridA)).toBeGreaterThan(29);
         expect(dist(pos(b), gridB)).toBeLessThan(0.5 * dist(pos(a), gridA));
     });
 

@@ -12,6 +12,7 @@ import type { ModelCacheSnapshot } from './assets/ModelCache.js';
 import { CarModel, liveCarModels, refreshCarLods, type CarType } from './vehicle/CarModel.js';
 import { gameHooks } from './game/hooks.js';
 import type { LocalVehicle } from './vehicle/LocalVehicle.js';
+import { matchWheels } from '../shared/sim/drivetrain.js';
 import type { VehicleInput } from '../shared/sim/types.js';
 import type { RoomInfo } from '../shared/protocol.js';
 import type { ColliderInput } from '../shared/world/colliders.js';
@@ -59,7 +60,7 @@ export interface V2Snapshot {
     yawRate: number;
     steerAngle: number;
     grounded: boolean;
-    // Suspension: body above its rest position over the wheels (m)
+    // Mean suspension travel of the wheels (m, + = compressed)
     susp: number;
     // Flights off the ground (LocalVehicle): how many ended, the last
     // one's ticks in the air, highest point over the ground (m) and
@@ -367,7 +368,7 @@ function v2Snapshot(vehicle: LocalVehicle | undefined): V2Snapshot | null {
         yawRate: s.yawRate,
         steerAngle: s.steerAngle,
         grounded: s.grounded,
-        susp: s.susp,
+        susp: vehicle.car.wheels.reduce((sum, wheel) => sum + wheel.travel, 0) / vehicle.car.wheels.length,
         flights: { count: vehicle.flights, last: { ...vehicle.lastFlight } },
         body: {
             y: vehicle.body.bodyY,
@@ -769,10 +770,11 @@ export function installE2EHook(): void {
             car.speed = 0;
             // v2 physics: the sim car is the source of the pose
             car.vehicle?.place(x, z, angle);
-            const s = car.vehicle?.car.state;
-            if (s) {
-                s.vx = Math.sin(angle) * speed;
-                s.vz = Math.cos(angle) * speed;
+            const sim = car.vehicle?.car;
+            if (sim) {
+                sim.state.vx = Math.sin(angle) * speed;
+                sim.state.vz = Math.cos(angle) * speed;
+                matchWheels(sim.state, sim.params);
             }
         },
         // Closes the socket as if the connection broke: the client

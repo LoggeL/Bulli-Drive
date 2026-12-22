@@ -40,7 +40,8 @@ function glide(room: FreeRoamRoom, session: TestSession, ticks: number, speed: n
         const vx = Math.sin(s.yaw) * speed, vz = Math.cos(s.yaw) * speed;
         x += vx / 60;
         z += vz / 60;
-        Object.assign(s, { x, z, y: 200, vx, vy: 0, vz, yawRate: 0, grounded: false });
+        // Level as well: a body in the air would tumble and lose the heading
+        Object.assign(s, { x, z, y: 200, vx, vy: 0, vz, pitch: 0, roll: 0, yawRate: 0, pitchRate: 0, rollRate: 0, grounded: false });
         room.step(0);
         eachTick?.();
     }
@@ -157,8 +158,8 @@ describe('Free Roam traffic: what the clients hear', () => {
         const before = room.bytesOut;
         steps(room, 20 * 60);
         const perClient = (room.bytesOut - before) / players.length / 20;
-        // 6 players and 13 cars: 18 others at 41 bytes and 20 Hz, 4.8 kB/s for the own car
-        expect(perClient).toBeGreaterThan(19_000);
+        // 6 players and 13 cars: 18 others at 38 bytes and 20 Hz (13.7 kB/s), 4.2 kB/s for the own car
+        expect(perClient).toBeGreaterThan(17_000);
         expect(perClient).toBeLessThan(30_000);
     });
 });
