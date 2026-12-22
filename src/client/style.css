@@ -1390,7 +1390,7 @@ canvas {
     position: fixed;
     left: max(2rem, env(safe-area-inset-left, 0px));
     bottom: max(2rem, env(safe-area-inset-bottom, 0px));
-    /* Seven hints: as wide as its content */
+    /* Eight hints: as wide as its content */
     width: max-content;
     max-width: calc(100vw - 14rem);
     padding: 0.75rem 1rem;
@@ -1565,6 +1565,17 @@ canvas {
     border: 2px solid rgba(185, 231, 241, 0.78);
 }
 
+/* The camera's view: seldom used, so small, at the edge above the horn
+   (--camera-bottom: where the column of the layout ends) */
+.control-btn.action.camera {
+    right: 9px;
+    bottom: var(--camera-bottom, 182px);
+    width: 44px;
+    height: 44px;
+    background: linear-gradient(145deg, rgba(70, 80, 88, 0.82), rgba(35, 40, 46, 0.8));
+    border: 2px solid rgba(255, 248, 231, 0.6);
+}
+
 .control-btn.action:disabled {
     opacity: 0.42;
     pointer-events: none;
@@ -1695,6 +1706,7 @@ canvas {
         bottom: max(0.75rem, env(safe-area-inset-bottom, 0px));
         width: 150px;
         height: 142px;
+        --camera-bottom: 142px;
     }
 
     .control-btn.action.shoot,
@@ -1756,6 +1768,7 @@ canvas {
         right: max(1.1rem, env(safe-area-inset-right, 0px));
         width: 84px;
         height: 208px;
+        --camera-bottom: 222px;
     }
 
     .control-btn.action.shoot,
@@ -1811,6 +1824,7 @@ canvas {
     .action-buttons {
         width: 138px;
         height: 140px;
+        --camera-bottom: 141px;
     }
 
     .control-btn.action.shoot,

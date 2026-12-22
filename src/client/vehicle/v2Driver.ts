@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { cycleCamera } from '../camera/cameraInput.js';
 import { kickActiveChaseCamera } from '../camera/ChaseCamera.js';
 import type { Bulli } from '../entities/Bulli.js';
 import { playBoostPadSound, playCollisionSound, playDriftKickSound, updateSurfaceSound } from '../effects/sounds.js';
@@ -48,7 +49,8 @@ inputManager.onAction = (action) => {
     // Not in the menu: its LB/RB change the car, X nothing
     if (state.isModalOpen || state.inMenu || state.dead) return;
     if (action === 'shoot') state.inputs.e = true;
-    else state.inputs.f = true;
+    else if (action === 'honk') state.inputs.f = true;
+    else cycleCamera();
 };
 
 export function driveLocalCar(car: Bulli, dt: number): void {

@@ -7,7 +7,9 @@ import { sendToServer } from '../network/socket.js';
 import { markPlayerReady } from '../network/websocket.js';
 import { initSounds, startEngineSound } from '../effects/sounds.js';
 import { assistProfileForDevice, type LocalVehicle } from '../vehicle/LocalVehicle.js';
-import { ChaseCamera, RACE_CAMERA_SLIP_BLEND, type ChaseTarget } from '../camera/ChaseCamera.js';
+import { chaseHeading, type ChaseCamera, type ChaseTarget } from '../camera/ChaseCamera.js';
+import { roughness } from '../vehicle/groundFeel.js';
+import { inputManager } from '../input/InputManager.js';
 import type { ShowroomCamera } from '../camera/ShowroomCamera.js';
 import { raceClient } from '../race/RaceClient.js';
 import { waitForGameAssets } from './assetGate.js';
@@ -20,6 +22,10 @@ import { discoveryTracker } from './discoveryTracker.js';
 // trigger helpers so src/client/main.ts stays compact and easy to navigate.
 
 const _chaseTarget: ChaseTarget = { position: new THREE.Vector3(), yaw: 0, speedRatio: 0, boost: false };
+const _hood = { position: new THREE.Vector3(), orientation: new THREE.Quaternion() };
+const _up = new THREE.Vector3();
+// Height of the middle of a car's body (m)
+const BODY_MIDDLE = 0.7;
 
 /** Replaces the local vehicle body mesh & informs the server. */
 export function switchLocalCar(carType: string): void {
@@ -79,10 +85,11 @@ export async function startFromMenu(choice: MenuChoice, showroom: ShowroomCamera
 export function updateRaceCamera(
     chaseCamera: ChaseCamera,
     dt: number,
-    carPos: THREE.Vector3,
     vehicle: LocalVehicle,
     camera: THREE.PerspectiveCamera
 ): void {
+    const { lookX, lookY } = inputManager.look;
+    chaseCamera.lookStick(lookX, lookY);
     const spectate = raceClient.spectateTarget();
     if (spectate) {
         _chaseTarget.position.copy(spectate.position);
@@ -93,20 +100,39 @@ export function updateRaceCamera(
         _chaseTarget.slipAngle = 0;
         _chaseTarget.airHeight = spectate.airHeight;
         _chaseTarget.reverse = false;
+        _chaseTarget.rough = 0;
+        _chaseTarget.hood = null;
+        _chaseTarget.world = vehicle.world;
         if (chaseCamera.update(dt, camera, _chaseTarget, state.cameraSnapPending)) state.cameraSnapPending = false;
         return;
     }
     const s = vehicle.car.state;
     const u = vehicle.forwardSpeed;
-    _chaseTarget.position.copy(carPos);
-    _chaseTarget.position.y += vehicle.airHeight;
-    _chaseTarget.yaw = vehicle.pose.yaw
-        + RACE_CAMERA_SLIP_BLEND * vehicle.slipAngle * Math.max(0, Math.min(1, u / 10));
+    const look = vehicle.look;
+    // The middle of the body, moved down to the ground: it does not swing
+    // around when the car rolls over
+    _up.set(0, BODY_MIDDLE, 0).applyQuaternion(look.orientation);
+    _chaseTarget.position.copy(look.position).add(_up);
+    _chaseTarget.position.y -= BODY_MIDDLE;
+    _chaseTarget.yaw = state.cameraSnapPending
+        ? look.yaw
+        : chaseHeading(_chaseTarget.yaw, look.yaw, s.vx, s.vz, look.airHeight, _up.y / BODY_MIDDLE);
     _chaseTarget.speedRatio = Math.min(1, Math.abs(u) / Math.max(1, vehicle.car.params.topSpeed));
     _chaseTarget.boost = s.boosting || vehicle.car.mods.turbo;
     _chaseTarget.slipAngle = vehicle.slipAngle;
-    _chaseTarget.airHeight = vehicle.airHeight;
+    _chaseTarget.airHeight = look.airHeight;
     _chaseTarget.reverse = u < -1.5;
+    _chaseTarget.rough = roughness(vehicle.car.wheels, Math.abs(u));
+    _chaseTarget.world = vehicle.world;
+    // Lying on its side or roof the car is better seen from outside
+    const model = state.bulli?.model;
+    if (model && _up.y > BODY_MIDDLE * 0.4) {
+        model.hoodPoint(_hood.position);
+        _hood.orientation.copy(look.orientation);
+        _chaseTarget.hood = _hood;
+    } else {
+        _chaseTarget.hood = null;
+    }
     if (chaseCamera.update(dt, camera, _chaseTarget, state.cameraSnapPending)) {
         state.cameraSnapPending = false;
     }

@@ -29,6 +29,8 @@
         fake.roll += fake.rollRate * DT;
         s.pitch = f.pitch ?? fake.pitch;
         s.roll = f.roll ?? fake.roll;
+        // Rolled over by force: resting on its side or roof
+        if (Math.abs(f.roll ?? 0) > 1) s.y = ground(s.x, s.z) + 0.9 * Math.abs(Math.sin(f.roll)) + 1.9 * Math.max(0, -Math.cos(f.roll));
         // Drivetrain
         const throttle = car.input.throttle / 255, brake = car.input.brake / 255;
         const wheel = u / p.wheelRadius;

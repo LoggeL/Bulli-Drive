@@ -36,7 +36,7 @@ const debug = (page: Page, method: string, ...values: unknown[]): Promise<any> =
 
 async function startServer(): Promise<ChildProcess> {
     const server = spawn(process.execPath, ['dist/server/index.js'], {
-        env: { ...process.env, PORT: String(port), E2E: '1' }, stdio: ['ignore', 'ignore', 'inherit']
+        env: { ...process.env, PORT: String(port), E2E: '1', GRACE_MS: '1000' }, stdio: ['ignore', 'ignore', 'inherit']
     });
     for (let i = 0; i < 150; i++) {
         if (server.exitCode !== null) throw new Error(`Server exited with code ${server.exitCode}`);
@@ -199,6 +199,47 @@ async function effects(browser: Browser, options: BrowserContextOptions, prefix 
     await page?.context().close();
 }
 
+// ---- The camera: its views, standing, in a corner, against a wall, over ----
+const CAMERA_CARS = ['bulli', 'pickup', 'sport', 'beetle', 'jeep'];
+
+async function camera(browser: Browser, options: BrowserContextOptions, prefix: string): Promise<void> {
+    for (const car of CAMERA_CARS) {
+        const names = ['near', 'far', 'hood', 'speed', 'corner', 'hoodcorner', 'brake', 'wall', 'over', 'orbit', 'reverse'].filter(view => want(`${prefix}-${car}-${view}`));
+        if (!names.length) continue;
+        const page = await join(browser, options, car);
+        // The flight from the menu to the car
+        await page.waitForFunction(() => !document.body.classList.contains('in-menu'), undefined, { timeout: 30_000 });
+        // With V, as the player does
+        const mode = async (name: string) => {
+            for (let i = 0; i < 3 && await page.evaluate(() => localStorage.getItem('bulli-camera') ?? 'near') !== name; i++) await page.keyboard.press('v');
+        };
+        for (const name of names) {
+            const at = name === 'wall' ? { x: -424, z: 496, yaw: Math.PI / 2 } : name === 'near' || name === 'far' || name === 'hood' ? MAIN : { x: -560, z: 100, yaw: Math.PI };
+            await debug(page, 'placeLocalCar', at.x, at.z, at.yaw);
+            await mode(name === 'far' ? 'far' : name.startsWith('hood') ? 'hood' : 'near');
+            await sleep(1200);
+            const { keyboard } = page;
+            if (name === 'over') await page.evaluate(() => { (window as any).__fake.force = { roll: 2.6 }; });
+            if (name === 'reverse') { await keyboard.down('s'); await sleep(1600); }
+            if (name === 'speed' || name === 'brake' || name.endsWith('corner')) { await keyboard.down('w'); await sleep(2600); }
+            if (name.endsWith('corner')) { await keyboard.down('a'); await sleep(550); }
+            if (name === 'brake') { await keyboard.up('w'); await keyboard.down('s'); await sleep(350); }
+            if (name === 'orbit') {
+                const { width, height } = options.viewport!;
+                await page.mouse.move(width / 2, height / 3);
+                await page.mouse.down();
+                await page.mouse.move(width / 2 + 330, height / 3 + 60, { steps: 5 });
+            }
+            await sleep(name === 'over' ? 900 : 120);
+            await shoot(page, `${prefix}-${car}-${name}`);
+            for (const key of ['w', 'a', 's']) await keyboard.up(key);
+            if (name === 'orbit') await page.mouse.up();
+            await page.evaluate(() => { if ((window as any).__fake) (window as any).__fake.force = {}; });
+        }
+        await page.context().close();
+    }
+}
+
 async function main(): Promise<void> {
     fs.mkdirSync(out, { recursive: true });
     const server = await startServer();
@@ -212,6 +253,11 @@ async function main(): Promise<void> {
             await page.context().close();
         }
         await effects(browser, desktop);
+        await camera(browser, desktop, 'cam');
+        const { defaultBrowserType: _browser, ...portrait } = devices['iPhone 13'];
+        const { defaultBrowserType: _browser2, ...landscape } = devices['iPhone 13 landscape'];
+        await camera(browser, portrait, 'portrait');
+        await camera(browser, landscape, 'landscape');
         fs.writeFileSync(path.join(out, 'stats.json'), JSON.stringify(stats, null, 2) + '\n');
     } finally {
         await browser?.close();

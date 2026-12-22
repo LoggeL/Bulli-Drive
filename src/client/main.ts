@@ -42,6 +42,7 @@ import { renderFrame } from './render/frameStats.js';
 import { startModelPreload } from './assets/gameModels.js';
 import { updateCarModels } from './vehicle/CarModel.js';
 import { ChaseCamera, RACE_CAMERA } from './camera/ChaseCamera.js';
+import { initCameraInput } from './camera/cameraInput.js';
 import { E2E_DRAW_INTERVAL_MS, LOAD_DEBUG, SANDBOX, TUNE_PANEL, TUNE_REQUESTED } from './flags.js';
 import { gameHooks } from './game/hooks.js';
 import type { LocalVehicle } from './vehicle/LocalVehicle.js';
@@ -87,6 +88,7 @@ function init(): void {
     setupLighting(state.scene, state.renderer);
     state.renderer.domElement.setAttribute('aria-hidden', 'true');
     document.body.appendChild(state.renderer.domElement);
+    initCameraInput(chaseCamera, state.renderer.domElement);
     watchWebGLContext(state.renderer.domElement);
     if (isGpuDiag()) startGpuDiag(state.scene, state.renderer);
 
@@ -217,7 +219,7 @@ function animate(frameTime: number): void {
         updateEngineSound(state.bulli.speed, isAccelerating, boostActive, vehicle?.airHeight ?? 0);
 
         const carPos = state.bulli.group.position;
-        if (vehicle) updateRaceCamera(chaseCamera, dt, carPos, vehicle, showroom?.busy ? chaseView : state.camera);
+        if (vehicle) updateRaceCamera(chaseCamera, dt, vehicle, showroom?.busy ? chaseView : state.camera);
 
         stepDiscoveriesForLocalCar(dt, vehicle);
 

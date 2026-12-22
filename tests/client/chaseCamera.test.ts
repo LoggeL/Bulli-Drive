@@ -71,6 +71,7 @@ describe('the race camera', () => {
         const camera = new THREE.PerspectiveCamera(60, 16 / 9, 0.1, 1000);
         const target: ChaseTarget = { position: new THREE.Vector3(0, 0, 0), yaw: 3.0, speedRatio: 0.3, boost: false };
         chase.update(1 / 60, camera, target, true);
+        const settled = camera.position.clone();
         // From 3.0 rad to -3.0 rad is 0.28 rad across ±π, not 6 rad back
         target.yaw = -3.0;
         chase.update(1 / 60, camera, target, false);
@@ -80,7 +81,7 @@ describe('the race camera', () => {
         const side = (camera.position.x - target.position.x) * Math.cos(target.yaw) - (camera.position.z - target.position.z) * Math.sin(target.yaw);
         expect(Math.abs(side)).toBeLessThan(1);
         // The first frame moved only a little (no whip around the car)
-        expect(horizontal(firstStep, new THREE.Vector3(Math.sin(3) * -11, 0, Math.cos(3) * -11))).toBeLessThan(1);
+        expect(horizontal(firstStep, settled)).toBeLessThan(0.5);
     });
 
     it('snaps after a teleport instead of flying across the map', () => {

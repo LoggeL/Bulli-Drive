@@ -82,6 +82,16 @@ const PROCEDURAL_FOOTPRINT: Record<CarType, [number, number]> = {
     beetle: [2.4, 3.5],
     jeep: [3.0, 4.2]
 };
+// Where the camera on the hood sits (left, up, ahead of the model's origin,
+// m): over the hood before the windscreen, on the vans, which have none,
+// right before the glass
+const HOOD_VIEW: Record<CarType, [number, number, number]> = {
+    bulli: [0, 1.62, 2.3],
+    pickup: [0, 1.62, 2.3],
+    sport: [0, 1.24, 0.72],
+    beetle: [0, 1.42, 0.62],
+    jeep: [0, 1.45, 0.86]
+};
 const PROCEDURAL_WHEEL_RADIUS: Record<CarType, number> = { bulli: 0.65, pickup: 0.75, sport: 0.5, beetle: 0.6, jeep: 0.8 };
 // The procedural bodies' wheels stand in the order FR, FL, RR, RL
 const PROCEDURAL_WHEEL = [1, 0, 3, 2] as const;
@@ -347,6 +357,11 @@ export class CarModel {
     /** Where drawn tyre i (FL, FR, RL, RR) meets the ground in the pose of this frame (world). */
     contactPoint(i: number, out: THREE.Vector3): THREE.Vector3 {
         return this.toWorld(out.set(this._axles.x[i], this._travel[i], this._axles.z[i]));
+    }
+
+    /** The camera's place on the hood in the pose of this frame (world). */
+    hoodPoint(out: THREE.Vector3): THREE.Vector3 {
+        return this.toWorld(out.fromArray(HOOD_VIEW[this.carType] ?? HOOD_VIEW.bulli));
     }
 
     /** The end of the tailpipe in the pose of this frame (world). */
