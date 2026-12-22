@@ -89,3 +89,47 @@ Orte und Regeln liegen je Karte in `src/shared/maps/<map>/activities.json`, das 
 - Damit die Ampeln zum Server passen, verschiebt der Client beim Betreten des Raums die Shaderzeit. Wellen und Wind springen dabei einmal.
 
 **Für die neue Physik.** Der Fahrer liest `steerLock`, `steerFalloff`, `wheelbase`, `brakeDecel`, `wheelRadius`, `colliderOffset` und `colliderRadius`. Bleiben sie mit gleicher Bedeutung erhalten, sollte er ohne Änderung laufen. Geprüft ist er nur mit der bisherigen Physik; nach dem Zusammenführen `npx vitest run tests/shared/traffic tests/server/traffic` ausführen.
+
+### 5.2 Aktivitäten
+
+**Aufbau.**
+
+| Ort | Aufgabe |
+| --- | --- |
+| `src/shared/activities/` | Schema, Punkte und Sterne (`rules.ts`), Auswertung je Auto und Tick (`tracker.ts`), Kombo (`combo.ts`), Fahrer-Level und Freischaltungen (`progress.ts`) |
+| `src/shared/maps/<map>/activities.json` | Orte und Schwellen je Karte. Nicht im `worldHash`, denn sie haben keine Kollision |
+| `src/server/activities/RoomRecords.ts` | Beste Ergebnisse des Raums |
+| `src/client/activities/` | Schilder, Radar, Einblendungen, Codex-Seite, Speicher |
+| `tools/activities/`, `scripts/activities-calibrate.ts` | Prüfung der Orte, Probefahrten, Schwellen |
+
+**Bestückung.** Je Aktivität drei Sterne. Ein Test prüft, dass jeder Ort auf befahrbarem, trockenem Boden liegt, erreichbar ist und dass keine Straße mehr als 300 m ohne Aktivität hat.
+
+| Karte | Blitzer | Tempozonen | Driftzonen | Sprünge | Zeitfahrten | Werbetafeln | Radkappen |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Bulli Bay | 12 | 6 | 9 | 8 | 6 | 18 | 28 |
+| Alpenpass | 8 | 4 | 7 | 2 | 5 | 11 | 13 |
+| Stunt-Forge | 5 | 2 | 4 | 5 | 2 | 8 | 12 |
+| Logge-Forge | 10 | 6 | 6 | 12 | 5 | 16 | 22 |
+
+**Regeln.** Alles startet beim Durchfahren, ohne Taste. Blitzer und Zonen gelten in beiden Richtungen, außer mit `oneWay` (Rampe oder Boost-Pad im Weg). In der Driftzone geht die laufende Kette bei Wandkontakt verloren, das schon Gutgeschriebene bleibt. Ein Sprung zählt nur mit sauberer Landung. Die Kombo verbindet Drift, Sprung, knappes Vorbeifahren, Windschatten und Topspeed und zahlt 2,5 s nach der letzten Aktion aus, ein Unfall löscht sie.
+
+**Freischaltungen.** Sechs weitere Lackfarben (Level 2, 4, 6, 8, 10, 13) und das Surfbrett auf dem Dach (Level 3, im Codex abnehmbar). Die acht bisherigen Farben bleiben frei. Das Surfbrett sieht nur der Fahrer selbst, es wird nicht übertragen.
+
+**Raum-Rekorde.** Der Server wertet seine eigenen Autozustände aus, ein Client kann kein Ergebnis einsenden. Neue Rekorde gehen als ein Ereignis `activityRecord` an alle, wer dazukommt, erhält die Liste im `roomState` (`activityRecords`, nur wenn es welche gibt). Beides ist im Protokoll v8 additiv. Bots und Autos mit `CAR_TRAFFIC` zählen nie. Kosten: 1,5 µs je Tick bei 8 Autos.
+
+**Darstellung.** Schilder, Tafeln, Radkappen und Bodenlinien brauchen zusammen höchstens 4 Draw Calls und 4 700 Dreiecke auf dem Handy, 5 Draw Calls auf dem Desktop. Ferne Schilder wachsen im Shader, damit sie lesbar bleiben. Verdeckt ein Stamm oder eine Laterne das Schild, rückt es bis zu 12 m an der Straße entlang (`markerLayout.ts`).
+
+**Speicher.** `localStorage`, Schlüssel `bulli-activities-v1`. Ist der Speicher gesperrt oder voll, gilt der Fortschritt für den Besuch. Sterne sinken nicht, wenn Schwellen neu gesetzt werden.
+
+**Nach Änderungen an Physik oder Straßen.**
+
+1. `npx tsx scripts/activities-calibrate.ts` fährt jede Aktivität mit jedem Auto und zeigt Vorschläge, `--write` trägt sie ein (alle Karten rund 1 Minute).
+2. `npx vitest run tests/tools/activities.test.ts tests/client/activities` prüft die Orte auf der neuen Karte.
+
+Die Schwellen im Repo stammen aus der bisherigen Physik (Schwerkraft 15).
+
+**Grenzen.**
+
+- Die Probefahrten nutzen einen einfachen Fahrer. Auf dem Eis des Alpenpasses schafft er die Driftzonen nur mit Geländewagen und Pickup, dort beruhen die Schwellen auf diesen beiden.
+- Rekorde gelten, solange der Raum besteht.
+- Blitzer, Tempozone und Zeitfahrt rechnen auf Client und Server getrennt. Nach einer Korrektur der Vorhersage können Anzeige und Rekord um eine Stelle abweichen.
