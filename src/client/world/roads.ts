@@ -6,6 +6,7 @@ import { biomeTexture } from './biomeTextures.js';
 import type { ChunkGrid, ChunkView } from './chunkedInstances.js';
 import { ChunkedMesh } from './chunkedMesh.js';
 import { FETCH_FRAGMENT, GROUND_DECL, type GroundUniforms } from './groundGlsl.js';
+import { DrawnRoads } from './drawnRoads.js';
 import { patchWorldMaterial } from './materials.js';
 import { buildRoadGeometry, ROAD_LAYERS, type HeightFn, type MeshArrays, type RoadLayer } from './roadGeometry.js';
 import {
@@ -174,6 +175,8 @@ export type RoadSight = Partial<Record<RoadLayer, number>>;
 /** The roads, lots and sidewalks of the map: one mesh per surface, culled by chunk. */
 export class Roads {
     readonly group = new THREE.Group();
+    /** Height of these meshes, for the cars drawn on them */
+    readonly drawn: DrawnRoads;
     private readonly layers = new Map<RoadLayer, ChunkedMesh>();
 
     constructor(
@@ -186,6 +189,7 @@ export class Roads {
     ) {
         this.group.name = 'roads';
         const arrays = buildRoadGeometry(net, height);
+        this.drawn = new DrawnRoads(Object.values(arrays));
         for (const layer of ROAD_LAYERS) {
             if (!arrays[layer].index.length) continue;
             const chunked = new ChunkedMesh(toGeometry(arrays[layer]), createRoadMaterial(layer, tier, uniforms, biome), `road-${layer}`, Infinity, grid);

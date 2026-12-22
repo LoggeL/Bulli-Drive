@@ -6,6 +6,7 @@ import { heightAt } from '../../shared/map/heightfield.js';
 import { applyMapAtmosphere, lightingTier, setStreetLights } from '../render/lighting.js';
 import { state } from '../state.js';
 import { clearColliderTags } from './colliderTags.js';
+import { setDrawnRoads } from './drawnRoads.js';
 import { loadKit, type KitCatalog } from './kit.js';
 import { MapWorld } from './mapWorld.js';
 import { lanternOf } from './streetFurniture.js';
@@ -57,6 +58,7 @@ export function disposeMapScene(): void {
     if (!world) return;
     const prev = world;
     world = null;
+    setDrawnRoads(null);
     state.scene.remove(prev.group);
     prev.dispose();
 }
@@ -72,6 +74,7 @@ export function buildMapWorld(map: MapData): MapWorld {
     setStreetLights(map.furniture.flatMap(piece => lanternOf(piece, heightAt(map.hf, piece.x, piece.z)) ?? []));
     world = new MapWorld(map, tier, worldMaterials(), WORLD_QUALITY[detail], state.renderer ?? null);
     state.scene.add(world.group);
+    setDrawnRoads(world.roads.drawn);
     const built = world;
     kit.then(catalog => { if (catalog && !built.isDisposed) built.attachKit(catalog); });
     return world;
