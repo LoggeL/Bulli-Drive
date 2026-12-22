@@ -16,12 +16,19 @@ const TORQUE_FALL = 0.9;
 const LIMITER = 0.05;
 // Below this the clutch slips and the engine stays at it
 const CLUTCH_AT = 0.3;
-// Change up at this engine speed: throttle shut and fully open
-const UP_SHUT = 0.55;
+// Change up at this engine speed: with a touch of throttle and fully open.
+// Both lie over SHIFT_DOWN, or more throttle would undo the change at once
+const UP_LIGHT = 0.76;
 export const SHIFT_UP = 0.96;
-// Change down when the lower gear would run at most at this engine speed
+// With the throttle shut the gear stays in up to the redline: most drivers
+// are back on it within half a second
+const UP_SHUT = 1;
+// Change down when the lower gear would run at most at this engine speed:
+// throttle shut and fully open. First gear is so short that the box would be
+// out of it again at once, for a quarter of a second at best
 const DOWN_SHUT = 0.42;
-export const SHIFT_DOWN = 0.74;
+const SHIFT_DOWN = 0.74;
+const SHIFT_DOWN_FIRST = 0.55;
 // With this much throttle the gearbox only changes up if the next gear can
 // hold the speed against drag, ground and slope (else at OVER_REV at the
 // latest, e.g. under boost), and down once the gear in use cannot (below
@@ -29,6 +36,9 @@ export const SHIFT_DOWN = 0.74;
 const LOAD_THROTTLE = 0.5;
 const OVER_REV = 1.04;
 const KICK_DOWN = 0.9;
+// A car that is set in motion is in the gear below this share of its
+// redline: just over SHIFT_DOWN, so full throttle keeps it
+const ROLLING_UP = 0.755;
 // Idle speed as a share of the redline
 const IDLE = 0.17;
 // Share of the closed throttle's drag that does not depend on the speed
@@ -64,6 +74,11 @@ export function gearSpeed(p: DriveParams, gear: number): number {
     return p.topSpeed * (gear === 1 ? p.gear1 : gear === 2 ? p.gear2 : gear === 3 ? p.gear3 : p.gear4);
 }
 
+/** Speed (m/s) below which the box leaves a gear for the next lower one with the throttle fully open. */
+export function shiftDownSpeed(p: DriveParams, gear: number): number {
+    return gear <= 1 ? 0 : gearSpeed(p, gear - 1) * (gear === 2 ? SHIFT_DOWN_FIRST : SHIFT_DOWN);
+}
+
 /** Push of the engine (m/s²) in a gear at speed v with the throttle open. */
 export function gearPush(p: DriveParams, gear: number, v: number): number {
     const top = gearSpeed(p, gear);
@@ -80,9 +95,9 @@ export function boostTarget(p: VehicleParams): number {
     return Math.min(p.topSpeed + T.BOOST_ADD, V_ABS);
 }
 
-// Gear for the speed: changes up near the redline (earlier with less
-// throttle) and down when the lower gear pulls clearly better. need: push
-// (m/s²) that holds the speed
+// Gear for the speed: changes up near the redline (a little earlier with
+// less throttle, not at all with none) and down when the lower gear pulls
+// clearly better. need: push (m/s²) that holds the speed
 function changeGear(car: SimCar, speed: number, throttle: number, need: number, reverse: boolean): void {
     const s = car.state, p = car.params, ev = car.events;
     if (reverse) {
@@ -101,13 +116,15 @@ function changeGear(car: SimCar, speed: number, throttle: number, need: number, 
     }
     if (s.shiftTicks > 0) return;
     const loaded = throttle > LOAD_THROTTLE;
-    if (s.gear < GEARS && speed > gearSpeed(p, s.gear) * (UP_SHUT + (SHIFT_UP - UP_SHUT) * throttle)
-        && (!loaded || gearPush(p, s.gear + 1, speed) * throttle > need || speed > gearSpeed(p, s.gear) * OVER_REV)) {
+    const top = gearSpeed(p, s.gear), low = s.gear > 1 ? gearSpeed(p, s.gear - 1) : 0;
+    const up = throttle > 0 ? UP_LIGHT + (SHIFT_UP - UP_LIGHT) * throttle : UP_SHUT;
+    if (s.gear < GEARS && speed > top * up
+        && (!loaded || gearPush(p, s.gear + 1, speed) * throttle > need || speed > top * OVER_REV)) {
         s.gear++;
         s.shiftTicks = p.gearChange;
         ev.gearShift = s.gear;
-    } else if (s.gear > 1 && (speed < gearSpeed(p, s.gear - 1) * (DOWN_SHUT + (SHIFT_DOWN - DOWN_SHUT) * throttle)
-        || (loaded && speed < gearSpeed(p, s.gear - 1) * KICK_DOWN && gearPush(p, s.gear, speed) * throttle < need))) {
+    } else if (speed < low * DOWN_SHUT + (shiftDownSpeed(p, s.gear) - low * DOWN_SHUT) * throttle
+        || (loaded && speed < low * KICK_DOWN && gearPush(p, s.gear, speed) * throttle < need)) {
         s.gear--;
         s.shiftTicks = p.gearChange >> 1;
         ev.gearShift = s.gear;
@@ -232,7 +249,7 @@ export function matchWheels(s: VehicleState, p: VehicleParams): void {
     s.wRL = (u - half * s.yawRate) * inv;
     s.wRR = (u + half * s.yawRate) * inv;
     let gear = u < -TURN_SPEED ? 0 : 1;
-    while (gear > 0 && gear < GEARS && u > gearSpeed(p, gear) * (UP_SHUT + SHIFT_UP) / 2) gear++;
+    while (gear > 0 && gear < GEARS && u > gearSpeed(p, gear) * ROLLING_UP) gear++;
     s.gear = gear;
     s.shiftTicks = 0;
     s.rpm = p.redline * Math.min(1, Math.max(IDLE, Math.abs(u) / gearSpeed(p, gear)));

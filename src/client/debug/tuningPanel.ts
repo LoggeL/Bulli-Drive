@@ -66,7 +66,7 @@ const FOLDERS: [string, Knob[]][] = [
     ['Assists', [
         p('counterSteer', 0, 1.2, 0.01), p('spinGuardAngle', 10, 60, 0.5, true), p('tractionSlip', 0.5, 6, 0.1),
         g('SELF_ALIGN', 0, 1.6, 0.01), g('ABS_SLIP', 0.5, 4, 0.1),
-        g('K_SPIN', 0, 40, 0.5), g('K_BD', 0, 15, 0.1), g('CATCH_DAMP', 0, 15, 0.1), g('CATCH_LEAD', 0, 0.5, 0.01), g('YAW_DAMP_HIGH', 0, 5, 0.1)
+        g('K_SPIN', 0, 40, 0.5), g('K_BD', 0, 15, 0.1), g('CATCH_DAMP', 0, 15, 0.1), g('CATCH_LATE', 0, 0.5, 0.01), c('catchSpeed', 10, 45, 1), g('YAW_DAMP_HIGH', 0, 5, 0.1)
     ]],
     ['Boost', [
         g('BOOST_ACCEL', 6, 16, 0.1), g('BOOST_ADD', 0, 35, 0.5), g('BOOST_DRAIN', 0.1, 1, 0.01),

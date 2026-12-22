@@ -31,6 +31,7 @@ describe('applyModifiers', () => {
         const out = applyModifiers(base, { ...createVehicleModifiers(), mega: true }, MEGA_SCALE, createVehicleParams('bulli'));
         expect(out.colliderRadius).toBeCloseTo(1.3 * MEGA_SCALE, 12);
         expect(out.colliderOffset).toBeCloseTo(1.16 * MEGA_SCALE, 12);
+        expect(out.cornerReach).toBeCloseTo(0.18 * MEGA_SCALE, 12);
         expect(out.bodyShift).toBeCloseTo(0.12 * MEGA_SCALE, 12);
         expect(out.contactMass).toBe(4500);
         expect(out.massRatioCap).toBe(3.5);

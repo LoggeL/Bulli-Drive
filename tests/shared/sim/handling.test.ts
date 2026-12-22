@@ -145,12 +145,13 @@ describe('snow and ice surface physics', () => {
     });
 
     it('applies the rolling resistance of snow (1.1) and ice (0.15) times the class off the road', () => {
-        // Rolling free at 10 m/s: the difference to tarmac is the surface's alone
+        // Rolling free at 30 m/s: the difference to tarmac is the surface's
+        // alone (in first gear the engine would turn along as well)
         const slowing = (surface: number, classId: CarClassId) => {
             const world = surfaceWorld({ surface: () => surface });
-            const car = spawnCar(world, 'r', classId, 0, 0, 0, 10);
+            const car = spawnCar(world, 'r', classId, 0, 0, 0, 30);
             drive(car, world, 30, {});
-            return (10 - car.state.vz) / (30 * DT);
+            return (30 - car.state.vz) / (30 * DT);
         };
         // Bulli: offroadDrag 0.8, jeep 0.2 (m/s², the wheels turn along: 2 %)
         for (const [classId, drag] of [['bulli', 0.8], ['jeep', 0.2]] as const) {

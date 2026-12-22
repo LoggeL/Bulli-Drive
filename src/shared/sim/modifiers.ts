@@ -34,6 +34,7 @@ export function applyModifiers(base: VehicleParams, mods: VehicleModifiers, scal
     }
     out.colliderRadius = base.colliderRadius * scale;
     out.colliderOffset = base.colliderOffset * scale;
+    out.cornerReach = base.cornerReach * scale;
     out.bodyShift = base.bodyShift * scale;
     if (mods.mega) {
         out.contactMass *= MEGA_CONTACT_MASS;

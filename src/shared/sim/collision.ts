@@ -26,6 +26,10 @@ const PUSH_MAX = 0.6;
 // tail and leaves by itself: only nudged (m per substep), not shoved
 const LEAVE_PUSH = 0.005;
 const LEAVE_SPEED = 0.5;
+// Slower than this along a wall (m/s) its friction fades out, with the square
+// of the speed: else it holds a car that leans on it, and with throttle and
+// full lock the nose never comes round
+const WALL_SLIDE = 6;
 // A car this much farther from a ramp than it can drive in the tick does not
 // get onto it, even when walls and cars shove it (m)
 const RAMP_REACH = 8;
@@ -68,6 +72,8 @@ function passes(s: VehicleState, y: number, collider: Collider, world: SimWorld)
 let hitPen = 0;
 let hitNx = 0;
 let hitNz = 0;
+// Whether it hit a flat side: no post, corner or end of a rail
+let hitFlat = false;
 
 // Circle against a box of half extents (hw, hd) around the origin, the
 // circle's centre at (px, pz) in the box's frame (the turned box; the
@@ -77,6 +83,7 @@ function circleVsBox(px: number, pz: number, r: number, hw: number, hd: number):
     const qz = pz < -hd ? -hd : pz > hd ? hd : pz;
     const dx = px - qx, dz = pz - qz;
     const d2 = dx * dx + dz * dz;
+    hitFlat = dx === 0 || dz === 0;
     if (d2 > 0) {
         if (d2 >= r * r) return false;
         const d = Math.sqrt(d2);
@@ -98,6 +105,7 @@ function circleVsBox(px: number, pz: number, r: number, hw: number, hd: number):
 
 function circleVsCollider(px: number, pz: number, r: number, collider: Collider): boolean {
     if (collider.kind === 'circle') {
+        hitFlat = false;
         const dx = px - collider.x, dz = pz - collider.z;
         const reach = r + collider.r;
         const d2 = dx * dx + dz * dz;
@@ -119,6 +127,7 @@ function circleVsCollider(px: number, pz: number, r: number, collider: Collider)
         const ex = collider.bx - collider.ax, ez = collider.bz - collider.az;
         const len2 = ex * ex + ez * ez;
         let t = len2 > 0 ? ((px - collider.ax) * ex + (pz - collider.az) * ez) / len2 : 0;
+        hitFlat = t > 0 && t < 1;
         if (t < 0) t = 0; else if (t > 1) t = 1;
         const dx = px - (collider.ax + t * ex), dz = pz - (collider.az + t * ez);
         const reach = r + collider.r;
@@ -155,6 +164,7 @@ function circleVsCollider(px: number, pz: number, r: number, collider: Collider)
     const qz = pz < minZ ? minZ : pz > maxZ ? maxZ : pz;
     const dx = px - qx, dz = pz - qz;
     const d2 = dx * dx + dz * dz;
+    hitFlat = dx === 0 || dz === 0;
     if (d2 > 0) {
         if (d2 >= r * r) return false;
         const d = Math.sqrt(d2);
@@ -174,21 +184,32 @@ function circleVsCollider(px: number, pz: number, r: number, collider: Collider)
     return true;
 }
 
+// Tests one of the car's circles (side +1 front, -1 rear). Against a flat
+// side it bulges where the corners of the body are: by cornerReach at 45°,
+// by nothing straight ahead, straight to the side and towards the other
+// circle. Posts, corners and the joints of a rail only meet the circle, or
+// a car scraping along would catch on them. Returns the penetration (<= 0:
+// no contact).
+function hullVsCollider(s: VehicleState, p: VehicleParams, fx: number, fz: number, side: number, collider: Collider): number {
+    const at = p.bodyShift + side * p.colliderOffset;
+    if (!circleVsCollider(s.x + at * fx, s.z + at * fz, p.colliderRadius + p.cornerReach, collider)) return 0;
+    const out = -side * (hitNx * fx + hitNz * fz), out2 = out * out;
+    return hitPen - p.cornerReach * (hitFlat && out > 0 ? 1 - 4 * out2 * (1 - out2) : 1);
+}
+
 // Deeper of the car's two circles against one collider. Returns the
 // penetration (<= 0: no contact); the normal lands in hitNx/hitNz and the
 // circle's side (+1 front, -1 rear) in hitSide.
 let hitSide = 0;
 function carVsCollider(s: VehicleState, p: VehicleParams, fx: number, fz: number, collider: Collider): number {
-    const front = p.bodyShift + p.colliderOffset, rear = p.bodyShift - p.colliderOffset, r = p.colliderRadius;
-    let pen = 0, nx = 0, nz = 0, side = 0;
-    if (circleVsCollider(s.x + front * fx, s.z + front * fz, r, collider)) {
-        pen = hitPen; nx = hitNx; nz = hitNz; side = 1;
+    const front = hullVsCollider(s, p, fx, fz, 1, collider), nx = hitNx, nz = hitNz;
+    const rear = hullVsCollider(s, p, fx, fz, -1, collider);
+    if (rear > front) {
+        hitSide = -1;
+        return rear;
     }
-    if (circleVsCollider(s.x + rear * fx, s.z + rear * fz, r, collider) && hitPen > pen) {
-        pen = hitPen; nx = hitNx; nz = hitNz; side = -1;
-    }
-    hitNx = nx; hitNz = nz; hitSide = side;
-    return pen;
+    hitNx = nx; hitNz = nz; hitSide = 1;
+    return front;
 }
 
 function queryCar(s: VehicleState, p: VehicleParams, world: SimWorld): number {
@@ -273,7 +294,8 @@ function applyWallImpulse(car: SimCar, rcx: number, rcz: number, nx: number, nz:
     if (vt > 1e-9) {
         tx /= vt; tz /= vt;
         const Kt = rig.invMass + turnByImpulse(rig, tx, 0, tz, rcx, ry, rcz);
-        const jt = -Math.min(vt / Kt, T.WALL_FRICTION * jn);
+        const slide = vt < WALL_SLIDE ? vt / WALL_SLIDE : 1;
+        const jt = -Math.min(vt / Kt, T.WALL_FRICTION * slide * slide * jn);
         jx += jt * tx; jz += jt * tz;
     }
     s.vx += jx * rig.invMass;

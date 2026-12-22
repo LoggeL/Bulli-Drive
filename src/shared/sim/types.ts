@@ -98,9 +98,11 @@ export interface VehicleParams {
     suspDamping: number;    // damping ratio (zeta)
     suspTravel: number;     // travel of a wheel up and down from its rest position (m)
     antiRollFront: number; antiRollRear: number;  // anti-roll bar as a share of the axle's spring rate
+    catchSpeed: number;     // speed (m/s) from which opposite lock is helped fully against the swing to the other side
     driftFill: number;      // class factor of the boost fill
     colliderRadius: number; // r of the two circles
     colliderOffset: number; // c: circle centres at ±c along the heading from the middle of the body
+    cornerReach: number;    // how far the corners of the body stand out of the circles towards 45° (m)
     bodyShift: number;      // the middle of the body ahead of the centre of gravity (m)
     // Assist profile
     counterSteer: number;   // share of the slip angle the wheels steer against
