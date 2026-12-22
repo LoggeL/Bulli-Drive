@@ -287,3 +287,31 @@ Auf einem Handy ist das nicht gemessen.
 - **Schwerkraft 9,81 statt 15.** Sprünge gehen weiter, scharfe Kuppen heben ab etwa 90 km/h ab. `G_TIRE`, `G_SLOPE` und `DRIVE_EXP` liest die Sim nicht mehr, nur noch `race/racingLine.ts` und `map/drivability.ts`.
 
 **Offen: Rennen und Streckenprüfung.** Rennlinie, Fahrbarkeit und Kartenprüfung rechnen noch mit dem alten Modell. Rot sind deshalb `tests/shared/race`, `tests/shared/map/drivability`, `tests/shared/map/multiMap`, `tests/tools/map` (`bulliBay`, `driveTrack`, `validateMap`), `tests/server/timeTrial` und sechs Fälle in `tests/server/raceRoom`. Bei der Abstimmung fallen auch echte Kartenfehler an: sieben Kurven, die für ihre Entwurfsgeschwindigkeit nun knapp zu eng sind, und Sprünge, deren Landung bei 130 km/h weiter liegt als die 60 m, die frei gehalten werden.
+
+### 5.5 Auto: Optik, Effekte, Kamera, Ton, Anzeigen
+
+**Aufbau.** Der Client erfindet keine Bewegung mehr, `bodyMotion.ts` ist entfallen.
+
+| Datei (`src/client/`) | Aufgabe |
+| --- | --- |
+| `vehicle/carPose.ts` | `CarPose`: Lage zwischen zwei Ticks (Quaternion, auch über ±90° Pitch), Bildausgleich, Federweg und Drehzahl je Rad, Ackermann, Längsversatz des Modells |
+| `vehicle/CarModel.ts`, `GltfCarBody.ts` | `setPose(pose)` setzt Karosserie und vier Räder; Einfederung ist je Modell durch das Radhaus begrenzt |
+| `vehicle/carLamps.ts`, `effects/lampGlow.ts` | Bremslicht, Rückfahrlicht, Blinker und ihr Schein |
+| `effects/tyreEffects.ts`, `tyreMarks.ts`, `puffs.ts`, `carEffects.ts` | Spuren, Qualm, Staub, Gras, Schnee, Spritzer, Funken, Auspuff |
+| `camera/ChaseCamera.ts`, `cameraModes.ts`, `cameraInput.ts`, `occlusion.ts` | Drei Ansichten, Umsehen, Sichtlinie |
+| `effects/synth.ts`, `carSounds.ts`, `carAudio.ts` | Klangsynthese, Abbildung Fahrzustand auf Klang, Anschluss ans Spiel |
+| `ui/speedoScale.ts`, `ui/hud.ts` | Drehzahlband und Gang, eigenes Instrument auf dem Handy |
+
+**Modell auf den Sim-Rädern.** Der Versatz folgt aus Radstand, `cgFront` und den Radpunkten der GLB (`modelOffset`), es gibt keine Tabelle von Hand. `tests/client/drawnWheels.test.ts` prüft alle fünf Modelle gegen die Werte aus 5.4: Die Radmitten liegen längs höchstens 3 cm auseinander.
+
+**Fremde Autos.** Im Snapshot stehen nur Lage, `rpm`, `gear` und `skid`. Die Räder stehen deshalb dort, wo der Boden unter der gezeichneten Lage ist (`probeWheels`), und ihre Drehzahl wird aus Tempo, `skid` und Pedalen geschätzt (`estimateWheelSpeeds`). Wer Effekte oder Ton für andere Autos braucht, nimmt `forEachRemoteCar` aus `net/remotes.ts`.
+
+**Effekte.** Zwei Draw Calls für alle Autos: ein Ringpuffer für Reifenspuren und ein Vorrat aus Billboards (480 Desktop, 220 Handy). Ohne Rauch und Spuren sind es keine. Der Schein der Rückleuchten liegt im selben Vorrat. Voll bedient werden die 10 nächsten fremden Autos (Handy 5), mit der Entfernung weniger. Nach dem Start wird nichts mehr je Bild angelegt.
+
+**Kamera.** `V`, Y am Gamepad oder der Kameraknopf wechseln zwischen nah, weit und Motorhaube, die Wahl bleibt gespeichert (`bulli-camera`). Gedrückte Maus oder rechter Stick sehen sich um. Im Flug und beim Überschlag hält die Kamera ihre Richtung. Zäune und Leitplanken verdecken nichts (alle `segment`-Collider), Häuser schon. Bei `prefers-reduced-motion` entfallen Zittern und Neigen.
+
+**Ton.** Alles ist beim Start berechnet, es gibt keine Aufnahmen: je Klasse acht Schleifen für den Boxer (vier Drehzahlen, mit und ohne Last), dazu Reifen, Untergrund, Wind, Poltern und Schläge. Von anderen Autos hört man die drei nächsten bis 80 m, mit Richtung und Dopplereffekt. Schaltet eine Klasse bei einer anderen Drehzahl, reicht `VehicleParams.redline`. `public/audio/engine.wav` wird nicht mehr geladen.
+
+**Anzeigen.** Auf dem Handy ersetzt ein Feld mit Gang, km/h, Drehzahl und Boost die alte Boost-Leiste. Ein Drift lässt dort den Rahmen leuchten, weil direkt darunter die Karten der Aktivitäten erscheinen.
+
+**Ansehen.** `npm run build && npx tsx scripts/carview.ts --out=<ordner> --port=<port>`, mit `--only=drive*` für Anfahren, Vollbremsung, Drift, Sprung und Überschlag in der echten Sim und mit `--traffic --only=traffic*` für Fahrten im Verkehr. `--fake` speist erfundene Werte für einzelne Lagen ein und gehört nicht zum Spiel.

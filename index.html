@@ -207,6 +207,10 @@
                 <circle class="icon-fill" cx="9.5" cy="10" r="1"/>
                 <circle class="icon-fill" cx="14.5" cy="10" r="1"/>
             </symbol>
+            <symbol id="icon-camera" viewBox="0 0 24 24">
+                <path d="M3 8.5h4l1.8-3h6.4l1.8 3h4v10.5H3z"/>
+                <circle cx="12" cy="13.3" r="3.6"/>
+            </symbol>
             <symbol id="icon-compass" viewBox="0 0 24 24">
                 <circle cx="12" cy="12" r="9"/>
                 <polygon class="icon-fill" points="16.2,7.8 13.8,13.8 7.8,16.2 10.2,10.2"/>
@@ -484,6 +488,9 @@
             <button id="btn-reset" class="control-btn action reset" type="button" aria-label="Hold to reset onto the road">
                 <svg class="ui-icon" aria-hidden="true"><use href="#icon-recover"></use></svg>
             </button>
+            <button id="btn-camera" class="control-btn action camera" type="button" data-key="v" aria-label="Change the camera view">
+                <svg class="ui-icon" aria-hidden="true"><use href="#icon-camera"></use></svg>
+            </button>
         </div>
 
         <!-- Handbrake, boost and the auto-gas switch -->
@@ -636,6 +643,11 @@
                     <svg class="ui-icon hint-icon" aria-hidden="true"><use href="#icon-horn"></use></svg>
                     <span class="sr-only">Honk horn</span>
                 </div>
+                <div class="hint-row">
+                    <div class="key">V</div>
+                    <svg class="ui-icon hint-icon" aria-hidden="true"><use href="#icon-camera"></use></svg>
+                    <span class="sr-only">Change the camera view</span>
+                </div>
             </div>
         </div>
 
@@ -660,6 +672,13 @@
         <div id="activity-hint" aria-hidden="true" hidden></div>
 
         <div id="drive-meter" role="meter" aria-label="Boost" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+            <!-- Phones: in place of the dial -->
+            <div id="phone-gauge" aria-hidden="true">
+                <span id="phone-gear">1</span>
+                <span id="phone-speed">0</span>
+                <span id="phone-unit">km/h</span>
+                <span id="phone-revs"><i id="phone-revs-fill"></i></span>
+            </div>
             <span id="drift-indicator" aria-hidden="true">DRIFT</span>
             <div id="boost-meter" aria-hidden="true">
                 <div id="boost-meter-fill"></div>
@@ -672,6 +691,7 @@
             <canvas id="speedo-canvas" width="140" height="140"></canvas>
             <div id="speedo-value">0</div>
             <div id="speedo-unit">km/h</div>
+            <div id="speedo-gear" aria-hidden="true">1</div>
             <div id="speedo-turbo" class="hidden">TURBO</div>
         </div>
 

@@ -153,6 +153,23 @@ describe('gamepad', () => {
         expect(state.handbrake).toBe(true);
         expect(state.shoot).toBe(true);
         expect(state.boost).toBe(false);
+        expect(state.camera).toBe(false);
+    });
+
+    it('looks around with the right stick, past a thumb resting on it', () => {
+        const state = readPad(pad({ axes: [0, 0, 0.6, 0], buttons: { [PAD_BUTTON.Y]: 1 } }), createPadState());
+        // Out of the 0.2 deadzone: (0.6 - 0.2) / 0.8
+        expect(state.lookX).toBeCloseTo(0.5, 9);
+        expect(state.lookY).toBe(0);
+        expect(state.camera).toBe(true);
+        expect(state.steer).toBe(0);
+        readPad(pad({ axes: [0, 0, 0.1, -0.15] }), state);
+        expect([Math.abs(state.lookX), Math.abs(state.lookY)]).toEqual([0, 0]);
+        readPad(pad({ axes: [0, 0, 0, -1] }), state);
+        expect(state.lookY).toBeCloseTo(-1, 9);
+        // A pad without a right stick
+        readPad({ ...pad(), axes: [0, 0] }, state);
+        expect([state.lookX, state.lookY]).toEqual([0, 0]);
     });
 
     it('picks the first connected standard pad', () => {
@@ -162,7 +179,7 @@ describe('gamepad', () => {
         expect(findStandardPad(null)).toBe(null);
     });
 
-    it('turns shoot and honk into single actions', () => {
+    it('turns shoot, honk and the camera into single actions', () => {
         const input = new InputManager();
         const actions: string[] = [];
         input.onAction = action => actions.push(action);
@@ -173,7 +190,10 @@ describe('gamepad', () => {
         state.shoot = false;
         state.honk = true;
         input.setPad(state);
-        expect(actions).toEqual(['shoot', 'honk']);
+        state.camera = true;
+        input.setPad(state);
+        input.setPad(state);
+        expect(actions).toEqual(['shoot', 'honk', 'camera']);
     });
 });
 

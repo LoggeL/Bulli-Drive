@@ -1,9 +1,12 @@
 // Gamepad with the W3C standard mapping (docs/phase-1a-design.md, 11.2):
 // RT gas, LT brake/reverse (analog), left stick steers; A handbrake, B boost,
-// X shoot, LB honk, View/Back held resets; Y is free. The mapping itself is
-// pure so it can be tested without a browser.
+// X shoot, LB honk, View/Back held resets, Y changes the camera's view, the
+// right stick looks around. The mapping itself is pure so it can be tested
+// without a browser.
 
 export const PAD_STICK_DEADZONE = 0.12;
+// Wider: a thumb resting on the stick must not turn the view
+export const PAD_LOOK_DEADZONE = 0.2;
 export const PAD_STEER_CURVE = 1.6;
 export const PAD_TRIGGER_DEADZONE = 0.05;
 
@@ -41,12 +44,17 @@ export interface PadState {
     reset: boolean;
     shoot: boolean;
     honk: boolean;
+    camera: boolean;
+    // Right stick (right, down), -1..1
+    lookX: number;
+    lookY: number;
 }
 
 export function createPadState(): PadState {
     return {
         steer: 0, throttle: 0, brake: 0,
-        handbrake: false, boost: false, reset: false, shoot: false, honk: false
+        handbrake: false, boost: false, reset: false, shoot: false, honk: false,
+        camera: false, lookX: 0, lookY: 0
     };
 }
 
@@ -89,12 +97,18 @@ export function readPad(pad: PadLike, out: PadState): PadState {
     out.reset = pressed(pad, PAD_BUTTON.BACK);
     out.shoot = pressed(pad, PAD_BUTTON.X);
     out.honk = pressed(pad, PAD_BUTTON.LB);
+    out.camera = pressed(pad, PAD_BUTTON.Y);
+    const lookX = Number.isFinite(pad.axes[2]) ? pad.axes[2] : 0;
+    const lookY = Number.isFinite(pad.axes[3]) ? pad.axes[3] : 0;
+    const look = radialDeadzoneScale(lookX, lookY, PAD_LOOK_DEADZONE);
+    out.lookX = lookX * look;
+    out.lookY = lookY * look;
     return out;
 }
 
 export function clearPadState(out: PadState): PadState {
-    out.steer = out.throttle = out.brake = 0;
-    out.handbrake = out.boost = out.reset = out.shoot = out.honk = false;
+    out.steer = out.throttle = out.brake = out.lookX = out.lookY = 0;
+    out.handbrake = out.boost = out.reset = out.shoot = out.honk = out.camera = false;
     return out;
 }
 

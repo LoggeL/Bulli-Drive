@@ -4,9 +4,10 @@ import { sendToServer } from './network/socket.js';
 import { initWebSocket } from './network/websocket.js';
 import { initKeyboard } from './controls/keyboard.js';
 import { setupMobileControls } from './controls/mobile.js';
-import { updateParticles, spawnDriftParticle, spawnBoostFireParticle, spawnDamageSmoke } from './effects/particles.js';
+import { spawnDamageSmoke } from './effects/particles.js';
+import { updateCarEffects } from './effects/carEffects.js';
 import { updateResetControl, showInteractionPrompt, updatePowerupsUI, updateSpeedometer, updateHealthBar, updateDriveHud } from './ui/hud.js';
-import { updateEngineSound } from './effects/sounds.js';
+import { updateCarAudio } from './effects/carAudio.js';
 import { checkCoinCollection, animateCoins } from './world/coins.js';
 import { animatePowerups } from './world/powerups.js';
 import { updateProjectiles } from './world/projectiles.js';
@@ -43,6 +44,7 @@ import { renderFrame } from './render/frameStats.js';
 import { startModelPreload } from './assets/gameModels.js';
 import { updateCarModels } from './vehicle/CarModel.js';
 import { ChaseCamera, RACE_CAMERA } from './camera/ChaseCamera.js';
+import { initCameraInput } from './camera/cameraInput.js';
 import { E2E_DRAW_INTERVAL_MS, LOAD_DEBUG, SANDBOX, TUNE_PANEL, TUNE_REQUESTED } from './flags.js';
 import { gameHooks } from './game/hooks.js';
 import type { LocalVehicle } from './vehicle/LocalVehicle.js';
@@ -88,6 +90,7 @@ function init(): void {
     setupLighting(state.scene, state.renderer);
     state.renderer.domElement.setAttribute('aria-hidden', 'true');
     document.body.appendChild(state.renderer.domElement);
+    initCameraInput(chaseCamera, state.renderer.domElement);
     watchWebGLContext(state.renderer.domElement);
     if (isGpuDiag()) startGpuDiag(state.scene, state.renderer);
 
@@ -212,23 +215,14 @@ function animate(frameTime: number): void {
         pollLocalHornForDiscovery();
         state.bulli.update(dt);
 
-        const isAccelerating = Math.abs(state.inputs.throttle) > 0.02;
-        const turboActive = state.bulli.powerups.speed.active;
         const vehicle: LocalVehicle | undefined = state.bulli.vehicle;
-        const airborne = (vehicle?.airHeight ?? 0) > 0.3;
-        const boostActive = (turboActive || !!vehicle?.car.state.boosting) && !airborne;
-        updateEngineSound(state.bulli.speed, isAccelerating, boostActive, vehicle?.airHeight ?? 0);
-
         const carPos = state.bulli.group.position;
-        if (vehicle) updateRaceCamera(chaseCamera, dt, carPos, vehicle, showroom?.busy ? chaseView : state.camera);
+        if (vehicle) updateRaceCamera(chaseCamera, dt, vehicle, showroom?.busy ? chaseView : state.camera);
 
         stepDiscoveriesForLocalCar(dt, vehicle);
 
-        const speed = Math.abs(state.bulli.speed);
-        if (speed > 0.1 && !airborne) spawnDriftParticle();
         checkCoinCollection();
         updateProjectiles(dt);
-        if (boostActive && speed > 0.05) spawnBoostFireParticle();
 
         updatePowerupsUI();
         updateSpeedometer();
@@ -272,7 +266,8 @@ function animate(frameTime: number): void {
     }
 
     raceClient.frame(dt, performance.now(), time);
-    updateParticles(dt);
+    updateCarEffects(dt);
+    updateCarAudio(dt);
     updateMinimap(frameTime);
 
     const drawNow = (E2E_DRAW_INTERVAL_MS === 0 || frameTime - lastDrawAt >= E2E_DRAW_INTERVAL_MS)
