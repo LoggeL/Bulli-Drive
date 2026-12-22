@@ -1,5 +1,7 @@
 import { DEFAULT_MAP_ID, isMapId, mapDescriptor, type MapId } from '../../../shared/map/registry.js';
-import { PAINTS, paintById, type PaintId } from '../../../shared/paints.js';
+import { paintUnlocked } from '../../../shared/activities/progress.js';
+import { PAINTS, paintById, UNLOCK_PAINTS, type Paint, type PaintId } from '../../../shared/paints.js';
+import { activityStore } from '../../activities/store.js';
 import type { CarClassId } from '../../../shared/sim/types.js';
 import { carAnnouncement, carStats, CAR_NAMES } from './carStats.js';
 import {
@@ -220,6 +222,14 @@ function setPaint(paint: PaintId, options: { fromServer?: boolean } = {}): void 
     announce(paintById(paint).name);
 }
 
+/** A paint picked on the road (the codex, for one unlocked there). */
+export function pickPaint(paint: PaintId): void {
+    choice = { ...choice, paint };
+    renderPaint();
+    saveMenuChoice(storage, menuChoice());
+    hooks?.onPaint(paint);
+}
+
 function setMap(map: MapId): void {
     if (map === choice.map || starting) return;
     choice = { ...choice, map };
@@ -268,10 +278,16 @@ function buildCars(): void {
     dots.replaceChildren(...MENU_CARS.map(() => document.createElement('i')));
 }
 
+/** The palette plus the paints the driver level has unlocked. */
+function availablePaints(): readonly Paint[] {
+    const { level } = activityStore;
+    return [...PAINTS, ...UNLOCK_PAINTS.filter(paint => paintUnlocked(paint.id, level))];
+}
+
 function buildPaints(): void {
     const chips = $('.paint-chips');
     if (!chips) return;
-    chips.replaceChildren(...PAINTS.map(paint => {
+    chips.replaceChildren(...availablePaints().map(paint => {
         const chip = document.createElement('button');
         chip.type = 'button';
         chip.className = 'paint-chip';
@@ -424,7 +440,7 @@ function padAction(action: MenuAction): void {
         return;
     }
     const current = rowOf(document.activeElement) ?? row;
-    const next = navigate({ choice: menuChoice(), row: current }, action, { skipName: true });
+    const next = navigate({ choice: menuChoice(), row: current }, action, { skipName: true, paints: availablePaints().map(paint => paint.id) });
     if (next.choice.car !== choice.car) setCar(next.choice.car);
     if (next.choice.paint !== choice.paint) setPaint(next.choice.paint);
     if (next.choice.map !== choice.map) setMap(next.choice.map);
@@ -577,6 +593,11 @@ export function initMenu(menuHooks: MenuHooks, options: MenuOptions = {}): MenuC
 
     buildCars();
     buildPaints();
+    activityStore.onChange(() => {
+        if ($$('.paint-chip').length === availablePaints().length) return;
+        buildPaints();
+        renderPaint();
+    });
     buildMaps();
     const input = nameInput();
     if (input) {

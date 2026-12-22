@@ -17,7 +17,8 @@ import {
     PING_EVERY_MS,
     PORT,
     ROOM_SWEEP_INTERVAL_MS,
-    SESSION_GRACE_MS
+    SESSION_GRACE_MS,
+    TRAFFIC_CARS_PER_ROOM
 } from './config.js';
 import { InputPacketSchema } from '../shared/protocol.js';
 import { decodeInputPacket, FRAME_INPUT } from '../shared/net/codec.js';
@@ -25,6 +26,7 @@ import { CLOSE_HELLO, CLOSE_POLICY, CLOSE_IDLE, CLOSE_REASON_NO_HELLO, CLOSE_RES
 import { tuningIsDefault } from '../shared/sim/tuning.js';
 import * as v from 'valibot';
 import { mapFor } from './maps.js';
+import { laneGraphOf } from './traffic/TrafficManager.js';
 import { RoomManager } from './rooms/lobby.js';
 import { roomOptions } from './rooms/Room.js';
 import type { Session } from './session.js';
@@ -167,6 +169,9 @@ if (!tuningIsDefault()) {
 roomOptions.allowDebugPlace = process.env.E2E === '1';
 
 const map = mapFor();
+// The traffic's lanes now instead of in a tick, when the first Free Roam opens
+roomOptions.trafficCars = TRAFFIC_CARS_PER_ROOM;
+if (roomOptions.trafficCars > 0) laneGraphOf(map);
 const lobby = new RoomManager(map, {
     maxPlayersPerRoom: MAX_PLAYERS_PER_ROOM,
     emptyRoomTtlMs: EMPTY_ROOM_TTL_MS

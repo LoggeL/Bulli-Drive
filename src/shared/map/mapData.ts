@@ -9,6 +9,7 @@
 
 import { POWERUP_TYPES } from '../constants.js';
 import type { CoinData, PowerupData } from '../protocol.js';
+import { NO_ACTIVITIES, type MapActivities } from '../activities/schema.js';
 import type { VehicleState } from '../sim/types.js';
 import { WATER_DEPTH } from '../sim/vehicle.js';
 import {
@@ -109,6 +110,8 @@ export interface MapData {
     heroProps: readonly HeroPropDef[];
     billboards: readonly BillboardDef[];
     boostPads: readonly BoostPadDef[];
+    // What there is to do in Free Roam (shared/activities): no colliders, not in the hash
+    activities: MapActivities;
     atmosphere: MapAtmosphereSpec;
     // FNV-1a over the canonical colliders, ramps, items, spawns and the heightfield
     worldHash: string;
@@ -591,6 +594,7 @@ export function createMapData(sources: MapSources, hf: Heightfield): MapData {
         arenaBounds: arena.border,
         partyZone,
         colliders, ground: model, simWorld, partyWorld, items, spawns,
-        discoveries, heroProps, billboards, boostPads, atmosphere, worldHash
+        discoveries, heroProps, billboards, boostPads,
+        activities: sources.activities ?? NO_ACTIVITIES, atmosphere, worldHash
     };
 }
