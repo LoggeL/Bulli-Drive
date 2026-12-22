@@ -689,3 +689,36 @@ Hochkant rutscht die Pille in die zweite Reihe neben dem Radar. Die Maße stehen
 **Kollision.** Werbetafeln, der 9:16-Rahmen und der rote Knopf haben Collider. Bei Tafeln sind es nur die Pfosten, unter der Tafel passt ein Auto durch. Auch Bögen, Schilderbrücke, Portal, Leuchtsäulen und Symbole sind nachgemessen. `tests/tools/models/heroPropColliders.test.ts` vergleicht jedes Modell in Stoßstangenhöhe mit seinen Collidern, Abweichung unter 0,5 m. `validate.ts` meldet Pfosten, die in die Fahrbahn ragen. Das Nether-Portal auf Logge Forge stand schräg mit beiden Pfosten auf der Straße, es ist jetzt gedreht und 1,35-mal so groß.
 
 **Versionen.** Alpen Pass 2, Stunt Forge 2, Logge Forge 3. Bulli Bay bleibt bei 5, weil diese Version noch nicht veröffentlicht ist.
+
+### 5.12 Downtown: Seiten- und Rückwände
+
+Die Häuser des Bausatzes haben nur eine Schauseite. An Lücken, Ecken und über niedrigeren Nachbarn standen glatte, leere Wände, die erste gleich neben dem Startplatz von Bulli Bay. Jetzt bekommt jede Wand, die man sehen kann, ein eigenes Gesicht. Das kostet keinen Draw Call und kein Byte in den Hausmodellen.
+
+- **Plan** (`src/client/world/wallPlan.ts`): Je Haus wird gerechnet, welche Wand über den Nachbarn hinausragt. Daraus folgen Material, Reklame und Anbauten. Der Zufall hängt an Straße, Seite und Hausnummer, also sieht jeder Spieler dieselbe Stadt.
+- **Anbauten** (`wallParts.ts`): Fensterbänke, Fenster, Klimageräte, Regenrohre, Lüftungskanäle, Zähler, Türen und Feuertreppen. Sie entstehen im Client und werden mit den Häusern der Zelle verschmolzen. Unter 2,5 m Höhe ragt nichts weiter als 30 cm vor, denn die Anbauten haben keine Collider.
+- **Wandfläche** (`src/client/render/kitWalls.ts`): Der Shader zeichnet blätternden Putz, gestrichenen oder blanken Ziegel, Sockel, Schmutz, zugemauerte Fenster und verblasste Reklame. Welche Wand er vor sich hat, steht in ganzen Umläufen der Texturkoordinaten (ab 64, darunter liegen die Nummern der Fenster).
+- **Reklame** (`tools/textures/wall_signs.py`): sechs erfundene Marken in einem Blatt mit 33 KB.
+- **Eckhäuser auf dem Handy:** Die gröberen Modelle hatten seitlich keine Fenster. Beim Laden übernehmen sie jetzt die der feinsten Stufe.
+
+| Größte Werte in Downtown, 12 Blicke | vorher | jetzt | Grenze |
+| --- | --- | --- | --- |
+| Desktop | 143 Draw Calls, 867k Dreiecke | 146, 935k | 300, 1,2 Mio. |
+| Handy | 101, 348k | 101, 361k | 150, 500k |
+
+### 5.13 Logge Forge: der Osten
+
+Der Südosten war eine einzige Industriefläche: flacher, nackter Boden mit 26 Pflanzen. Daraus sind vier zusammenhängende Gebiete geworden. Straßen, Rennstrecken, Aktivitäten, Sammelstücke, Rampen und alle 139 Häuser stehen, wo sie waren, und die Fahrbahnen liegen auf den Millimeter gleich hoch. Alles Neue ist offenes Gelände ohne Einträge in `roads.json`: Kies auf der Karte ist frei von Bäumen und damit eine Piste.
+
+| Ort | Lage | Was man dort fährt |
+| --- | --- | --- |
+| Köhlerwald | (640, 120) bis (432, 126) | Kiesrunde von rund 650 m über die Halde, durch den MelodAI-Bogen, zwei Kuppen. Einfahrten von der GeoGames Avenue bei x = 462 und x = 585, Verbindung nach Süden bei (495, 276) |
+| Schlackenhalde | Kante (512, 107), Richtung Osten | 14 m hohe Halde mit Anlauf von Westen und fallender Landung. Flugweite 13, 25, 40 und 55 m bei 60, 80, 100 und 120 km/h |
+| Alte Erzgrube | Mitte (452, 578) | 12 m tiefer Tagebau mit Terrassen, Kran und Wasserturm. Förderstraße ab (371, 345) mit zwei Kuppen, vorbei am Schild bei (380, 480) |
+| Codex-Abfahrt | (618, 542) bis (476, 572) | vom Aussichtspunkt 54 m hinunter in die Grube, auch bergauf fahrbar |
+| Dünenbucht und Ostkap | (806, 12) bis (856, 325) | drei Querdünen am Strand, dann hinauf zum Leuchtturm über der Steilküste. Zurück zum Ring geht es an beiden Enden |
+
+Der Sudsblaster-Steinbruch ist kein graues Rechteck mehr, sondern hat eine Abbauwand im Norden und Osten.
+
+**Probe.** `tests/shared/map/forgeEast.test.ts` fährt fünf Linien und den Sprung mit allen Fahrzeugklassen und der echten Physik: ankommen, auf den Rädern bleiben, nichts treffen. Größte Werte in 20 Blicken: Desktop 167 Draw Calls und 606k Dreiecke, Handy 102 und 190k.
+
+**Für spätere Änderungen.** Geländeformen dürfen die Mittellinie einer Straße nicht berühren, sonst ändert sich deren Höhenprofil und damit Rennzeiten und Sprungweiten. Auf Kies und Erde darf eine 2-m-Zelle höchstens 3 cm verwunden sein (`validate.ts`), deshalb liegen die Kuppen parallel zum Raster und die Terrassen auf Fels.

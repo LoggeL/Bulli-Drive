@@ -196,6 +196,10 @@ describe('the plan of the walls', () => {
         const pair = planWalls([lot('downtown_b3_f1_a', 0, 0), lot('downtown_b3_f3_a', 12, 1)], flat);
         expect(sides(pair.get(0))).toEqual([WALL_SIDE.left, WALL_SIDE.rear]);
         expect(sides(pair.get(1))).toEqual([WALL_SIDE.right, WALL_SIDE.left, WALL_SIDE.rear]);
+        // So does the upper one of two equal houses on a slope
+        const slope = planWalls([lot('downtown_b3_f1_a', 0, 0), lot('downtown_b3_f1_a', 12, 1)], x => 10 + x / 6);
+        expect(sides(slope.get(0))).toEqual([WALL_SIDE.left, WALL_SIDE.rear]);
+        expect(sides(slope.get(1))).toEqual([WALL_SIDE.right, WALL_SIDE.left, WALL_SIDE.rear]);
     });
 
     it('is the same every time and dresses the downtown houses only', () => {

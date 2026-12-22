@@ -28,6 +28,8 @@ Das Bild soll wirken wie ein gutes Foto an der kalifornischen Küste: warme Sonn
 
 **Glas und Lack.** Fenster und Schaufenster spiegeln nach Fresnel und zeigen je nach Blickwinkel den Raum dahinter (`render/kitGlass.ts`). Autolack hat Klarlack und spiegelt den Himmel, unter dem Horizont die Umgebung statt eines schwarzen Bodens.
 
+**Alte Wände** (`render/kitWalls.ts`). Seiten- und Rückwände in Downtown zeigen Putz, Ziegel, Schmutz und verblasste Reklame, dazu Rohre, Klimageräte und Feuertreppen (docs/sim-v3-design.md, 5.12). Die Reklame ist eine eigene kleine Textur (`generated/wall_signs`), alles andere kommt aus dem Atlas der Häuser.
+
 **Nachbearbeitung** (`render/post/`, nur Desktop). Die Szene landet in einem HalfFloat-Ziel mit MSAA (4 Samples, 2 auf dichten Bildschirmen). Danach: GTAO in halber Auflösung mit tiefenabhängigem Weichzeichner, Bloom nur für das, was heller ist als weiße Wand in der Sonne, Bewegungsunschärfe ab 36 km/h (das eigene Auto bleibt scharf), leichte Vignette, Tonkurve, Dither. Es sind eigene Pässe, kein `EffectComposer`. Wird die GPU zu langsam, fällt zuerst die Umgebungsverdeckung weg (`reducePost`).
 
 Wichtig für neue Effekte: Ins HDR-Ziel wird **lineares** Licht gemischt, auf die Leinwand Anzeigewerte. Additive Sprites wirken im HDR-Ziel sonst viel größer. Im Shader unterscheidet `#ifdef TONE_MAPPING` die beiden Wege, auf der CPU `activePost()`.
