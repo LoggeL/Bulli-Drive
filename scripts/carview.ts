@@ -7,8 +7,8 @@ import { heightAt } from '../src/shared/map/heightfield.js';
 
 // Pictures of what the player sees of the car: wheels in their arches at a
 // given pitch, roll and height, tyre marks, smoke and dust per surface, the
-// camera modes, the gauge, on the desktop and on phones, and what the sim
-// does in the sandbox (drive-*). Needs a build.
+// camera modes, the gauge, on the desktop and on phones, what the sim does
+// in the sandbox (drive-*), and the way over a kerb (kerb-*). Needs a build.
 //
 //   npm run build && npx tsx scripts/carview.ts --out=<dir> --port=<port>
 //       [--only=a,b] [--fake] [--traffic] [--car=bulli] [--time=15]
@@ -18,7 +18,8 @@ import { heightAt } from '../src/shared/map/heightfield.js';
 // run) and adds the traffic views.
 // --fake loads scripts/carview/fakeChassis.js into the page: stand-in values
 // for attitude, wheels and drivetrain, to look at the rendering without the
-// chassis simulation.
+// chassis simulation. fx-scrape and *-over force an attitude that way and are
+// left out without it (drive-over rolls the car over with the real sim).
 
 const args = new Map(process.argv.slice(2).map(arg => {
     const [key, value = 'true'] = arg.replace(/^--/, '').split('=');
@@ -32,6 +33,11 @@ const fake = args.has('fake');
 const withTraffic = args.has('traffic');
 const want = (name: string) => !only || only.some(part => name === part || (part.endsWith('*') && name.startsWith(part.slice(0, -1))));
 const log = (message: string) => process.stderr.write(`[carview] ${message}\n`);
+/** A view that forces its attitude: only with --fake. */
+const forced = (name: string): boolean => {
+    if (!fake) log(`${name}: left out, needs --fake`);
+    return fake;
+};
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
 type Vec3 = [number, number, number];
@@ -158,7 +164,7 @@ async function effects(browser: Browser, options: BrowserContextOptions, prefix 
     let page: Page | null = null;
     let at = '';
     for (const [name, spot] of Object.entries(STRETCHES)) {
-        if (!want(`${prefix}-${name}`)) continue;
+        if (!want(`${prefix}-${name}`) || (spot.act === 'scrape' && !forced(`${prefix}-${name}`))) continue;
         const car = spot.car ?? 'bulli';
         if (at !== `${spot.map}/${car}`) {
             await page?.context().close();
@@ -210,7 +216,7 @@ const CAMERA_CARS = ['bulli', 'pickup', 'sport', 'beetle', 'jeep'];
 
 async function camera(browser: Browser, options: BrowserContextOptions, prefix: string): Promise<void> {
     for (const car of CAMERA_CARS) {
-        const names = ['near', 'far', 'hood', 'speed', 'corner', 'hoodcorner', 'brake', 'wall', 'over', 'orbit', 'reverse', 'turn'].filter(view => want(`${prefix}-${car}-${view}`));
+        const names = ['near', 'far', 'hood', 'speed', 'corner', 'hoodcorner', 'brake', 'wall', 'over', 'orbit', 'reverse', 'turn'].filter(view => want(`${prefix}-${car}-${view}`) && (view !== 'over' || forced(`${prefix}-${car}-${view}`)));
         if (!names.length) continue;
         const page = await join(browser, options, car);
         // The flight from the menu to the car
@@ -356,6 +362,80 @@ async function drives(browser: Browser, options: BrowserContextOptions, prefix: 
     await context.close();
 }
 
+// ---- Over a kerb, frame after frame ----
+// Where the road runs north between two yards (dock-2): the car goes east
+// over the kerb of the near lane. `from` and `at`: its place and the place of
+// the pictures along its way, measured from the kerb (m)
+const KERB = { x: -316, z: 620 };
+interface KerbRun { yaw: number; from: number; speed: number; gas: boolean; at: number[]; camera: () => Pose }
+const east = Math.PI / 2;
+const ground = (x: number, z: number, up: number): Vec3 => [x, height(x, z) + up, z];
+const besideKerb = (): Pose => ({ position: ground(KERB.x + 0.4, KERB.z + 6.2, 0.75), lookAt: ground(KERB.x + 0.4, KERB.z, 0.55), fov: 40 });
+const KERB_RUNS: Record<string, KerbRun> = {
+    slow: { yaw: east, from: -4, speed: 2, gas: true, at: [-1.75, -1.45, -1.3, -1.1, -0.7, 0, 0.9, 1.2, 1.5, 2.6], camera: besideKerb },
+    oblique: {
+        yaw: east - 1.05, from: -7, speed: 7, gas: false, at: [-2.4, -1.6, -1, -0.4, 0.4, 1.2, 2.2, 3.4],
+        camera: () => ({ position: ground(KERB.x + 1.6, KERB.z + 7.5, 0.8), lookAt: ground(KERB.x - 0.2, KERB.z, 0.5), fov: 44 })
+    },
+    fast: { yaw: east, from: -34, speed: 16.7, gas: true, at: [-2, -1.4, -0.9, -0.3, 0.3, 0.9, 1.5, 2.1, 2.7, 3.3, 4, 5], camera: besideKerb },
+    along: {
+        yaw: 0, from: -9, speed: 9, gas: false, at: [-5, -3, -1, 0.5, 2, 3],
+        camera: () => ({ position: ground(KERB.x - 1.4, KERB.z + 9, 0.7), lookAt: ground(KERB.x, KERB.z, 0.5), fov: 40 })
+    }
+};
+
+async function kerbs(browser: Browser, options: BrowserContextOptions, prefix: string): Promise<void> {
+    const names = Object.keys(KERB_RUNS).filter(view => want(`${prefix}-${view}`));
+    if (!names.length) return;
+    activeMap = mapFor();
+    const page = await join(browser, { ...options, viewport: { width: 1280, height: 720 } }, args.get('car') ?? 'bulli');
+    await page.waitForFunction(() => !document.body.classList.contains('in-menu'), undefined, { timeout: 30_000 });
+    await hud(page, false);
+    // Every frame as it was drawn, with the car's place in it. This callback
+    // runs after the game's, so the canvas still holds the picture
+    await page.evaluate(() => {
+        const w = window as any;
+        w.__kerbFrames = null;
+        const canvas = [...document.querySelectorAll('canvas')].sort((a, b) => b.width * b.height - a.width * a.height)[0];
+        const grab = () => {
+            if (w.__kerbFrames) {
+                const { x, z, u, body } = w.__bulliDebug.snapshot().v2;
+                w.__kerbFrames.push({ t: performance.now(), x, z, u, body, image: canvas.toDataURL('image/jpeg', 0.92) });
+            }
+            requestAnimationFrame(grab);
+        };
+        requestAnimationFrame(grab);
+    });
+    for (const name of names) {
+        const run = KERB_RUNS[name];
+        const fx = Math.sin(run.yaw), fz = Math.cos(run.yaw);
+        const last = Math.max(...run.at) + 0.6;
+        await debug(page, 'setCameraOverride', run.camera());
+        await debug(page, 'placeLocalCar', KERB.x + fx * (run.from - 3), KERB.z + fz * (run.from - 3), run.yaw);
+        await sleep(1200);
+        await page.evaluate(() => { (window as any).__kerbFrames = []; });
+        await debug(page, 'placeLocalCar', KERB.x + fx * run.from, KERB.z + fz * run.from, run.yaw, run.speed);
+        if (run.gas) await page.keyboard.down('w');
+        const there = async () => {
+            const { x, z } = (await debug(page, 'snapshot')).v2;
+            return (x - KERB.x) * fx + (z - KERB.z) * fz;
+        };
+        for (let i = 0; i < 200 && await there() < last; i++) await sleep(30);
+        const frames = await page.evaluate(() => { const w = window as any, frames = w.__kerbFrames; w.__kerbFrames = null; return frames; }) as any[];
+        await page.keyboard.up('w');
+        const along = (frame: any) => (frame.x - KERB.x) * fx + (frame.z - KERB.z) * fz;
+        const placed = frames.findIndex(frame => Math.abs(along(frame) - run.from) < 1.5);
+        const driven = frames.slice(Math.max(0, placed));
+        run.at.forEach((at, i) => {
+            const best = driven.reduce((a, b) => (Math.abs(along(b) - at) < Math.abs(along(a) - at) ? b : a));
+            fs.writeFileSync(path.join(out, `${prefix}-${name}-${String(i).padStart(2, '0')}.jpg`), Buffer.from(best.image.split(',')[1], 'base64'));
+        });
+        fs.writeFileSync(path.join(out, `${prefix}-${name}.json`), JSON.stringify(driven.map(({ image: _image, ...rest }) => ({ ...rest, along: along(rest) }))));
+        log(`${prefix}-${name}: ${driven.length} frames, ${(driven.at(-1).u * 3.6).toFixed(0)} km/h at the end`);
+    }
+    await page.context().close();
+}
+
 async function main(): Promise<void> {
     fs.mkdirSync(out, { recursive: true });
     const server = await startServer();
@@ -375,6 +455,7 @@ async function main(): Promise<void> {
         await camera(browser, portrait, 'portrait');
         await camera(browser, landscape, 'landscape');
         await drives(browser, desktop, 'drive');
+        await kerbs(browser, desktop, 'kerb');
         await traffic(browser, desktop, 'traffic');
         await traffic(browser, portrait, 'traffic-portrait');
         await traffic(browser, landscape, 'traffic-landscape');
