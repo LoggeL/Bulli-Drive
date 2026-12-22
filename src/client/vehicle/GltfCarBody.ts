@@ -104,6 +104,8 @@ export class GltfCarBody {
     readonly wheelRadius: number;
     /** Where the wheels stand in the model (FL, FR, RL, RR), scaled */
     readonly axles: DrawnAxles;
+    /** The end of the tailpipe (scaled) */
+    readonly exhaust = new THREE.Vector3(0.2, 0.25, -2.05);
     /** Height of the nametag socket above the ground (scaled) */
     readonly nametagHeight: number;
     /** Every material clone of this car (all LODs) */
@@ -165,9 +167,12 @@ export class GltfCarBody {
                 baseSides: pivots.map(pivot => pivot.position.x),
                 surfboard: root.getObjectByName('accessory_surfboard') ?? null
             });
+            const tailpipe = root.getObjectByName('socket_exhaust');
+            if (tailpipe) this.exhaust.copy(tailpipe.position);
             nametag = Math.max(nametag, root.getObjectByName('socket_nametag')?.position.y ?? 0);
         }
 
+        this.exhaust.multiplyScalar(this.scale);
         const entry = models.entry(id);
         const dims = entry?.dimensions;
         this.size = new THREE.Vector3(dims?.width ?? 1.8, dims?.height ?? 1.9, dims?.length ?? 4.3).multiplyScalar(this.scale);

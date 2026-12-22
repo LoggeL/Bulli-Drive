@@ -5,6 +5,7 @@ import {
 import { AdaptiveDelay, createRemotePose, RemoteTrack, type RemotePose } from '../../shared/net/interpolation.js';
 import type { PredictedRemote } from '../../shared/net/prediction.js';
 import type { Bulli } from '../entities/Bulli.js';
+import type { CarModel } from '../vehicle/CarModel.js';
 import { state } from '../state.js';
 import { createVehicleParams, isCarClassId } from '../../shared/sim/vehicleClasses.js';
 import type { CarClassId, VehicleInput, VehicleParams, WheelContact } from '../../shared/sim/types.js';
@@ -39,6 +40,7 @@ interface RemoteView {
 export interface RemoteCar {
     id: string;
     classId: CarClassId;
+    model: CarModel;
     look: CarPose;
     params: VehicleParams;
     // The wheels over the ground (sim/wheels.ts); slip from the car's skid
@@ -73,15 +75,16 @@ function viewOf(id: string): RemoteView {
 }
 
 // The car of a view; another class (setCar) starts a new one
-function carOf(view: RemoteView, id: string, carType: string): RemoteCar {
-    const classId: CarClassId = isCarClassId(carType) ? carType : 'bulli';
+function carOf(view: RemoteView, id: string, remote: Bulli): RemoteCar {
+    const classId: CarClassId = isCarClassId(remote.carType) ? remote.carType : 'bulli';
     if (view.car?.classId !== classId) {
         const params = createVehicleParams(classId);
         view.car = {
-            id, classId, params, look: new CarPose(classId, params), wheels: [],
+            id, classId, model: remote.model, params, look: new CarPose(classId, params), wheels: [],
             vx: 0, vy: 0, vz: 0, speed: 0, rpm: 0, gear: 1, skid: 0, throttle: 0, boosting: false, visible: false
         };
     }
+    view.car!.model = remote.model;
     return view.car!;
 }
 
@@ -185,7 +188,7 @@ export function updateRemoteCars(dt: number, now: number, alpha: number): void {
             view.blend = predicted ? 1 : 0;
             view.car?.look.reset();
         }
-        const car = carOf(view, id, remote.carType);
+        const car = carOf(view, id, remote);
         const look = car.look;
         const sample = pose.car;
         const input = sample?.input ?? NO_INPUT;

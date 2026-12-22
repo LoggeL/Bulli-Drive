@@ -218,6 +218,10 @@ export class CarModel {
     private readonly _hanging = [false, false, false, false];
     private readonly _wheelSpeed = [0, 0, 0, 0];
     private _posed = false;
+    // Where the model's origin is in the world, and how it is turned (setPose)
+    private readonly _place = new THREE.Vector3();
+    private readonly _turn = new THREE.Quaternion();
+    private _scale = 1;
     // Drive look: set per frame by the simulation (setDriveState) or derived
     private _driveSet = false;
     private _speed = 0;
@@ -316,6 +320,9 @@ export class CarModel {
         body.position.set(0, 0, modelOffset(this._geometry, this._axles.mid)).applyQuaternion(body.quaternion);
         body.position.add(_origin.copy(pose.position).sub(group.position).applyQuaternion(_toGroup).divideScalar(scale));
         this.airHeight = pose.airHeight;
+        this._scale = scale;
+        this._turn.copy(pose.orientation);
+        this._place.set(0, 0, modelOffset(this._geometry, this._axles.mid)).multiplyScalar(scale).applyQuaternion(this._turn).add(pose.position);
 
         const g = this._geometry, axles = this._axles;
         // The tyre drawn rolls over the ground as fast as the sim's
@@ -331,6 +338,22 @@ export class CarModel {
             this._wheels.reset();
         }
         this._posed = true;
+    }
+
+    private toWorld(out: THREE.Vector3): THREE.Vector3 {
+        return out.multiplyScalar(this._scale).applyQuaternion(this._turn).add(this._place);
+    }
+
+    /** Where drawn tyre i (FL, FR, RL, RR) meets the ground in the pose of this frame (world). */
+    contactPoint(i: number, out: THREE.Vector3): THREE.Vector3 {
+        return this.toWorld(out.set(this._axles.x[i], this._travel[i], this._axles.z[i]));
+    }
+
+    /** The end of the tailpipe in the pose of this frame (world). */
+    exhaustPoint(out: THREE.Vector3): THREE.Vector3 {
+        if (this.gltf) out.copy(this.gltf.exhaust);
+        else out.set(0.3, 0.35, -PROCEDURAL_FOOTPRINT[this.carType][1] / 2 - 0.2);
+        return this.toWorld(out);
     }
 
     /**

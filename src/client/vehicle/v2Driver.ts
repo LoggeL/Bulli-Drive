@@ -1,8 +1,9 @@
-import { SURFACE } from '../../shared/map/types.js';
+import * as THREE from 'three';
 import { kickActiveChaseCamera } from '../camera/ChaseCamera.js';
 import type { Bulli } from '../entities/Bulli.js';
 import { playBoostPadSound, playCollisionSound, playDriftKickSound, updateSurfaceSound } from '../effects/sounds.js';
-import { spawnBoostPadBurst, spawnDriftSparks, spawnParticles, spawnSurfaceTireParticle } from '../effects/particles.js';
+import { spawnBoostPadBurst, spawnDriftSparks, spawnParticles } from '../effects/particles.js';
+import { CarEffects, impactSparks, type EffectCar } from '../effects/tyreEffects.js';
 import { gameHooks } from '../game/hooks.js';
 import { createPadState, findStandardPad, readPad } from '../input/gamepad.js';
 import { inputManager } from '../input/InputManager.js';
@@ -11,6 +12,7 @@ import { isWebGLContextLost } from '../ui/contextLoss.js';
 import { showInteractionPrompt } from '../ui/hud.js';
 import { LocalVehicle } from './LocalVehicle.js';
 import { netDriver } from '../net/netDriver.js';
+import { forEachRemoteCar } from '../net/remotes.js';
 import { POWERUP_TYPE_IDS } from '../../shared/party/rules.js';
 import { TICK_RATE } from '../../shared/net/constants.js';
 import { currentSimWorld } from './simWorldClient.js';
@@ -20,9 +22,9 @@ import { currentSimWorld } from './simWorldClient.js';
 // the sim events. Online the ticks run through the prediction
 // (net/netDriver.ts), which also sends the inputs.
 
-// Wall hits louder than these play a sound / throw sparks (section 7.3)
+// Wall hits harder than these (m/s) play a sound / throw sparks (section 7.3)
 const WALL_SOUND_FROM = 7.5;
-const WALL_SPARKS_FROM = 12;
+const WALL_SPARKS_FROM = 4;
 const CAR_SOUND_FROM = 3;
 
 const pad = createPadState();
@@ -80,6 +82,7 @@ export function driveLocalCar(car: Bulli, dt: number): void {
         if (state.isModalOpen || state.dead || isWebGLContextLost()) {
             vehicle.loop.reset();
             vehicle.countPowerups(car, dt);
+            effects.stop();
             return;
         }
         inputManager.touchUi = touchUiActive();
@@ -94,6 +97,7 @@ export function driveLocalCar(car: Bulli, dt: number): void {
 
     car.handleActions();
     playEventEffects(vehicle);
+    updateOwnEffects(car, vehicle, dt);
     vehicle.endFrame();
 }
 
@@ -124,27 +128,93 @@ function showPowerupWindows(car: Bulli): void {
     state.respawnShield = netDriver.respawnShieldNow;
 }
 
+let lastDriftTier: 1 | 2 | 3 = 1;
+
+// What the own car throws up (effects/tyreEffects.ts), and where on the
+// body it last touched a wall (along, to the left), for grinding along it
+const effects = new CarEffects();
+const effectCar: EffectCar = {
+    model: null!, look: null!, wheels: [], wheelRadius: 0.35, vx: 0, vz: 0, throttle: 0, boosting: false
+};
+const wallAt = { along: 0, side: 0 };
+const sparkAt = new THREE.Vector3();
+const nearest = { distance: Infinity, x: 0, z: 0 };
+let grindDue = 0;
+let driftSparksDue = 0;
+
+function updateOwnEffects(car: Bulli, vehicle: LocalVehicle, dt: number): void {
+    const { look, events: ev, world } = vehicle;
+    const s = vehicle.car.state;
+    if (state.dead || !car.bodyGroup.visible) {
+        effects.stop();
+        return;
+    }
+    effectCar.model = car.model;
+    effectCar.look = look;
+    effectCar.wheels = vehicle.car.wheels;
+    effectCar.wheelRadius = vehicle.car.params.wheelRadius;
+    effectCar.vx = s.vx;
+    effectCar.vz = s.vz;
+    effectCar.throttle = s.gear === 0 ? vehicle.car.input.brake / 255 : vehicle.car.input.throttle / 255;
+    effectCar.boosting = s.boosting || car.powerups.speed.active;
+    effects.update(dt, effectCar, world, car.powerups.ghost.active ? 0 : 1);
+    if (ev.landedImpact > 2.5) effects.land(ev.landedImpact, effectCar);
+    effects.scrape(dt, ev.scrape, effectCar, world);
+
+    const fx = Math.sin(look.yaw), fz = Math.cos(look.yaw);
+    const x = look.position.x, z = look.position.z, speed = Math.hypot(s.vx, s.vz);
+    if (ev.wallImpact > 0.2) {
+        const dx = ev.wallX - s.x, dz = ev.wallZ - s.z;
+        wallAt.along = dx * fx + dz * fz;
+        wallAt.side = dx * fz - dz * fx;
+        if (ev.wallImpact > WALL_SPARKS_FROM) {
+            impactSparks(ev.wallX, look.position.y + 0.7, ev.wallZ, s.vx, s.vz, ev.wallImpact, world);
+        }
+    }
+    // Along a wall
+    if (s.wallTicks < 2 && speed > 4) {
+        grindDue += dt * Math.min(30, speed * 1.6);
+        if (grindDue >= 1) {
+            grindDue = Math.min(1, grindDue - 1);
+            const along = wallAt.along + (Math.random() - 0.5) * 0.8;
+            impactSparks(x + fx * along + fz * wallAt.side, look.position.y + 0.55 + Math.random() * 0.4,
+                z + fz * along - fx * wallAt.side, s.vx, s.vz, 0, world);
+        }
+    }
+    if (ev.carImpact > CAR_SOUND_FROM) {
+        // At the side of the car it hit
+        nearest.distance = 8;
+        forEachRemoteCar(other => {
+            const d = Math.hypot(other.look.position.x - x, other.look.position.z - z);
+            if (d < nearest.distance) {
+                nearest.distance = d;
+                nearest.x = other.look.position.x;
+                nearest.z = other.look.position.z;
+            }
+        });
+        const half = nearest.distance < 8 ? 0.5 : 0;
+        impactSparks(x + (nearest.x - x) * half, look.position.y + 0.7, z + (nearest.z - z) * half, s.vx, s.vz, ev.carImpact, world);
+    }
+    if (s.driftTicks > 0 && s.grounded && ev.driftTier !== 0) {
+        // The charge of the drift at the rear wheels
+        driftSparksDue += dt * 10 * ev.driftTier;
+        for (let n = 0; driftSparksDue >= 1 && n < 2; n++) {
+            driftSparksDue--;
+            car.model.contactPoint(2 + (n + vehicle.ticks) % 2, sparkAt);
+            spawnDriftSparks(sparkAt.x, sparkAt.y, sparkAt.z, look.yaw, ev.driftTier);
+        }
+    }
+}
+
 function playEventEffects(vehicle: LocalVehicle): void {
     const ev = vehicle.events;
     const s = vehicle.car.state;
     const fx = Math.sin(s.yaw), fz = Math.cos(s.yaw);
     const forwardSpeed = vehicle.forwardSpeed;
 
-    if (ev.wallImpact > WALL_SOUND_FROM) {
-        playCollisionSound(ev.wallImpact / 30);
-        const y = vehicle.world.groundHeight(ev.wallX, ev.wallZ) + 1.2;
-        const count = Math.min(16, Math.floor(ev.wallImpact / 2));
-        spawnParticles(ev.wallX, y, ev.wallZ, 0xCFC6B8, count, 0.5, 2.5, 0.4);
-        if (ev.wallImpact > WALL_SPARKS_FROM) spawnParticles(ev.wallX, y, ev.wallZ, 0xFFB347, 6, 0.3, 2.0, 0.5);
-    }
-    if (ev.carImpact > CAR_SOUND_FROM) {
-        playCollisionSound(Math.min(1, ev.carImpact / 15));
-        spawnParticles(s.x, s.y + 1.2, s.z, 0xFFB347, Math.min(12, Math.floor(ev.carImpact)), 0.3, 2.0, 0.5);
-    }
-    if (ev.landedImpact > 6) {
-        spawnParticles(s.x, s.y + 0.2, s.z, 0xCFC6B8, Math.min(10, Math.floor(ev.landedImpact / 2)), 0.5, 3.0, 0.2);
-        if (ev.landedImpact > 10) kickActiveChaseCamera(Math.min(0.14, ev.landedImpact * 0.008));
-    }
+    if (ev.wallImpact > WALL_SOUND_FROM) playCollisionSound(ev.wallImpact / 30);
+    if (ev.carImpact > CAR_SOUND_FROM) playCollisionSound(Math.min(1, ev.carImpact / 15));
+    if (ev.landedImpact > 10) kickActiveChaseCamera(Math.min(0.14, ev.landedImpact * 0.008));
     if (ev.boostStarted) {
         kickActiveChaseCamera(0.06, 2.5);
     }
@@ -153,35 +223,17 @@ function playEventEffects(vehicle: LocalVehicle): void {
         playBoostPadSound();
         kickActiveChaseCamera(0.14, 5.5);
     }
-    if (ev.driftKick > 0.1) {
-        const kickTier: 1 | 2 | 3 = ev.driftKick >= 5.5 ? 3 : ev.driftKick >= 3.2 ? 2 : 1;
-        playDriftKickSound(kickTier);
-        kickActiveChaseCamera(0.05 + kickTier * 0.03, 1.5 + kickTier * 1.2);
+    // The tier the drift had reached before it ended with a kick
+    if (ev.driftTier !== 0) lastDriftTier = ev.driftTier;
+    if (ev.driftKick > 0) {
+        playDriftKickSound(lastDriftTier);
+        kickActiveChaseCamera(0.02 + lastDriftTier * 0.02, 1 + lastDriftTier * 0.8);
         const exhaustX = s.x - fx * 2.1, exhaustZ = s.z - fz * 2.1;
-        spawnParticles(exhaustX, s.y + 0.45, exhaustZ, kickTier === 3 ? 0xE879F9 : 0xFF8800, 10 + kickTier * 4, 0.45, 1.4, 0.45);
+        spawnParticles(exhaustX, s.y + 0.45, exhaustZ, lastDriftTier === 3 ? 0xE879F9 : 0xFF8800, 6 + lastDriftTier * 4, 0.35, 1.2, 0.4);
     }
     if (ev.reset) state.cameraSnapPending = true;
     if (vehicle.hintChanged && vehicle.resetHint) {
         showInteractionPrompt(inputManager.touchUi ? 'HOLD RESET BUTTON' : 'HOLD R TO RESET');
-    }
-
-    const backX = s.x - fx * 1.6, backZ = s.z - fz * 1.6;
-    // Tiered drift sparks & surface-aware rear tire smoke/spray
-    if (s.driftTicks > 0 && s.grounded) {
-        for (const side of [-1, 1]) {
-            spawnSurfaceTireParticle(backX + fz * side * 0.9, s.y, backZ - fx * side * 0.9, ev.surface, 1.15);
-        }
-        if (ev.driftTier !== 0) {
-            spawnDriftSparks(s.x, s.y, s.z, s.yaw, ev.driftTier);
-        }
-    } else if (s.grounded && Math.abs(forwardSpeed) > 7) {
-        // Loose / winter surface spray even while driving straight
-        const loose = ev.surface === SURFACE.snow || ev.surface === SURFACE.ice
-            || ev.surface === SURFACE.sand || ev.surface === SURFACE.gravel || ev.surface === SURFACE.dirt;
-        if (loose && (vehicle.ticks % 2 === 0)) {
-            const side = (vehicle.ticks % 4 === 0) ? 1 : -1;
-            spawnSurfaceTireParticle(backX + fz * side * 0.9, s.y, backZ - fx * side * 0.9, ev.surface, Math.min(1, Math.abs(forwardSpeed) / 22));
-        }
     }
 
     updateSurfaceSound(ev.surface, forwardSpeed, vehicle.slipAngle, s.grounded);

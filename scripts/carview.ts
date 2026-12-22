@@ -49,14 +49,17 @@ async function startServer(): Promise<ChildProcess> {
     throw new Error('Server did not start within 30 s');
 }
 
-async function join(browser: Browser, options: BrowserContextOptions, car = 'bulli', mode = 'freeroam'): Promise<Page> {
+async function join(browser: Browser, options: BrowserContextOptions, car = 'bulli', mode = 'freeroam', mapId = 'bulli-bay'): Promise<Page> {
     const context = await browser.newContext({ ...options, baseURL: `http://127.0.0.1:${port}` });
     const page = await context.newPage();
     page.on('pageerror', error => log(`page error: ${error.message}`));
     page.on('console', message => { if (message.type() === 'error') log(`console.error: ${message.text()}`); });
     // tsx wraps named functions in __name(), which the page does not have
     await page.addInitScript('window.__name = value => value;');
-    await page.addInitScript(car => localStorage.setItem('bulli-car-type', car), car);
+    await page.addInitScript(([car, mapId]) => {
+        localStorage.setItem('bulli-car-type', car);
+        localStorage.setItem('bulli-map-id', mapId);
+    }, [car, mapId] as const);
     await page.goto('/?e2e=1');
     await page.locator('#loading-screen').waitFor({ state: 'detached', timeout: 90_000 });
     await page.locator('#splash-name-input').fill('Carview');
@@ -85,8 +88,8 @@ async function hud(page: Page, shown: boolean): Promise<void> {
 const LOT = { x: 610, z: 62 };
 const MAIN = { x: -446, z: -20, yaw: Math.PI / 2 };
 
-const map = mapFor();
-const height = (x: number, z: number) => Math.max(map.hf.spec.waterLevel, heightAt(map.hf, x, z));
+let activeMap = mapFor();
+const height = (x: number, z: number) => Math.max(activeMap.hf.spec.waterLevel, heightAt(activeMap.hf, x, z));
 
 // ---- Close-ups of standing cars at a given attitude ----
 const ATTITUDES: Record<string, { pitch: number; roll: number; lift: number; steer: number }> = {
@@ -120,6 +123,82 @@ async function closeups(page: Page): Promise<void> {
     await hud(page, true);
 }
 
+// ---- Driving: what the tyres throw up and leave behind ----
+// Flat stretches of each ground (map, x, z, heading); do: what the driver does
+interface Stretch { map: string; x: number; z: number; yaw: number; run: number; act: 'slide' | 'start' | 'roll' | 'brake' | 'wall' | 'scrape'; car?: string }
+const STRETCHES: Record<string, Stretch> = {
+    asphalt: { map: 'bulli-bay', x: -560, z: 100, yaw: Math.PI, run: 2600, act: 'slide' },
+    start: { map: 'bulli-bay', x: -560, z: 100, yaw: Math.PI, run: 0, act: 'start' },
+    brake: { map: 'bulli-bay', x: -560, z: 100, yaw: Math.PI, run: 2600, act: 'brake' },
+    wall: { map: 'bulli-bay', x: -424, z: 505, yaw: Math.PI - 0.7, run: 0, act: 'wall' },
+    scrape: { map: 'bulli-bay', x: -560, z: 100, yaw: Math.PI, run: 2600, act: 'scrape' },
+    dirt: { map: 'bulli-bay', x: 720, z: -20, yaw: 0.785, run: 1900, act: 'slide', car: 'jeep' },
+    sand: { map: 'bulli-bay', x: -620, z: -220, yaw: Math.PI, run: 2600, act: 'slide', car: 'beetle' },
+    grass: { map: 'bulli-bay', x: -420, z: 400, yaw: 0, run: 2600, act: 'slide' },
+    water: { map: 'bulli-bay', x: -650, z: -280, yaw: -2.0, run: 3300, act: 'roll', car: 'jeep' },
+    snow: { map: 'alpen-pass', x: -900, z: -800, yaw: 0, run: 2600, act: 'slide', car: 'jeep' }
+};
+
+/** The camera beside the car, as it is now (side: left, m; back, up). */
+async function beside(page: Page, side: number, back: number, up: number, fov = 45): Promise<void> {
+    const { local } = await debug(page, 'snapshot');
+    const { x, z, angle } = local;
+    const fx = Math.sin(angle), fz = Math.cos(angle);
+    const position: Vec3 = [x - fx * back + fz * side, height(x, z) + up, z - fz * back - fx * side];
+    await debug(page, 'setCameraOverride', { position, lookAt: [x, height(x, z) + 0.6, z], fov } satisfies Pose);
+}
+
+async function effects(browser: Browser, options: BrowserContextOptions, prefix = 'fx'): Promise<void> {
+    let page: Page | null = null;
+    let at = '';
+    for (const [name, spot] of Object.entries(STRETCHES)) {
+        if (!want(`${prefix}-${name}`)) continue;
+        const car = spot.car ?? 'bulli';
+        if (at !== `${spot.map}/${car}`) {
+            await page?.context().close();
+            page = await join(browser, options, car, 'freeroam', spot.map);
+            at = `${spot.map}/${car}`;
+        }
+        const p = page!;
+        activeMap = mapFor(spot.map);
+        await debug(p, 'placeLocalCar', spot.x, spot.z, spot.yaw);
+        await sleep(1200);
+        await p.keyboard.down('w');
+        await sleep(spot.run);
+        if (spot.act === 'slide') {
+            await p.keyboard.down('a');
+            await p.keyboard.down(' ');
+            await sleep(750);
+        } else if (spot.act === 'start') {
+            await sleep(650);
+        } else if (spot.act === 'brake') {
+            await p.keyboard.up('w');
+            await p.keyboard.down('s');
+            await sleep(500);
+        }
+        if (spot.act === 'wall') {
+            // Until something takes the speed away
+            for (let i = 0, last = 0; i < 80; i++) {
+                const { u } = (await debug(p, 'snapshot')).v2;
+                if (last - u > 2) break;
+                last = u;
+                await sleep(30);
+            }
+        } else if (spot.act === 'scrape') {
+            await p.evaluate(() => { (window as any).__fake.force = { roll: 0.5, scrape: 14 }; });
+            await sleep(300);
+        }
+        await shoot(p, `${prefix}-${name}`);
+        await beside(p, 6, 5, 1.8);
+        await sleep(60);
+        await shoot(p, `${prefix}-${name}-close`);
+        for (const key of ['w', 'a', 's', ' ']) await p.keyboard.up(key);
+        await p.evaluate(() => { if ((window as any).__fake) (window as any).__fake.force = {}; });
+        await debug(p, 'setCameraOverride', null);
+    }
+    await page?.context().close();
+}
+
 async function main(): Promise<void> {
     fs.mkdirSync(out, { recursive: true });
     const server = await startServer();
@@ -127,9 +206,12 @@ async function main(): Promise<void> {
     try {
         browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] });
         const desktop = { ...devices['Desktop Chrome'], viewport: { width: 1600, height: 900 }, deviceScaleFactor: 1 };
-        const page = await join(browser, desktop);
-        await closeups(page);
-        await page.context().close();
+        if (!only || only.some(part => part.startsWith('pose'))) {
+            const page = await join(browser, desktop);
+            await closeups(page);
+            await page.context().close();
+        }
+        await effects(browser, desktop);
         fs.writeFileSync(path.join(out, 'stats.json'), JSON.stringify(stats, null, 2) + '\n');
     } finally {
         await browser?.close();

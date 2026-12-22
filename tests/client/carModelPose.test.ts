@@ -91,6 +91,23 @@ describe('the model on the pose of the sim', () => {
         }
     });
 
+    it('tells where every tyre touches the ground, for its marks and its smoke', () => {
+        const slope = (x: number, z: number) => 2 + 0.1 * x - 0.06 * z;
+        // Along the heading (sin, cos) and to the left (cos, -sin), and the
+        // body off that by what its springs give
+        const pitch = -Math.atan(0.1 * Math.sin(1.1) - 0.06 * Math.cos(1.1)) + 0.03;
+        const roll = Math.atan(0.1 * Math.cos(1.1) + 0.06 * Math.sin(1.1)) - 0.03;
+        for (const scale of [1, 2]) {
+            const { model, wheels } = posed({ y: slope(2, 5), yaw: 1.1, pitch, roll, x: 2, z: 5, scale }, slope);
+            wheels.forEach((hub, i) => {
+                const contact = model.contactPoint(i, new THREE.Vector3());
+                expect(Math.abs(contact.y - slope(contact.x, contact.z)), `wheel ${i} scale ${scale}`).toBeLessThan(0.02 * scale);
+                // A tyre radius under the hub (which moves in a little in the arch)
+                expect(Math.abs(contact.distanceTo(hub) - RADIUS * scale)).toBeLessThan(0.005 * scale);
+            });
+        }
+    });
+
     it('shows the attitude of the sim whatever the ground under it does', () => {
         const { model, pose } = posed({ y: 9, yaw: -2, pitch: 0.3, roll: -0.5 }, (x, z) => 0.2 * x - 0.1 * z, 30);
         const drawn = model.bodyGroup.getWorldQuaternion(new THREE.Quaternion());

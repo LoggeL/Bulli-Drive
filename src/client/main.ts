@@ -3,7 +3,8 @@ import { state } from './state.js';
 import { initWebSocket } from './network/websocket.js';
 import { initKeyboard } from './controls/keyboard.js';
 import { setupMobileControls } from './controls/mobile.js';
-import { updateParticles, spawnDriftParticle, spawnBoostFireParticle, spawnDamageSmoke } from './effects/particles.js';
+import { spawnDamageSmoke } from './effects/particles.js';
+import { updateCarEffects } from './effects/carEffects.js';
 import { updateResetControl, showInteractionPrompt, updatePowerupsUI, updateSpeedometer, updateHealthBar, updateDriveHud } from './ui/hud.js';
 import { updateEngineSound } from './effects/sounds.js';
 import { checkCoinCollection, animateCoins } from './world/coins.js';
@@ -220,11 +221,8 @@ function animate(frameTime: number): void {
 
         stepDiscoveriesForLocalCar(dt, vehicle);
 
-        const speed = Math.abs(state.bulli.speed);
-        if (speed > 0.1 && !airborne) spawnDriftParticle();
         checkCoinCollection();
         updateProjectiles(dt);
-        if (boostActive && speed > 0.05) spawnBoostFireParticle();
 
         updatePowerupsUI();
         updateSpeedometer();
@@ -268,7 +266,7 @@ function animate(frameTime: number): void {
     }
 
     raceClient.frame(dt, performance.now(), time);
-    updateParticles(dt);
+    updateCarEffects(dt);
     updateMinimap(frameTime);
 
     const drawNow = (E2E_DRAW_INTERVAL_MS === 0 || frameTime - lastDrawAt >= E2E_DRAW_INTERVAL_MS)
