@@ -1,7 +1,7 @@
 // The loading screen's key art (docs/ui.md 3.3): the menu's first frame,
 // rendered by the game itself (the showroom's start pose,
 // src/client/camera/showroom.ts, framed for the menu's layout), the Bulli
-// in Sea Green at the head of the pier at sunset. Not an AI image: the
+// in Sea Green on Bulli Bay's pier, in the menu's light. Not an AI image: the
 // loader then fades into the menu's first live frame, and a change of the
 // map or the car models is one run away.
 //
