@@ -6,7 +6,7 @@
 import type { MapData } from '../map/mapData.js';
 import { yawAxis } from '../map/structures.js';
 import type { VehicleState } from '../sim/types.js';
-import { createSimWorld, rampEdgeColliders, type ColliderInput, type RampDef, type SimWorld } from '../world/colliders.js';
+import { createSimWorld, insideRamp, rampEdgeColliders, type ColliderInput, type RampDef, type SimWorld } from '../world/colliders.js';
 import { canonicalStringify, fnv1a } from '../world/mapData.js';
 import { createProjection, projectGlobal, type Polyline } from './geometry.js';
 import { racingLine } from './racingLine.js';
@@ -73,21 +73,40 @@ export function lineResetPose(line: Polyline): (s: VehicleState) => boolean {
     };
 }
 
+// A ramp facing less than this along the driving direction (cosine) is in the way
+const RAMP_ALONG = 0.5;
+
+/**
+ * True when a jump ramp of the map stands on the racing line and does not
+ * face along it: the open world jumps it from the other side, the race would
+ * hit its high front edge as a wall in the middle of the road
+ * (docs/sim-v3-design.md, 5.8).
+ */
+export function rampBlocksTrack(ramp: RampDef, track: TrackDef): boolean {
+    const fx = Math.sin(ramp.yaw), fz = Math.cos(ramp.yaw);
+    return racingLine(track).points.some(p => insideRamp(ramp, p.x, p.z) && fx * p.tx + fz * p.tz < RAMP_ALONG);
+}
+
 /**
  * Map + track as one sim world on the map's ground. Collider order: the
  * map's (with its ramps' edge walls), the edge walls of the track's ramps,
  * then the track's hints. The track's ramps follow the map's, so the map's
- * ramp indices stay.
+ * ramp indices stay; a map ramp in the way of the race (rampBlocksTrack) is
+ * left out: no walls, and a footprint without size under its index.
  */
 export function createRaceWorld(map: MapData, track: TrackDef): SimWorld {
     const first = map.ramps.length;
     const ground = map.simWorld.terrainHeight;
+    const blocked = map.simWorld.ramps.map(ramp => rampBlocksTrack(ramp, track));
     const colliders = [
-        ...map.colliders,
+        ...map.colliders.filter(c => !('ramp' in c) || c.ramp === undefined || !blocked[c.ramp]),
         ...track.ramps.flatMap((ramp, i) => rampEdgeColliders(ramp, first + i, true, ground)),
         ...trackColliders(track)
     ];
-    const ramps: RampDef[] = [...map.simWorld.ramps, ...track.ramps];
+    const ramps: RampDef[] = [
+        ...map.simWorld.ramps.map((ramp, i) => blocked[i] ? { ...ramp, width: 0, length: 0, height: 0 } : ramp),
+        ...track.ramps
+    ];
     const world = createSimWorld(map.ground, colliders, ramps);
     world.resetPose = lineResetPose(racingLine(track));
     world.slipstream = true;
