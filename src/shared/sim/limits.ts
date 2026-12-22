@@ -8,7 +8,7 @@
 // against the sim.
 
 import { SIM_TUNING as T } from './constants.js';
-import { dragFactor, GEARS, gearPush, gearSpeed, SHIFT_DOWN, SHIFT_UP, type DriveParams } from './drivetrain.js';
+import { dragFactor, GEARS, gearPush, gearSpeed, SHIFT_UP, shiftDownSpeed, type DriveParams } from './drivetrain.js';
 import { surfaceGrip, surfaceRoll } from './surfaces.js';
 import type { VehicleParams } from './types.js';
 
@@ -74,7 +74,7 @@ export function brakeLimit(p: LimitParams, surface: number, v: number, grade = 0
  */
 export function fullThrottleGear(p: LimitParams, v: number, gear: number): number {
     while (gear < GEARS && v > SHIFT_UP * gearSpeed(p, gear)) gear++;
-    while (gear > 1 && v < SHIFT_DOWN * gearSpeed(p, gear - 1)) gear--;
+    while (v < shiftDownSpeed(p, gear)) gear--;
     return gear;
 }
 

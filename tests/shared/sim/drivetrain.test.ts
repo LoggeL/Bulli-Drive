@@ -94,6 +94,64 @@ describe('sprint', () => {
         expect(speedOf(car)).toBeGreaterThan(fastest - 0.1);
     });
 
+    it('changes gear at most once around a lift of 0.6 s, whatever the speed', () => {
+        // Keys and thumbs know only full gas and none: changing up when it
+        // shuts and back down when it opens is a rattle at every bend
+        for (const classId of CAR_CLASS_IDS) {
+            for (let kmh = 40; kmh <= 120; kmh += 5) {
+                const car = start(classId, kmh / 3.6);
+                const gears: number[] = [];
+                drive(car, world, 120, tick => ({ throttle: tick < 36 ? 0 : 255 }), () => {
+                    if (car.events.gearShift >= 0) gears.push(car.events.gearShift);
+                });
+                expect(gears.length, `${classId} at ${kmh} km/h: ${gears.join('>')}`).toBeLessThanOrEqual(1);
+            }
+        }
+    });
+
+    it('changes up at the redline when it rolls down a mountain with the throttle shut', () => {
+        const slope = createGroundWorld((_x, z) => -0.25 * z, [], [], 4000);
+        const car = spawnCar(slope, 'a', 'bulli', 0, -3000, 0, 12);
+        const p = createVehicleParams('bulli');
+        let most = 0;
+        drive(car, slope, 25 * 60, {}, () => { most = Math.max(most, speedOf(car) / gearSpeed(p, car.state.gear)); });
+        expect(car.state.gear).toBeGreaterThan(2);
+        expect(most).toBeGreaterThan(0.95);
+        expect(most).toBeLessThan(1.05);
+    });
+
+    it('does not take a change up back when the throttle opens further', () => {
+        for (const classId of CAR_CLASS_IDS) {
+            for (const throttle of [30, 80, 130, 200]) {
+                for (let gear = 1; gear < GEARS; gear++) {
+                    // Speeding up with part throttle until the box changes up
+                    const car = start(classId, 0.52 * gearSpeed(createVehicleParams(classId), gear));
+                    car.state.gear = gear;
+                    let tick = 0;
+                    for (; tick < 900 && car.state.gear === gear; tick++) {
+                        car.state.vz += 0.05;
+                        drive(car, world, 1, { throttle });
+                    }
+                    expect(car.state.gear, `${classId} gear ${gear} with ${throttle}`).toBe(gear + 1);
+                    drive(car, world, 60, { throttle: 255 }, () => {
+                        expect(car.state.gear, `${classId} gear ${gear} with ${throttle}`).toBeGreaterThan(gear);
+                    });
+                }
+            }
+        }
+    });
+
+    it('goes back to first gear only from a crawl: it would be out of it again at once', () => {
+        const from = (share: number) => {
+            const car = start('bulli', share * gearSpeed(createVehicleParams('bulli'), 1));
+            car.state.gear = 2;
+            drive(car, world, 5, { throttle: 255 });
+            return car.state.gear;
+        };
+        expect(from(0.45)).toBe(1);
+        expect(from(0.65)).toBe(2);
+    });
+
     it('squats while accelerating', () => {
         const car = start('bulli');
         drive(car, world, 60, { throttle: 255 });

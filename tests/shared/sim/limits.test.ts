@@ -76,12 +76,15 @@ describe('limits by hand', () => {
     });
 
     it('changes up near the redline and stays in the higher gear out of a slow bend', () => {
-        // Redlines at 15, 25, 37.5 and 50 m/s: up at 0.96, down at 0.74 of the lower gear's
+        // Redlines at 15, 25, 37.5 and 50 m/s: up at 0.96, down at 0.74 of
+        // the lower gear's, into first at 0.55
         expect(fullThrottleGear(CAR, 14, 1)).toBe(1);
         expect(fullThrottleGear(CAR, 14.5, 1)).toBe(2);
         expect(fullThrottleGear(CAR, 40, 1)).toBe(4);
-        expect(fullThrottleGear(CAR, 12, 2)).toBe(2);
-        expect(fullThrottleGear(CAR, 11, 2)).toBe(1);
+        expect(fullThrottleGear(CAR, 18.6, 3)).toBe(3);
+        expect(fullThrottleGear(CAR, 18.4, 3)).toBe(2);
+        expect(fullThrottleGear(CAR, 8.3, 2)).toBe(2);
+        expect(fullThrottleGear(CAR, 8.2, 2)).toBe(1);
     });
 });
 
