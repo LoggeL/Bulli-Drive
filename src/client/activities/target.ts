@@ -39,8 +39,6 @@ const TURNING_SPEED = 5;
 // Behind the car for this long, and that much farther than it was: left
 const LEFT_S = 2.5;
 const LEFT_M = 30;
-// Farther than it was by this, wherever it lies
-const AWAY_M = 160;
 // No nearer for this long while driving
 const STALE_S = 45;
 
@@ -206,8 +204,7 @@ export class GoalKeeper {
         if (!moving) this.nearestAt += dt;
         if (Math.abs(turnTo(car, x, z)) < BEHIND) this.behind = 0;
         else if (moving) this.behind += dt;
-        const away = distance - this.nearest;
-        return away > AWAY_M || (this.behind > LEFT_S && away > LEFT_M) || this.clock - this.nearestAt > STALE_S;
+        return (this.behind > LEFT_S && distance - this.nearest > LEFT_M) || this.clock - this.nearestAt > STALE_S;
     }
 
     private target(car: GoalCar, starsOf: (activity: ActivityDef) => number): Target {

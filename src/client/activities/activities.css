@@ -467,7 +467,9 @@
         width: max(var(--status-width), 210px);
     }
 
+    /* On the smallest wider than the column: the reason needs the room */
     .activity-card {
+        max-width: max(var(--under-width), 236px);
         padding: 4px 9px 4px 6px;
         gap: 7px;
     }

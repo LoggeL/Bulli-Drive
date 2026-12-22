@@ -103,10 +103,10 @@ Je Karte dreimal 20 simulierte Minuten mit 13 Autos und verschiedenen Startwerte
 
 | Ort | Aufgabe |
 | --- | --- |
-| `src/shared/activities/` | Schema, Punkte und Sterne (`rules.ts`), Auswertung je Auto und Tick (`tracker.ts`), Kombo (`combo.ts`), Fahrer-Level und Freischaltungen (`progress.ts`) |
+| `src/shared/activities/` | Schema, Punkte und Sterne (`rules.ts`), Auswertung je Auto und Tick (`tracker.ts`), Kombo (`combo.ts`), Fahrer-Level und Freischaltungen (`progress.ts`), Anläufe entlang der Straße (`ways.ts`) und freier Boden (`ground.ts`) |
 | `src/shared/maps/<map>/activities.json` | Orte und Schwellen je Karte. Nicht im `worldHash`, denn sie haben keine Kollision |
 | `src/server/activities/RoomRecords.ts` | Beste Ergebnisse des Raums |
-| `src/client/activities/` | Schilder, Radar, Einblendungen, Wegweiser (`target.ts`), Codex-Seite, Speicher |
+| `src/client/activities/` | Schilder, Radar, Einblendungen, Wegweiser (`target.ts`, `entries.ts`, `roadCost.ts`), Codex-Seite, Speicher |
 | `tools/activities/`, `scripts/activities-calibrate.ts` | Prüfung der Orte, Probefahrten, Schwellen |
 
 **Bestückung.** Je Aktivität drei Sterne. Ein Test prüft, dass jeder Ort auf befahrbarem, trockenem Boden liegt, erreichbar ist, mindestens 12 m Abstand zu einer Kreuzung hat und dass keine Straße mehr als 300 m ohne Aktivität hat.
@@ -134,9 +134,31 @@ Eine Straße darf zwischen zwei Toren höchstens 60 m vom nächsten Tor wegführ
 
 **Driftzonen verlassen.** Neben der Fahrbahn gehören 6 m noch zur Zone. Wer weiter hinausrutscht, hat 4 s für den Rückweg („Back to the road“), Punkte gibt es dort nicht. Danach oder ab 25 m weiter draußen ist der Versuch vorbei. Reichen die Punkte, bleibt der erste Stern, mehr gibt es nur bis zum Ziel. Tempozonen warten nicht.
 
-**Meldungen.** Endet ein Versuch ohne Ergebnis, nennt eine kurze Karte den Grund: „Left the zone“, „Left the route“, „Time's up“ oder „Ended by the reset“. Eine Zeitfahrt, die vor dem ersten Tor endet, verschwindet ohne Karte, denn sie wurde meist nur gestreift. Wer eine Driftzone ohne Drift durchfährt und dort noch keinen Stern hat, liest „Slide through the bends to score“.
+**Zufällig gestartet.** Voll zu sehen ist ein Versuch, wenn er beim Start das Ziel des Wegweisers war oder im Codex verfolgt wird. Sonst gilt:
 
-**Wegweiser.** Ziele hinter dem Auto (ab 100°) zählen dreifach und 160 m für das Wenden dazu. Ein Test prüft alle Startplätze in Free Roam auf allen Karten: Der erste Wegweiser zeigt nie nach hinten. Unter 22 km/h bleibt das Ziel stehen, damit es beim Wenden nicht springt.
+- Eine Zeitfahrt ist bis zum zweiten Tor eine kleine Zeile mit Name und Uhr. Der Wegweiser bleibt stehen, das Radar zeigt das nächste Tor nicht, und wer abbiegt, bekommt keine Karte. Ab dem zweiten Tor gilt sie als gewollt.
+- Eine Zone, in der man schon einen Stern hat, bleibt ebenso klein. Eine Driftzone wird groß, sobald man driftet. Eine Karte gibt es nur für ein Ergebnis.
+
+Die Wertung ist davon nicht berührt, sie kennt den Wegweiser nicht.
+
+**Meldungen.** Endet ein Versuch ohne Ergebnis, nennt eine kurze Karte den Grund: „Left the zone“, „Left the route“, „Time's up“ oder „Ended by the reset“. Eine Karte ohne Stern sagt zuerst, woran es lag („First star at 90 km/h“, „Rough landing“, „Slide through the bends“). Mit neuem Stern steht dort die nächste Freischaltung, wenn sie höchstens 3 Sterne entfernt ist („2 more stars: Surfboard“). Quer auf dem Handy ist nur Platz für eine Zeile neben dem Namen: Dort steht der erste Teil anstelle der Art, die schon das Symbol zeigt.
+
+**Wegweiser.** Eine Zeile nennt Ziel und Entfernung, die zweite, was der nächste Stern verlangt („Average 80 km/h for ★“, später „8 km/h faster for ★★“), und die Freischaltung, falls dieser eine Stern sie bringt. Die Schwellen stehen oben in `target.ts`.
+
+- *Anlauf.* Jede Aktivität hat ein oder zwei Zufahrten (`entries.ts`): Blitzer 90 m, Zonen und Zeitfahrten 60 m entlang der Straße, Rampen gerade zurück über freien Boden, je nach Weite für den ersten Stern bis 141 m (wo der Platz fehlt ab 48 m). Die Zeile führt zum Anfang der Zufahrt und erst von dort zum Start. Wer mitten im Anlauf einer Rampe steht, wird zurückgeschickt, wer schnell genug ist, nicht. Ein Test springt alle Rampen aller Karten mit allen Autos vom Anlauf aus, ohne Boost: immer mindestens ein Stern.
+- *Wahl.* Es zählt der Weg über die Straße in Fahrtrichtung (`roadCost.ts`), Abbiegen kostet 100 m, Wenden 500 m. Dazu kommen Aufschläge für Ziele hinter dem Auto, für zu nahe Ziele (unter 40 m + 6 s Fahrt), für schon gewonnene Sterne, für dieselbe Art wie zuletzt und für alles, was in der letzten Minute an der Reihe war. Dieselbe Art kommt nicht dreimal hintereinander.
+- *Bleiben.* Ein Ziel bleibt, bis es gestartet ist, seinen dritten Stern hat oder verfehlt ist: 2,5 s hinter dem Auto und 30 m weiter weg als schon einmal, oder 45 s lang nicht näher. Langsame Autos wenden vielleicht gerade, für sie steht die Uhr. Während einer Karte wird kein neues Ziel gewählt, das niemand lesen könnte.
+- *Radar.* Das Ziel hat einen hellen Ring und bleibt am Rand stehen, ein Punkt zeigt den Anfang des Anlaufs.
+
+Gemessen mit nachgebildeten Fahrern, vorher und nachher:
+
+| | Bulli Bay | Alpenpass | Stunt-Forge | Logge-Forge |
+| --- | --- | --- | --- | --- |
+| Zielwechsel je Minute, ziellos | 12,8 → 4,7 | 6,2 → 1,5 | 2,6 → 1,0 | 5,9 → 1,5 |
+| zurück zum eben verlassenen Ziel | 20 → 0 % | 31 → 0 % | 35 → 0 % | 53 → 0 % |
+| längste Zeit mit Ziel hinter dem Auto | 6 → 6 s | 12 → 6 s | 38 → 5 s | 49 → 7 s |
+| Sterne in 5 min, der Zeile nach | 6,1 → 14,6 | 9,4 → 11,8 | 7,5 → 11,9 | 5,6 → 11,6 |
+| davon in Minute 2 bis 5, je Minute | 1,0 → 3,0 | 1,6 → 2,4 | 1,6 → 2,3 | 0,9 → 2,2 |
 
 **Freischaltungen.** Sechs weitere Lackfarben (Level 2, 4, 6, 8, 10, 13) und das Surfbrett auf dem Dach (Level 3, im Codex abnehmbar). Die acht bisherigen Farben bleiben frei. Das Surfbrett sehen auch die anderen: `setPaint`, `MemberInfo` und `playerUpdated` tragen das optionale Feld `surfboard`, der Binär-Snapshot ist unverändert. Der Client meldet es in jedem Raum neu.
 
@@ -160,6 +182,8 @@ Die Schwellen im Repo stammen aus der Vierrad-Physik (5.4). Nach der Änderung d
 - `quarry-kicker`: Wer von `quarry-haul` zu schnell in die Rutsche einbiegt, rutscht mit Bulli und Pickup seitlich ab.
 - `dune-leap`: Der gerade Anlauf ist nur 55 m lang, mehr als etwa 80 km/h sind ohne Boost nicht zu erreichen.
 - Driftzonen, erster bewusster Versuch ohne Übung (nachgebildeter Fahrer mit Handbremse): In Quarry Haul, Summit Switchback und Skyline Grade bringt nur etwa jeder zweite einen Stern, in den übrigen Zonen auf Bulli Bay drei von vier und mehr. Meist ist das Auto zu schnell für die erste Kehre.
+- Der Weg zum Ziel ist nur gerechnet, nicht angezeigt. Der Pfeil zeigt in Luftlinie zum Anlauf. Kommt man über Kreuzungen, zeigt er kurz an der Straße vorbei.
+- Wer ziellos fährt, hat das Ziel auf Bulli Bay ein Fünftel der Zeit im Rücken, je höchstens 6 s. Kürzer ginge es nur mit mehr als 5 Wechseln je Minute.
 - Die Grand Tour startet nicht, solange man dem Race to the Summit folgt, denn ihr Starttor liegt auf dessen Strecke.
 - Der Koppelzaun am East Ranch Trail hat keine Kollision. Die Tafeln stehen dahinter auf der Weide.
 - Rekorde gelten, solange der Raum besteht.

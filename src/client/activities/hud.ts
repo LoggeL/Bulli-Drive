@@ -144,8 +144,8 @@ export class ActivityHud {
         const { best, before, better } = gain;
         const goal = nextGoal(activity, Math.max(stars, best?.stars ?? 0));
         const missed = stars === 0 && clean && !passedBy(activity, value);
-        const said = !clean ? 'Rough landing, no stars'
-            : passedBy(activity, value) ? 'Slide through the bends to score'
+        const said = !clean ? 'Rough landing'
+            : passedBy(activity, value) ? 'Slide through the bends'
             : missed ? `First star ${activity.kind === 'timeRun' ? 'in' : 'at'} ${nextGoal(activity, 0)}`
             : next && next.stars <= UNLOCK_NEAR && stars > (before?.stars ?? 0)
                 ? `${next.stars} more ${next.stars === 1 ? 'star' : 'stars'}: ${unlockName(next.unlock)}` : '';

@@ -63,7 +63,7 @@ describe('the card of a result', () => {
         expect(first()).toBe('First star in 1:00');
         vi.advanceTimersByTime(5_000);
         drive(JUMP, 35, 0, false);
-        expect(first()).toBe('Rough landing, no stars');
+        expect(first()).toBe('Rough landing');
         vi.advanceTimersByTime(5_000);
         drive(zone, 40, 0, true, 'left');
         expect($('.activity-card-eyebrow').textContent).toBe('Left the zone');
@@ -87,12 +87,12 @@ describe('the card of a result', () => {
 
     it('says why a crashed jump has no stars', () => {
         drive(JUMP, 35, 0, false);
-        expect(card()).toMatchObject({ note: 'Rough landing, no stars · next star 10 m', value: '35.0 m', stars: 0 });
+        expect(card()).toMatchObject({ note: 'Rough landing · next star 10 m', value: '35.0 m', stars: 0 });
     });
 
     it('asks for a slide where someone drove straight through a drift zone', () => {
         drive(zone, 10, 0);
-        expect(card()).toMatchObject({ title: 'Bend', value: '10 pts', note: 'Slide through the bends to score · next star 100 pts' });
+        expect(card()).toMatchObject({ title: 'Bend', value: '10 pts', note: 'Slide through the bends · next star 100 pts' });
         vi.advanceTimersByTime(5_000);
         drive(zone, 90, 0);
         expect(card().note).not.toContain('Slide');

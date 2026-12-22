@@ -128,6 +128,16 @@ describe('the goal kept', () => {
         expect(drive.go(6, 20, 0)).toEqual(['south', 'further']);
     });
 
+    it('goes when the car comes no nearer for long, but waits for one that stands', () => {
+        const drive = new Drive(trap('goal', 900), trap('other', 1500));
+        expect(drive.id).toBe('goal');
+        expect(drive.go(120, 0)).toEqual(['goal']);
+        // Round and round in sight of it
+        const seen = new Set<string>();
+        for (let i = 0; i < 60; i++) for (const id of drive.go(1, 8, i % 6 * Math.PI / 3)) seen.add(id);
+        expect([...seen]).toEqual(['goal', 'other']);
+    });
+
     it('goes when it has begun, and with its third star', () => {
         const drive = new Drive(trap('first', 500), trap('second', 900));
         expect(drive.id).toBe('first');
