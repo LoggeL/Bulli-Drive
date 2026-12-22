@@ -11,6 +11,7 @@ import { inputManager } from '../input/InputManager.js';
 import { state } from '../state.js';
 import { CarPose, driveLook, wrapAngle } from './carPose.js';
 import type { NetDriver } from '../net/netDriver.js';
+import { interpolatePose } from '../../shared/net/renderOffset.js';
 
 // The local car on the v2 physics (docs/phase-1a-design.md, 12.2/12.3): the
 // sim car, the fixed-step loop, the prev/curr pair for the render

@@ -120,6 +120,22 @@ export const BaseTerrainSchema = v.strictObject({
         depth: Positive,
         width: Positive
     }))),
+    // Benches in the open ground: strata of harder rock on a hillside, the
+    // terraces of a quarry. Inside the polygon (easing in over `blend` m
+    // across its outline) the height rises in steps of `step` m: level
+    // treads, then risers that take the share `riser` of each step.
+    // `strength` 1 cuts full steps, less leaves the slope showing through;
+    // `offset` shifts the treads' heights (offset + n · step). After the
+    // noise, so natural strata follow the ground's own ribs and hollows
+    terraces: v.optional(v.array(v.strictObject({
+        id: v.string(),
+        polygon: Polygon,
+        step: Positive,
+        offset: v.optional(Finite),
+        riser: v.pipe(v.number(), v.minValue(0.1), v.maxValue(1)),
+        strength: v.pipe(v.number(), v.gtValue(0), v.maxValue(1)),
+        blend: Positive
+    }))),
     noise: v.strictObject({
         amplitude: NonNegative,
         wavelength: Positive,
@@ -134,6 +150,18 @@ export const BaseTerrainSchema = v.strictObject({
         // `blend` metres across its outline (later regions win)
         regions: v.optional(v.array(v.strictObject({ id: v.string(), polygon: Polygon, amplitude: NonNegative, blend: Positive })))
     }),
+    // Ribs and gullies: a second, finer noise only inside its regions (each
+    // with its amplitude, blending like the noise regions), on top of
+    // `noise`; same mix of fBm and ridged noise, no warp
+    relief: v.optional(v.strictObject({
+        wavelength: Positive,
+        octaves: v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(5)),
+        gain: v.pipe(v.number(), v.gtValue(0), v.maxValue(1)),
+        ridged: v.pipe(v.number(), v.minValue(0), v.maxValue(1)),
+        regions: v.array(v.strictObject({ id: v.string(), polygon: Polygon, amplitude: NonNegative, blend: Positive }))
+    })),
+    // Slope from which open ground is bare rock (default 1 = 45°)
+    rockSlope: v.optional(Positive),
     // Surface overrides of the natural ground (dunes, fields, snow, ice); later wins
     regions: v.array(v.strictObject({
         id: v.string(),
@@ -234,11 +262,24 @@ export function terrainNoise(noise: BaseTerrain['noise'], seed: number, x: numbe
     return both.plain + (both.ridged - both.plain) * share;
 }
 
+// Seed offset of the relief noise
+export const RELIEF_SEED = 12289;
+
+// Height the relief's ribs and gullies add at (x, z)
+export function reliefHeight(base: BaseTerrain, x: number, z: number): number {
+    const relief = base.relief;
+    if (!relief) return 0;
+    const amplitude = noiseAmplitude({ amplitude: 0, regions: relief.regions }, x, z);
+    if (amplitude <= 0) return 0;
+    const both = fbmPair(x, z, base.seed + RELIEF_SEED, relief.wavelength, relief.octaves, relief.gain);
+    return amplitude * (both.plain + (both.ridged - both.plain) * relief.ridged);
+}
+
 // Noise amplitude at (x, z): the base amplitude, moved towards each
 // region's amplitude by smoothstep(1/2 + d / blend), d the signed distance
 // to the region's outline (positive inside): half-way on the outline, fully
 // `blend` / 2 inside
-export function noiseAmplitude(noise: BaseTerrain['noise'], x: number, z: number): number {
+export function noiseAmplitude(noise: Pick<BaseTerrain['noise'], 'amplitude' | 'regions'>, x: number, z: number): number {
     let amplitude = noise.amplitude;
     for (const region of noise.regions ?? []) {
         // Beyond blend / 2 outside the polygon's box the weight is 0
@@ -458,6 +499,8 @@ export function baseSample(base: BaseTerrain, x: number, z: number, keep: KeepWe
     const inland = smoothstep((coast - base.beach.width) / base.beach.blend);
     const amplitude = noiseAmplitude(base.noise, x, z);
     if (amplitude > 0) land += amplitude * inland * terrainNoise(base.noise, base.seed, x, z);
+    land += inland * reliefHeight(base, x, z);
+    for (const terrace of base.terraces ?? []) land = terraceHeight(terrace, x, z, land);
     for (const view of base.views ?? []) land = viewCap(view, x, z, land, keep);
 
     const beach = base.beach.top * smoothstep(coast / base.beach.width);
@@ -472,6 +515,23 @@ export function baseSample(base: BaseTerrain, x: number, z: number, keep: KeepWe
         face = Math.max(face, faceNear(cliff, x, z) * (1 - shape.rise));
     });
     return { height: moleHeight(base, x, z, height), coast, cliff: face };
+}
+
+/**
+ * The ground `land` at (x, z) cut into the benches of a terrace feature: the
+ * height within each step stays level for the tread, then climbs to the next
+ * one with smoothstep over the riser's share.
+ */
+export function terraceHeight(terrace: NonNullable<BaseTerrain['terraces']>[number], x: number, z: number, land: number): number {
+    const box = polygonBox(terrace.polygon, terrace.blend / 2);
+    if (x < box[0] || x > box[2] || z < box[1] || z > box[3]) return land;
+    const w = terrace.strength * smoothstep(0.5 + signedPolygonDistance(terrace.polygon, x, z) / terrace.blend);
+    if (w <= 0) return land;
+    const offset = terrace.offset ?? 0;
+    const steps = (land - offset) / terrace.step;
+    const n = Math.floor(steps);
+    const bench = offset + terrace.step * (n + smoothstep((steps - n - (1 - terrace.riser)) / terrace.riser));
+    return land + (bench - land) * w;
 }
 
 // The ground with the breakwaters' spits over it

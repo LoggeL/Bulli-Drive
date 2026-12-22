@@ -7,10 +7,11 @@ import { heightAt } from '../src/shared/map/heightfield.js';
 
 // Pictures of what the player sees of the car: wheels in their arches at a
 // given pitch, roll and height, tyre marks, smoke and dust per surface, the
-// camera modes, the gauge, on the desktop and on phones. Needs a build.
+// camera modes, the gauge, on the desktop and on phones, and what the sim
+// does in the sandbox (drive-*). Needs a build.
 //
 //   npm run build && npx tsx scripts/carview.ts --out=<dir> --port=<port>
-//       [--only=a,b] [--fake] [--traffic]
+//       [--only=a,b] [--fake] [--traffic] [--car=bulli]
 //
 // --traffic lets the server's traffic drive (off otherwise, as in every E2E
 // run) and adds the traffic views.
@@ -285,6 +286,74 @@ async function traffic(browser: Browser, options: BrowserContextOptions, prefix:
     await page.context().close();
 }
 
+// ---- What the sim really does, picture after picture ----
+// In the sandbox (no server that corrects): pull away, brake hard, drift,
+// jump, roll over and get up again. Next to the pictures the largest step of
+// camera and car on the screen from one frame to the next.
+async function drives(browser: Browser, options: BrowserContextOptions, prefix: string): Promise<void> {
+    const names = ['launch', 'stop', 'drift', 'jump', 'over', 'flip'].filter(view => want(`${prefix}-${view}`));
+    if (!names.length) return;
+    const context = await browser.newContext({ ...options, baseURL: `http://127.0.0.1:${port}` });
+    const page = await context.newPage();
+    page.on('pageerror', error => log(`page error: ${error.message}`));
+    await page.addInitScript('window.__name = value => value;');
+    await page.addInitScript(car => localStorage.setItem('bulli-car-type', car), args.get('car') ?? 'bulli');
+    await page.goto('/?sandbox=1&e2e=1');
+    await page.waitForFunction(() => (window as any).__bulliDebug?.snapshot().local, undefined, { timeout: 90_000 });
+    await page.locator('#splash-name-input').fill('Carview');
+    await page.locator('#start-btn').click();
+    await page.waitForFunction(() => !document.body.classList.contains('in-menu'), undefined, { timeout: 30_000 });
+    await sleep(2500);
+    await page.evaluate(() => {
+        const w = window as any, debug = w.__bulliDebug;
+        w.__push = null;
+        debug.hooks.afterTick.push((vehicle: any) => {
+            if (w.__push) Object.assign(vehicle.car.state, w.__push);
+            w.__push = null;
+        });
+        w.__frames = [];
+        const sample = () => {
+            const box = debug.localCarScreenBox(), { camera, v2 } = debug.snapshot();
+            if (box && v2) w.__frames.push({ t: performance.now(), x: (box.left + box.right) / 2, y: (box.top + box.bottom) / 2, camera: { ...camera }, pitch: v2.pitch, roll: v2.roll, yaw: v2.yaw, rpm: v2.rpm, gear: v2.gear, skid: v2.skid });
+            requestAnimationFrame(sample);
+        };
+        requestAnimationFrame(sample);
+    });
+    for (const name of names) {
+        const { keyboard } = page;
+        await debug(page, 'placeLocalCar', 0, 0, 0, name === 'jump' ? 24 : name === 'over' ? 14 : name === 'flip' ? 12 : name === 'launch' ? 0 : 20);
+        await sleep(name === 'launch' ? 900 : 350);
+        await page.evaluate(() => { (window as any).__frames.length = 0; });
+        const push = (state: object) => page.evaluate(state => { (window as any).__push = state; }, state);
+        if (name === 'launch') await keyboard.down('w');
+        if (name === 'stop') await keyboard.down('s');
+        if (name === 'drift') { await keyboard.down('w'); await keyboard.down('a'); await keyboard.down(' '); }
+        if (name === 'jump') await push({ vy: 6, pitchRate: -0.5 });
+        if (name === 'over') await push({ vy: 3.5, rollRate: 4.5 });
+        if (name === 'flip') await push({ vy: 7, pitchRate: 4.4 });
+        const shots = name === 'over' || name === 'flip' ? 9 : 5;
+        const every = name === 'over' || name === 'flip' ? 620 : name === 'launch' ? 700 : 300;
+        for (let i = 0; i < shots; i++) {
+            await sleep(every);
+            await page.screenshot({ path: path.join(out, `${prefix}-${name}-${i}.png`) });
+        }
+        for (const key of ['w', 'a', 's', ' ']) await keyboard.up(key);
+        const frames = await page.evaluate(() => (window as any).__frames) as any[];
+        fs.writeFileSync(path.join(out, `${prefix}-${name}.json`), JSON.stringify(frames));
+        // Beyond what 60 frames a second move: a jump is large for its time
+        let screen = 0, camera = 0;
+        for (let i = 1; i < frames.length; i++) {
+            const a = frames[i - 1], b = frames[i], ticks = Math.max(1, (b.t - a.t) * 0.06);
+            screen = Math.max(screen, Math.hypot(b.x - a.x, b.y - a.y) / ticks);
+            camera = Math.max(camera, Math.hypot(b.camera.x - a.camera.x, b.camera.y - a.camera.y, b.camera.z - a.camera.z) / ticks);
+        }
+        const most = (key: string) => Math.max(...frames.map(frame => Math.abs(frame[key])));
+        log(`${prefix}-${name}: ${frames.length} frames, per 1/60 s at most ${(screen * 100).toFixed(1)} % of the screen, camera ${camera.toFixed(2)} m; `
+            + `pitch ${most('pitch').toFixed(2)}, roll ${most('roll').toFixed(2)}, rpm ${most('rpm').toFixed(0)}, gear ${most('gear')}, skid ${most('skid')}`);
+    }
+    await context.close();
+}
+
 async function main(): Promise<void> {
     fs.mkdirSync(out, { recursive: true });
     const server = await startServer();
@@ -303,6 +372,7 @@ async function main(): Promise<void> {
         const { defaultBrowserType: _browser2, ...landscape } = devices['iPhone 13 landscape'];
         await camera(browser, portrait, 'portrait');
         await camera(browser, landscape, 'landscape');
+        await drives(browser, desktop, 'drive');
         await traffic(browser, desktop, 'traffic');
         await traffic(browser, portrait, 'traffic-portrait');
         await traffic(browser, landscape, 'traffic-landscape');

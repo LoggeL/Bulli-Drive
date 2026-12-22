@@ -48,8 +48,7 @@ function predicted(p: Prediction, tick: number): VehicleState {
 function record(slot: number, x: number, z: number, patch: Partial<CompactCar> = {}): CompactCar {
     return {
         slot, flags: 1, x, y: 0, z, yaw: 0, vx: 0, vy: 0, vz: 0, yawRate: 0, steerAngle: 0,
-        input: { steer: 0, throttle: 0, brake: 0, buttons: 0 }, scale: 1, susp: 0, boostMeter: 0,
-        rearGrip: 1, loadX: 0, ghostTicks: 0,
+        input: { steer: 0, throttle: 0, brake: 0, buttons: 0 }, scale: 1, boostMeter: 0, ghostTicks: 0,
         pitch: 0, roll: 0, pitchRate: 0, rollRate: 0, rpm: 0, gear: 1, skid: 0, ...patch
     };
 }
@@ -68,9 +67,10 @@ describe('reconcile: when a snapshot counts as a correction', () => {
         expect(p.reconcile(snapshot(4, predicted(p, 4)))).toBeNull();
     });
 
-    it('corrects a difference of 1.5 mm, 1.5 mm/s or 1.5e-4 rad in any single axis, not one of a third of that', () => {
+    it('corrects a difference of 1.5 mm, 1.5 mm/s, 1.5e-4 rad of yaw or 7.5e-4 rad of tilt, not one of a third of that', () => {
         const fields: [keyof VehicleState, number][] = [
-            ['x', 1e-3], ['y', 1e-3], ['z', 1e-3], ['vx', 1e-3], ['vy', 1e-3], ['vz', 1e-3], ['yaw', 1e-4]
+            ['x', 1e-3], ['y', 1e-3], ['z', 1e-3], ['vx', 1e-3], ['vy', 1e-3], ['vz', 1e-3], ['yaw', 1e-4],
+            ['pitch', 5e-4], ['roll', 5e-4]
         ];
         for (const [key, tolerance] of fields) {
             const { p } = driving(40);

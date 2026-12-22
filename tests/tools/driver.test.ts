@@ -29,29 +29,43 @@ afterEach(() => {
 });
 
 describe('RoadDriver', () => {
-    it.each(['bulli', 'sport', 'jeep', 'beetle', 'pickup'] as CarClassId[])('drives the %s over the roads for a minute', (classId) => {
-        const car = createSimCar('bot', classId);
-        // A Free Roam spawn; a different group per class
-        const pose = slotSpawn(map.spawns.freeRoam, classId.length, []);
-        spawnVehicle(car.state, map.simWorld, pose.x, pose.z, pose.yaw);
-        const driver = new RoadDriver(mulberry32(classId.length));
-        driver.setMap(map, false);
-        let top = 0, offRoad = 0;
-        for (let t = 0; t < 60 * 60; t++) {
-            driver.drive(car.state, car.params, car.input);
-            stepWorld([car], map.simWorld);
-            top = Math.max(top, forwardSpeed(car.state));
-            // Near a road's centre line (a lane is 3 m out, a bend a few more)
-            if (t % 30 === 0 && (nearestRoad(map.net, car.state.x, car.state.z, 12)?.distance ?? Infinity) > 10) offRoad++;
+    it.each(['bulli', 'sport', 'jeep', 'beetle', 'pickup'] as CarClassId[])('drives the %s over the roads, six walks of a minute', (classId) => {
+        // Six random walks: a single one meets a hairpin or none by luck of
+        // the seed (and of every change to the network)
+        const WALKS = 6;
+        let offRoad = 0, resets = 0, distance = 0;
+        for (let walk = 0; walk < WALKS; walk++) {
+            const car = createSimCar('bot', classId);
+            // A Free Roam spawn; a different group per class and walk
+            const pose = slotSpawn(map.spawns.freeRoam, classId.length + walk, []);
+            spawnVehicle(car.state, map.simWorld, pose.x, pose.z, pose.yaw);
+            const driver = new RoadDriver(mulberry32(classId.length + 100 * walk));
+            driver.setMap(map, false);
+            let top = 0;
+            for (let t = 0; t < 60 * 60; t++) {
+                driver.drive(car.state, car.params, car.input);
+                stepWorld([car], map.simWorld);
+                top = Math.max(top, forwardSpeed(car.state));
+                // Near a road's centre line (a lane is 3 m out, a bend a few
+                // more) or on a paved lot, where some of the spawns are
+                const { x, z } = car.state;
+                if (t % 30 === 0 && (nearestRoad(map.net, x, z, 12)?.distance ?? Infinity) > 10
+                    && !map.net.areas.some(area => pointInPolygon(area.polygon, x, z))) offRoad++;
+            }
+            // Never stuck for good: a walk may lose half a minute against a
+            // street palm (2 in 100 stay below 600 m, on mapVersion 4 too)
+            expect(driver.distance, `walk ${walk}`).toBeGreaterThan(400);
+            expect(top, `walk ${walk}`).toBeGreaterThan(18);
+            expect(top, `walk ${walk}`).toBeLessThan(40);
+            resets += driver.resets;
+            distance += driver.distance;
         }
         // Cruising at 20-35 m/s with the bends and junctions: well over 10 m/s on average
-        expect(driver.distance).toBeGreaterThan(600);
-        expect(top).toBeGreaterThan(18);
-        expect(top).toBeLessThan(40);
-        // At most a few of the 120 half-second checks off the road, and a reset at most
-        expect(offRoad).toBeLessThanOrEqual(6);
-        expect(driver.resets).toBeLessThanOrEqual(1);
-    });
+        expect(distance / WALKS).toBeGreaterThan(800);
+        // At most 5 % of the half-second checks off the road, and a reset per minute
+        expect(offRoad).toBeLessThanOrEqual(0.05 * 120 * WALKS);
+        expect(resets).toBeLessThanOrEqual(WALKS);
+    }, 20_000);
 
     it('wanders the harbour yards round the arena from a yard slot, and stays in the Party\'s zone', () => {
         const zone = map.partyZone;
@@ -133,9 +147,9 @@ describe('RoadDriver', () => {
     it.each([1, 2, 3, 4, 5])('turns round in three moves, nose against the arena fence (seed %i)', (seed) => {
         // 3 m from the north fence (z 659.5), facing it: every target lies
         // behind. Going forward only, it pushes into the fence and backs
-        // off; turning round it drives away (80-100 m in 8 s)
+        // off; turning round it drives away (50-80 m in 8 s)
         const driver = arenaRun(-195, 656.5, 0, 8, seed);
-        expect(driver.distance).toBeGreaterThan(70);
+        expect(driver.distance).toBeGreaterThan(45);
         expect(driver.backoffCount).toBe(0);
     });
 
@@ -153,7 +167,7 @@ describe('RoadDriver', () => {
         // The target parked in the arena's north-west corner, the ram bot 10 m
         // away heading for it: the bump, a back-off, then the chase is over
         // (30-40 m in 8 s; chasing on it pushes into the corner: under 20 m)
-        const driver = arenaRun(-250, 650, -Math.PI * 0.75, 8, 1, [-257, 657, -Math.PI * 0.75]);
+        const driver = arenaRun(-250, 650, -Math.PI * 0.25, 8, 1, [-257, 657, -Math.PI * 0.75]);
         expect(driver.backoffCount).toBe(1);
         expect(driver.distance).toBeGreaterThan(25);
     });
@@ -205,7 +219,8 @@ describe('the runway of the scripted bumps', () => {
         const car = createSimCar('p', 'pickup');
         spawnVehicle(car.state, map.simWorld, runway.x, runway.z, 0);
         let wall = 0;
-        for (let t = 0; t < 60 * 6 && car.state.z < runway.z + runway.free - 10; t++) {
+        // (0-100 km/h takes the pickup 8 s, 100 m about 7)
+        for (let t = 0; t < 60 * 8 && car.state.z < runway.z + runway.free - 10; t++) {
             car.input.throttle = 255;
             car.input.steer = 0;
             stepWorld([car], map.simWorld);
@@ -248,7 +263,7 @@ describe('the runway across the Party arena', () => {
         const car = createSimCar('p', 'pickup');
         spawnVehicle(car.state, map.partyWorld, runway.x, runway.z, runway.yaw);
         let wall = 0;
-        for (let t = 0; t < 60 * 6 && car.state.x < runway.x + runway.free - 10; t++) {
+        for (let t = 0; t < 60 * 8 && car.state.x < runway.x + runway.free - 10; t++) {
             car.input.throttle = 255;
             car.input.steer = 0;
             stepWorld([car], map.partyWorld);

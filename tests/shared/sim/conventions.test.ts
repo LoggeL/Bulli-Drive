@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BTN_HANDBRAKE, DT } from '../../../src/shared/sim/constants.js';
 import { resolveContact } from '../../../src/shared/sim/contact.js';
-import { tireCurve } from '../../../src/shared/sim/tire.js';
 import { createFlatWorld } from '../../../src/shared/sim/scenarios.js';
 import { stepVehicle } from '../../../src/shared/sim/world.js';
 import { DEG, drive, slipAngle, spawnCar } from './helpers.js';
@@ -48,20 +47,27 @@ describe('sim conventions', () => {
         const pusher = spawnCar(world, 'b', 'beetle', -2.3, 0.7, Math.PI / 2, 5);
         resolveContact(car, pusher);
         const rA = { x: -0.925, z: 0.7 };
-        const Ia = 1500 * 1.35 * 1.35;
+        const Ia = 1500 * 1.42 * 1.42;
+        // The bumpers are 0.5 m high, the Bulli's centre of gravity 0.6 m:
+        // the hit goes 0.1 m under it and rolls the car, left side up, about
+        // the long axis (box of 2.07 × 2.23 m with 0.8 of the mass). The
+        // Beetle's centre lies at bumper height
+        const Iroll = 0.8 * 1500 / 12 * (2.07 ** 2 + 2.23 ** 2);
         // r × n = r_z·n_x - r_x·n_z; the beetle's lever is parallel to n
         const rAn = rA.z * 1 - rA.x * 0;
-        const K = 1 / 1500 + 1 / 900 + rAn * rAn / Ia;
+        const K = 1 / 1500 + 1 / 900 + rAn * rAn / Ia + 0.1 * 0.1 / Iroll;
         const jn = (5 + 0.25 * 5) / K;
         expect(car.state.vx).toBeCloseTo(jn / 1500, 12);
         expect(car.state.vz).toBe(0);
         // Δω = (r × J)/I with J = (jn, 0)
         expect(car.state.yawRate).toBeCloseTo((rA.z * jn - rA.x * 0) / Ia, 12);
+        expect(car.state.rollRate).toBeCloseTo(0.1 * jn / Iroll, 12);
+        expect(car.state.pitchRate).toBeCloseTo(0, 12);
         expect(pusher.state.yawRate).toBeCloseTo(0, 12);
         expect(pusher.state.vx).toBeCloseTo(5 - jn / 900, 12);
     });
 
-    it('integrates one tick of DT = 1/60 s in three substeps', () => {
+    it('integrates one tick of DT = 1/60 s in at least three substeps', () => {
         // A bulli's circles reach 1.3 m, a 0.35 m post 1.65 m in all. Passing
         // it 1.62 m to the side, the circles overlap it along a chord of
         // 2·√(1.65² − 1.62²) ≈ 0.63 m. One tick at 85 m/s is 85/60 ≈ 1.42 m:
@@ -88,26 +94,5 @@ describe('sim conventions', () => {
         drive(coast, createFlatWorld(), 1, {});
         expect(DT).toBe(1 / 60);
         expect(coast.state.z).toBeCloseTo(0.5, 2);
-    });
-});
-
-describe('tireCurve', () => {
-    const peak = 6 * DEG;
-
-    it('is linear up to the peak, falls to the slide grip at 2·peak and stays there', () => {
-        expect(tireCurve(0, peak, 0.8)).toBe(0);
-        expect(tireCurve(peak / 2, peak, 0.8)).toBeCloseTo(0.5, 12);
-        expect(tireCurve(peak, peak, 0.8)).toBeCloseTo(1, 12);
-        expect(tireCurve(1.5 * peak, peak, 0.8)).toBeCloseTo(0.9, 12);
-        expect(tireCurve(2 * peak, peak, 0.8)).toBeCloseTo(0.8, 12);
-        expect(tireCurve(80 * DEG, peak, 0.8)).toBeCloseTo(0.8, 12);
-    });
-
-    it('is odd and never changes sign', () => {
-        for (let alpha = -1.5; alpha <= 1.5; alpha += 0.01) {
-            const f = tireCurve(alpha, peak, 0.75);
-            expect(tireCurve(-alpha, peak, 0.75)).toBeCloseTo(-f, 12);
-            if (alpha > 1e-9) expect(f).toBeGreaterThan(0);
-        }
     });
 });

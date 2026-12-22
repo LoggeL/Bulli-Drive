@@ -7,6 +7,7 @@ import type { TerrainConfig } from '../protocol.js';
 import { createSimWorld, type ColliderInput, type GroundModel, type RampDef, type SimWorld } from '../world/colliders.js';
 import { MEGA_SCALE } from '../constants.js';
 import { BTN_BOOST, BTN_HANDBRAKE, BTN_RESET, DEG } from './constants.js';
+import { matchWheels } from './drivetrain.js';
 import { copyVehicleState, createVehicleState, type AssistProfile, type CarClassId, type SimCar, type VehicleState } from './types.js';
 import { CAR_CLASS_IDS } from './vehicleClasses.js';
 import { createSimCar, placeVehicle } from './vehicle.js';
@@ -56,6 +57,7 @@ export function spawnCar(
     placeVehicle(car.state, world, x, z, yaw);
     car.state.vx = Math.sin(yaw) * speed;
     car.state.vz = Math.cos(yaw) * speed;
+    if (speed !== 0) matchWheels(car.state, car.params);
     return car;
 }
 
@@ -197,7 +199,10 @@ export const SIM_SCENARIOS: SimScenario[] = [
             return {
                 world,
                 cars: [
-                    spawnCar(world, 'pickup', 'pickup', -30, 0, Math.PI / 2, 25),
+                    // 30 cm before the beetle's middle: dead centre, both of
+                    // its circles are equally deep and the last bit decides
+                    // which way it spins
+                    spawnCar(world, 'pickup', 'pickup', -30, 0.3, Math.PI / 2, 25),
                     spawnCar(world, 'beetle', 'beetle', 0, 0, 0)
                 ]
             };
@@ -302,7 +307,7 @@ export const SIM_SCENARIOS: SimScenario[] = [
         ticks: 240,
         create() {
             // A bump 1 m high and 20 m long at z = -380: κ = 0.049/m at its
-            // top, v²·κ is above GRAVITY (15) from 17.5 m/s on, so the jeep
+            // top, v²·κ is above g (9.81) from 14 m/s on, so the jeep
             // leaves it at 30 m/s
             const world = createGroundWorld(cosineBump(1, 20, -380));
             return { world, cars: [spawnCar(world, 'a', 'jeep', 0, -400, 0, 30)] };

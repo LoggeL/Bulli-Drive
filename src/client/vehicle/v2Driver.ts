@@ -17,6 +17,7 @@ import { netDriver } from '../net/netDriver.js';
 import { forEachRemoteCar } from '../net/remotes.js';
 import { POWERUP_TYPE_IDS } from '../../shared/party/rules.js';
 import { TICK_RATE } from '../../shared/net/constants.js';
+import { DRIFT_BONUS } from '../../shared/sim/vehicle.js';
 import { currentSimWorld } from './simWorldClient.js';
 
 // The frame of the local car on the v2 physics (docs/phase-1a-design.md,

@@ -150,6 +150,19 @@ describe('laneOffsets', () => {
     });
 });
 
+describe('roads without traffic', () => {
+    it('gives a road tagged noTraffic no lanes, and leads nobody into it', () => {
+        const { net, graph } = mapGraph('bulli-bay');
+        const tagged = new Set(net.edges.filter(e => e.def.tags?.includes('noTraffic')).map(e => e.index));
+        expect([...tagged].map(i => net.edges[i].id)).toEqual(expect.arrayContaining(['channel-1', 'runway-1', 'quarry-haul']));
+        expect(graph.lanes.filter(lane => tagged.has(lane.edge)).map(lane => net.edges[lane.edge].id)).toEqual([]);
+        // The boulevard goes on past the mouth of the channel
+        const ocean = graph.lanes.filter(lane => lane.kind === 'road' && net.edges[lane.edge].id === 'ocean-6');
+        expect(ocean.length).toBeGreaterThan(0);
+        for (const lane of ocean) expect(lane.through).toBe(true);
+    });
+});
+
 describe('junctions', () => {
     it('offers every way but the way back', () => {
         const { net, graph } = graphOf(crossing());
