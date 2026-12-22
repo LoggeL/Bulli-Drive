@@ -238,7 +238,7 @@ export const MAP_REGISTRY: Readonly<Record<MapId, MapDescriptor>> = {
         previewImage: '/ui/map-logge-forge.webp',
         featured: true,
         // The forge plaza, Die Esse and palms behind the car
-        showroomSpot: { x: -30, z: -22, yaw: 5.4 },
+        showroomSpot: { x: -30, z: 4, yaw: 5.6 },
         atmosphere: {
             biome: 'forge',
             // A long summer evening over the island
