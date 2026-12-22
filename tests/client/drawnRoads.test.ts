@@ -128,8 +128,11 @@ describe('a wheel over a kerb', () => {
     it('stands on a slope as on the flat: the slope is the sim\'s', () => {
         const steep = (x: number, z: number) => 0.2 * x + 0.1 * z;
         const hill = street(steep);
+        // On every spot, also just before the next triangle up the slope
         for (const [z, lift] of [[0, ROAD_LIFT], [-6, KERB]]) {
-            expect(hill.wheelLift(20, z, 1, 0, RADIUS, HALF, steep(20, z), 0.2, 0.1), `z ${z}`).toBeCloseTo(lift, 5);
+            for (let x = 12; x < 28; x += 0.07) {
+                expect(hill.wheelLift(x, z, 1, 0, RADIUS, HALF, steep(x, z), 0.2, 0.1), `${x} ${z}`).toBeCloseTo(lift, 5);
+            }
         }
     });
 
@@ -159,6 +162,12 @@ describe('what a car stands on', () => {
         expect(drawnGround(world, 20, 50)).toBe(7);
         setDrawnRoads(null);
         expect(drawnGround(world, 20, -6)).toBe(7);
+    });
+
+    it('is not the face of a wall', () => {
+        const wall = (rise: number) => new DrawnRoads([{ positions: [0, 0, 0, 0, 0, 9, 1, rise, 0], index: [0, 1, 2] }]);
+        expect(wall(0.9).heightAt(0.5, 1)).toBeCloseTo(0.45, 6);
+        expect(wall(3).heightAt(0.5, 1)).toBe(-Infinity);
     });
 
     it('is a lot at its own lift', () => {

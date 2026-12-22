@@ -79,6 +79,28 @@ describe('a car standing', () => {
         expect(degrees(pose.pitch)).toBeCloseTo(-degrees(Math.atan(KERB / (2 * wheels.z[0]))), 2);
         expect(pose.groundPitch).toBeLessThan(-0.05);
         expect(pose.position.y).toBeCloseTo(KERB * 1.24 / 2.7, 4);
+        // The ground of its shadow on the same slope
+        expect(pose.kerb).toBeCloseTo(KERB * 1.24 / 2.7, 4);
+        expect(pose.ground).toBeCloseTo(pose.kerb, 9);
+    });
+
+    it('stands on the kerb with a steered front wheel sooner, the way it is steered', () => {
+        const { params, pose, ride, show, wheels } = car();
+        // At 45° to the kerb, the front right wheel's middle 0.2 m before it
+        const l = wheels.z[1] + params.wheelbase * (params.cgFront - 0.5), t = wheels.x[1];
+        const x = -0.2 - (l + t) * Math.SQRT1_2;
+        const steered = (steer: number) => {
+            pose.reset();
+            pose.steer = steer;
+            show({ x, yaw: Math.PI / 4 });
+            return [...ride.raised];
+        };
+        // Left: straight at the kerb. Right: along it, only the tyre's width counts
+        const [left, right] = [steered(Math.PI / 4), steered(-Math.PI / 4)];
+        expect(left[1]).toBeCloseTo(KERB - params.wheelRadius + Math.sqrt(params.wheelRadius ** 2 - 0.2 ** 2), 4);
+        expect(right[1]).toBe(0);
+        // The rear wheels do not steer
+        expect(left.slice(2)).toEqual(right.slice(2));
     });
 
     it('stays as the sim has it off the road, and with the share it has far away', () => {
@@ -148,9 +170,13 @@ describe('a car driving over the sidewalk', () => {
     });
 
     it('stands there at once after a jump to another place', () => {
-        const { show, pose } = car();
+        const { show, pose, ride } = car();
         show({ x: -20, yaw: 0 });
         pose.reset();
+        expect(show({ x: 1.5, yaw: 0 })).toBe(0);
+        expect(pose.position.y).toBeCloseTo(KERB, 5);
+        // Also when it comes into sight there
+        ride.rest(pose);
         expect(show({ x: 1.5, yaw: 0 })).toBe(0);
         expect(pose.position.y).toBeCloseTo(KERB, 5);
     });
@@ -177,6 +203,12 @@ describe('a car in the air or on its roof', () => {
         expect(pose.position.y).toBeCloseTo(2.2 + KERB, 5);
         expect(Math.abs(pose.roll)).toBeCloseTo(Math.PI, 5);
         expect(pose.wheelLift).toEqual([0, 0, 0, 0]);
+        // Half on it, across: still turned as the sim has it
+        pose.reset();
+        show({ x: 0.3, yaw: 0.7, y: 2.2, roll: Math.PI });
+        const turned = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0.7, Math.PI, 'YXZ'));
+        expect(pose.kerb).toBeGreaterThan(0.02);
+        expect(pose.orientation.angleTo(turned)).toBeLessThan(1e-6);
     });
 });
 
@@ -195,14 +227,24 @@ describe('the blow of a kerb', () => {
         const blows = strikes(8);
         expect(blows).toHaveLength(4);
         [-1.66, 1.04, 3 - 1.26, 3 + 1.44].forEach((x, i) => expect(Math.abs(blows[i].x - x), `blow ${i}`).toBeLessThan(0.2));
-        const [up, , down] = blows;
-        expect(down.blow).toBeLessThan(up.blow * 0.8);
+    });
+
+    it('is two on a narrow ridge: up, and down again', () => {
+        const ridge = new DrawnRoads([slab(0, 0.02, KERB)]);
+        const { show } = car();
+        let blows = 0;
+        show({ x: -4 });
+        for (let x = -4; x < 5; x += 4 / 60) if (show({ x }, 1 / 60, ridge) > 0) blows++;
+        expect(blows).toBe(4);
     });
 
     it('is harder at speed, and about as hard at any frame rate', () => {
         const front = (speed: number, rate?: number) => strikes(speed, rate)[0].blow;
         expect(front(1)).toBeLessThan(front(4) * 0.5);
         expect(front(4)).toBeLessThan(front(16));
+        // Off the kerb the wheel falls onto its tyre: softer than up it
+        const [up, , down] = strikes(16.7);
+        expect(down.blow).toBeLessThan(up.blow * 0.7);
         // 5 to 15 cm within a thirtieth of a second at most
         for (const rate of [30, 60, 144]) {
             expect(front(16, rate), `${rate} Hz`).toBeGreaterThan(1.4);
