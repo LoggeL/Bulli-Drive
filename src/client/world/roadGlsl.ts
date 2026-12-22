@@ -2,7 +2,7 @@ import { ROAD_FLAG, WEAR_STEPS } from './roadGeometry.js';
 
 // The looks of the roads in GLSL (roads.ts puts them into the materials):
 // albedo near the measured values of the real surfaces (asphalt 0.08 to
-// 0.14, concrete about 0.3), so they hold up in any light. Names used from
+// 0.14, concrete about 0.35), so they hold up in any light. Names used from
 // elsewhere: groundGlsl.ts (the ground's layers, soil and gravel) and
 // materials.ts (uNoise, vWPos).
 //
@@ -304,7 +304,7 @@ export const CONCRETE_COLOR = /* glsl */`
 		vec4 n38 = texture2D( uNoise, p / 38.0 + 0.21 );
 		vec3 broom = groundDetail( diffuseColor.rgb, vec3( 0.265, 0.2, 0.145 ) );
 		vec4 grain = texture2D( tGrain, p / 1.9 );
-		vec3 road = vec3( 0.315, 0.3, 0.272 ) * mix( vec3( 1.0 ), broom, 0.55 ) * mix( 0.82, 1.14, n9.r ) * mix( 0.9, 1.08, n38.g );
+		vec3 road = vec3( 0.385, 0.376, 0.356 ) * mix( vec3( 1.0 ), broom, 0.4 ) * mix( 0.82, 1.14, n9.r ) * mix( 0.9, 1.08, n38.g );
 		roadRough = 0.86;
 		if ( vRoadWall < 0.5 ) {
 			road *= 0.8 + 0.4 * grain.r;

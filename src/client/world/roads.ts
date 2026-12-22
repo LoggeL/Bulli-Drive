@@ -57,7 +57,7 @@ const biomeLook = (set: string) => ({
 
 const LOOKS: Record<RoadLayer, LayerLook> = {
     asphalt: { period: 1.9, albedo: 0x5a5854, color: ASPHALT_COLOR, rough: MATTE, envMapIntensity: 0.6, offset: -2, paint: true },
-    concrete: { map: sidewalk, normalMap: sidewalkNormal, period: 3, albedo: 0x9b968d, color: CONCRETE_COLOR, rough: MATTE, envMapIntensity: 0.7, offset: -2, paint: true },
+    concrete: { map: sidewalk, normalMap: sidewalkNormal, period: 3, albedo: 0xa4a19b, color: CONCRETE_COLOR, rough: MATTE, envMapIntensity: 0.7, offset: -2, paint: true },
     dirt: {
         map: pebbles, normalMap: pebblesNormal, period: 2.6, albedo: 0x8a7458, color: TRACK_COLOR(true), rough: MATTE,
         track: ground => ground.uSoil.value.clone().multiplyScalar(1.18), envMapIntensity: 0.5, offset: -2, paint: false, softEdge: true
