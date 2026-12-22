@@ -181,17 +181,13 @@ export function beginTick(car: SimCar, world: SimWorld): void {
         const keep = Math.exp(-WATER_DRAG * DT);
         s.vx *= keep; s.vy *= keep; s.vz *= keep;
         s.yawRate *= keep; s.pitchRate *= keep; s.rollRate *= keep;
+        s.wFL *= keep; s.wFR *= keep; s.wRL *= keep; s.wRR *= keep;
     }
     gatherNear(car, world);
     loadSprings(rig, p);
     probeSuspension(car, world);
     rig.airborne = !s.grounded;
     wheelsToRig(rig, s);
-
-    const u = s.vx * rig.fx + s.vy * rig.fy + s.vz * rig.fz;
-    const w = s.vx * rig.lx + s.vy * rig.ly + s.vz * rig.lz;
-    steerWheels(car, u, w);
-    runDrivetrain(car, u, wet);
 
     // Surfaces under the wheels
     let calm = 0;
@@ -203,6 +199,12 @@ export function beginTick(car: SimCar, world: SimWorld): void {
         calm += surfaceYawDamp(surface);
     }
     rig.calm = calm / 4;
+
+    const u = s.vx * rig.fx + s.vy * rig.fy + s.vz * rig.fz;
+    const w = s.vx * rig.lx + s.vy * rig.ly + s.vz * rig.lz;
+    steerWheels(car, u, w);
+    runDrivetrain(car, u, wet);
+
     if (rig.airborne) {
         ev.surface = ev.surfaceFront = ev.surfaceRear = -1;
         if (s.overTicks < T.RIGHT_AFTER_TICKS) flyControl(rig, s);

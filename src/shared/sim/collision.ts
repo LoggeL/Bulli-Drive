@@ -21,6 +21,10 @@ export const TOP_TOLERANCE = 0.3;
 // Most a wall moves a driving car per iteration (m): more than it can come
 // closer in a substep, so a car deep in a collider leaves it over some ticks
 const PUSH_MAX = 0.6;
+// A car dropping off the top of a low collider still overlaps it with its
+// tail and leaves by itself: only nudged (m per substep), not shoved
+const LEAVE_PUSH = 0.005;
+const LEAVE_SPEED = 0.5;
 // A ramp's edge walls (rampEdgeColliders) stop a car that comes at the
 // ramp from outside, below its surface. They let through a car on the ramp
 // (centre over its footprint), one moving away from the ramp (taking off at
@@ -286,7 +290,8 @@ function resolveColliders(s: VehicleState, p: VehicleParams, world: SimWorld, ca
         if (pen <= 0) continue;
         const nx = hitNx, nz = hitNz;
         if (passes(s, y, collider, world)) continue;
-        const push = car && pen > PUSH_MAX ? PUSH_MAX : pen + PUSH_EPSILON;
+        let push = car && pen > PUSH_MAX ? PUSH_MAX : pen + PUSH_EPSILON;
+        if (car && car.rig.airborne && collider.top !== Infinity && push > LEAVE_PUSH && s.vx * nx + s.vz * nz > LEAVE_SPEED) push = LEAVE_PUSH;
         s.x += nx * push;
         s.z += nz * push;
         if (car) {

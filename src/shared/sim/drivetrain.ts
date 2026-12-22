@@ -20,6 +20,13 @@ const CLUTCH_AT = 0.3;
 const UP_SHUT = 0.55, UP_OPEN = 0.96;
 // Change down when the lower gear would run at most at this engine speed
 const DOWN_SHUT = 0.42, DOWN_OPEN = 0.74;
+// With this much throttle the gearbox only changes up if the next gear can
+// hold the speed against drag, ground and slope (else at OVER_REV at the
+// latest, e.g. under boost), and down once the gear in use cannot (below
+// KICK_DOWN of the lower gear's redline)
+const LOAD_THROTTLE = 0.5;
+const OVER_REV = 1.04;
+const KICK_DOWN = 0.9;
 // Idle speed as a share of the redline
 const IDLE = 0.17;
 // Share of the closed throttle's drag that does not depend on the speed
@@ -28,6 +35,10 @@ const ENGINE_FRICTION = 0.3;
 const RPM_RATE = 3.5;
 // The boost fades out over this much speed below its target (m/s)
 const BOOST_FADE = 8;
+// Slipstream: extra push (m/s² at draft 1), fading out over this much speed
+// below the raised top speed (m/s). The engine alone would need half a minute
+const DRAFT_PUSH = 1.5;
+const DRAFT_FADE = 2;
 // Reverse pulls like first gear times this
 const REVERSE_PUSH = 0.75;
 // Speed (m/s) from which the pedals mean braking instead of the other direction
@@ -65,8 +76,9 @@ export function boostTarget(p: VehicleParams): number {
 }
 
 // Gear for the speed: changes up near the redline (earlier with less
-// throttle) and down when the lower gear pulls clearly better
-function changeGear(car: SimCar, speed: number, throttle: number, reverse: boolean): void {
+// throttle) and down when the lower gear pulls clearly better. need: push
+// (m/s²) that holds the speed
+function changeGear(car: SimCar, speed: number, throttle: number, need: number, reverse: boolean): void {
     const s = car.state, p = car.params, ev = car.events;
     if (reverse) {
         if (s.gear !== 0) {
@@ -83,11 +95,14 @@ function changeGear(car: SimCar, speed: number, throttle: number, reverse: boole
         return;
     }
     if (s.shiftTicks > 0) return;
-    if (s.gear < GEARS && speed > gearSpeed(p, s.gear) * (UP_SHUT + (UP_OPEN - UP_SHUT) * throttle)) {
+    const loaded = throttle > LOAD_THROTTLE;
+    if (s.gear < GEARS && speed > gearSpeed(p, s.gear) * (UP_SHUT + (UP_OPEN - UP_SHUT) * throttle)
+        && (!loaded || gearPush(p, s.gear + 1, speed) * throttle > need || speed > gearSpeed(p, s.gear) * OVER_REV)) {
         s.gear++;
         s.shiftTicks = p.gearChange;
         ev.gearShift = s.gear;
-    } else if (s.gear > 1 && speed < gearSpeed(p, s.gear - 1) * (DOWN_SHUT + (DOWN_OPEN - DOWN_SHUT) * throttle)) {
+    } else if (s.gear > 1 && (speed < gearSpeed(p, s.gear - 1) * (DOWN_SHUT + (DOWN_OPEN - DOWN_SHUT) * throttle)
+        || (loaded && speed < gearSpeed(p, s.gear - 1) * KICK_DOWN && gearPush(p, s.gear, speed) * throttle < need))) {
         s.gear--;
         s.shiftTicks = p.gearChange >> 1;
         ev.gearShift = s.gear;
@@ -123,7 +138,13 @@ export function runDrivetrain(car: SimCar, u: number, wet: boolean): void {
         if (u < -TURN_SPEED) brake = Math.max(brake, throttle);
         else forward = throttle;
     }
-    if (!rig.airborne) changeGear(car, speed, forward, reverse > 0 || (u < -TURN_SPEED && forward === 0));
+    // Air drag
+    rig.dragFactor = dragFactor(p);
+    rig.downforce = p.aeroGrip * T.GRAVITY / (p.topSpeed * p.topSpeed);
+    if (!rig.airborne) {
+        const need = rig.dragFactor * u * u + (rig.rolling[0] + rig.rolling[1] + rig.rolling[2] + rig.rolling[3]) / 4 + T.GRAVITY * rig.fy;
+        changeGear(car, speed, forward, need, reverse > 0 || (u < -TURN_SPEED && forward === 0));
+    }
 
     const m = p.mass, radius = p.wheelRadius;
     const top = gearSpeed(p, s.gear);
@@ -159,13 +180,14 @@ export function runDrivetrain(car: SimCar, u: number, wet: boolean): void {
     // Without a pedal a slow car holds its brakes, so it stands on a slope
     rig.hold = forward === 0 && reverse === 0 && speed < T.HOLD_SPEED && (brake === 0 || speed < TURN_SPEED);
 
-    // Air drag and the boost
-    rig.dragFactor = dragFactor(p);
-    rig.downforce = p.aeroGrip * T.GRAVITY / (p.topSpeed * p.topSpeed);
+    // Slipstream and boost
     rig.thrust = 0;
+    if (s.draft > 0 && forward > 0 && u > 0 && u < p.topSpeed) {
+        rig.thrust = DRAFT_PUSH * s.draft * forward * Math.min(1, (p.topSpeed - u) / DRAFT_FADE);
+    }
     if (s.boosting && u > 0 && !rig.airborne) {
         const left = (boostTarget(p) - u) / BOOST_FADE;
-        rig.thrust = T.BOOST_ACCEL * (left < 0 ? 0 : left > 1 ? 1 : left);
+        rig.thrust += T.BOOST_ACCEL * (left < 0 ? 0 : left > 1 ? 1 : left);
         // Above vtop the engine alone no longer covers the drag
         const missing = rig.dragFactor * u * u + T.ROLL * (1 + p.aeroGrip * u * u / (p.topSpeed * p.topSpeed)) - push;
         if (u > p.topSpeed && left > 0 && missing > 0) rig.thrust += missing;

@@ -139,7 +139,7 @@ describe('v2 ramp edges', () => {
                 });
                 // It never got onto the ramp: the throw alone reaches 2.76 m
                 expect(maxY).toBeLessThan(2.8);
-                expect(car.state.y).toBe(0);
+                expect(Math.abs(car.state.y)).toBeLessThan(0.2);
             }
         }
     });

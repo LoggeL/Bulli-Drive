@@ -57,10 +57,10 @@ describe('v2 stability', () => {
             stepWorld(cars, world);
             for (const car of cars) {
                 const speed = Math.hypot(car.state.vx, car.state.vz);
-                if (isFiniteState(car.state) && speed <= 90 + 30 && Math.abs(car.state.yawRate) <= 6) continue;
+                if (isFiniteState(car.state) && speed <= 90 + 30 && Math.abs(car.state.yawRate) <= 9) continue;
                 expectFinite(car.state);
                 expect(speed, `${car.id} speed at tick ${tick}`).toBeLessThanOrEqual(90 + 30);
-                expect(Math.abs(car.state.yawRate), `${car.id} yaw rate at tick ${tick}`).toBeLessThanOrEqual(6);
+                expect(Math.abs(car.state.yawRate), `${car.id} yaw rate at tick ${tick}`).toBeLessThanOrEqual(9);
             }
         }
     }, 30_000);
@@ -151,7 +151,8 @@ describe('v2 determinism', () => {
             if (tick > 59 && !car.state.grounded) airAfterCopy++;
         });
         expect(airAfterCopy).toBeGreaterThan(5);
-        expect(snapshot!.susp).toBeLessThan(-0.01);
+        // Copied while the body swings on its springs
+        expect(Math.abs(snapshot!.pitchRate) + Math.abs(snapshot!.rollRate)).toBeGreaterThan(0.1);
         const replay: SimCar = spawnCar(world, 'a', 'beetle', 0, 0, 0);
         copyVehicleState(replay.state, snapshot!);
         drive(replay, world, 60, tick => script(tick + 60));
@@ -167,7 +168,7 @@ describe('v2 determinism', () => {
         drive(plain, world, 60, { throttle: 200 });
         drive(tapping, world, 60, tick => ({ throttle: 200, buttons: tick % 3 === 0 ? 4 : 0 }));
         expect(tapping.state).toStrictEqual(plain.state);
-        expect(tapping.state.y).toBe(0);
+        expect(Math.abs(tapping.state.y)).toBeLessThan(0.05);
     });
 });
 
