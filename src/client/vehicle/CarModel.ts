@@ -3,8 +3,9 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 import { models, whenModelsReady } from '../assets/gameModels.js';
 import { carPaintColor } from '../assets/carMaterials.js';
 import { lightingTier } from '../render/lighting.js';
-import type { BodyMotion } from './bodyMotion.js';
-import { GltfCarBody, PHONE_REMOTE_LOD_DISTANCES, type GltfCarBodyOptions } from './GltfCarBody.js';
+import { VEHICLE_CLASSES } from '../../shared/sim/vehicleClasses.js';
+import { ackermann, modelOffset, travelAt, WheelMotion, type CarPose, type WheelGeometry } from './carPose.js';
+import { drawnAxles, GltfCarBody, PHONE_REMOTE_LOD_DISTANCES, type DrawnAxles, type GltfCarBodyOptions } from './GltfCarBody.js';
 
 // Three.js model of one car: the body (the packed GLB model where one exists,
 // see GltfCarBody; otherwise a procedural body), shield bubble, ghost and AFK
@@ -82,6 +83,8 @@ const PROCEDURAL_FOOTPRINT: Record<CarType, [number, number]> = {
     jeep: [3.0, 4.2]
 };
 const PROCEDURAL_WHEEL_RADIUS: Record<CarType, number> = { bulli: 0.65, pickup: 0.75, sport: 0.5, beetle: 0.6, jeep: 0.8 };
+// The procedural bodies' wheels stand in the order FR, FL, RR, RL
+const PROCEDURAL_WHEEL = [1, 0, 3, 2] as const;
 const PROCEDURAL_WHEELBASE: Record<CarType, number> = { bulli: 2.4, pickup: 3.2, sport: 2.8, beetle: 2.0, jeep: 2.8 };
 
 // Drive look derived from the motion (remote cars): velocities come in 20 Hz
@@ -152,6 +155,8 @@ function roundedBox(width: number, height: number, depth: number, radius: number
 const liveModels = new Set<CarModel>();
 const _cameraPosition = new THREE.Vector3();
 const _carPosition = new THREE.Vector3();
+const _toGroup = new THREE.Quaternion();
+const _origin = new THREE.Vector3();
 
 /**
  * Once per frame, before rendering: LOD by camera distance, wheels, lamps.
@@ -177,15 +182,13 @@ export function liveCarModels(): ReadonlySet<CarModel> {
 }
 
 export class CarModel {
-    // group carries position (on the ground), yaw, the ground tilt and the
-    // Mega scale; bodyGroup carries the body with its height over the
-    // ground (flight, suspension) and its own pitch and roll (setBodyPose)
+    // group lies on the ground under the car (position, heading, the
+    // ground's tilt, the Mega scale: contact shadow, nametag, camera);
+    // bodyGroup carries the body in the sim's pose, relative to it (setPose)
     readonly group: THREE.Group;
     readonly bodyGroup: THREE.Group;
     // Height of the wheels over the ground (m): the contact shadow fades
     airHeight = 0;
-    // Wheels below their rest spot on the body (m, the suspension)
-    private _wheelDrop = 0;
     readonly carType: CarType;
     colorCode: number;
     readonly local: boolean;
@@ -207,11 +210,20 @@ export class CarModel {
     private _taillight: THREE.MeshStandardMaterial | null = null;
     private _paint: THREE.MeshStandardMaterial | null = null;
     private _disposed = false;
+    // The wheels: posed by the sim (setPose), else rolling with the motion
+    private readonly _wheels = new WheelMotion();
+    private readonly _geometry: WheelGeometry;
+    private _axles: DrawnAxles = drawnAxles([], [], 2.4);
+    private readonly _travel = [0, 0, 0, 0];
+    private readonly _hanging = [false, false, false, false];
+    private readonly _wheelSpeed = [0, 0, 0, 0];
+    private _posed = false;
     // Drive look: set per frame by the simulation (setDriveState) or derived
     private _driveSet = false;
     private _speed = 0;
     private _steer = 0;
     private _braking = false;
+    private _reversing = false;
     private _brakeLight = 0;
     private _brakeHold = 0;
     private _blinkClock = 0;
@@ -234,6 +246,7 @@ export class CarModel {
         this.group.add(this.bodyGroup);
         this.colorCode = colorCode;
         this.carType = carType;
+        this._geometry = VEHICLE_CLASSES[carType] ?? VEHICLE_CLASSES.bulli;
 
         if (GLTF_TYPES.has(carType) && GltfCarBody.available(carType)) {
             this.buildGltf();
@@ -284,36 +297,53 @@ export class CarModel {
     }
 
     private get wheelbase(): number {
-        return (this.gltf ? this.gltf.wheelbase : PROCEDURAL_WHEELBASE[this.carType]) ?? 2.4;
+        return this._axles.wheelbase;
     }
 
     /**
-     * The body's pose of this frame (vehicle/bodyMotion.ts): the ground
-     * tilt on the group, height, pitch and roll on the body, the wheels on
-     * the ground. scale: the Mega scale of the group.
+     * The car's pose of this frame (vehicle/carPose.ts): the group on the
+     * ground under it, the body in the sim's attitude with the middle of
+     * its axles over the sim's, every wheel at its own travel and speed.
      */
-    setBodyPose(motion: BodyMotion, scale: number): void {
-        const s = scale > 0 ? scale : 1;
-        this.group.rotation.order = 'YXZ';
-        this.group.rotation.x = motion.groundPitch;
-        this.group.rotation.z = motion.groundRoll;
-        this.bodyGroup.position.y = motion.bodyY / s;
-        this.bodyGroup.rotation.x = motion.bodyPitch;
-        this.bodyGroup.rotation.z = motion.bodyRoll;
-        this._wheelDrop = motion.wheelDrop / s;
-        this.airHeight = motion.airHeight;
+    setPose(pose: CarPose): void {
+        const scale = pose.scale > 0 ? pose.scale : 1;
+        const group = this.group, body = this.bodyGroup;
+        group.position.set(pose.position.x, pose.ground, pose.position.z);
+        group.rotation.set(pose.groundPitch, pose.yaw, pose.groundRoll, 'YXZ');
+        group.scale.setScalar(scale);
+        _toGroup.copy(group.quaternion).invert();
+        body.quaternion.copy(_toGroup).multiply(pose.orientation);
+        body.position.set(0, 0, modelOffset(this._geometry, this._axles.mid)).applyQuaternion(body.quaternion);
+        body.position.add(_origin.copy(pose.position).sub(group.position).applyQuaternion(_toGroup).divideScalar(scale));
+        this.airHeight = pose.airHeight;
+
+        const g = this._geometry, axles = this._axles;
+        // The tyre drawn rolls over the ground as fast as the sim's
+        const spin = g.wheelRadius / this.wheelRadius;
+        for (let i = 0; i < 4; i++) {
+            this._travel[i] = travelAt(pose.travel, g, axles.x[i], axles.z[i] - axles.mid) / scale;
+            this._hanging[i] = !pose.contact[i];
+            this._wheelSpeed[i] = pose.wheelSpeed[i] * spin;
+        }
+        this._steer = pose.steer;
+        if (pose.jumped) {
+            pose.jumped = false;
+            this._wheels.reset();
+        }
+        this._posed = true;
     }
 
     /**
      * The drive state of this frame from the simulation: forward speed
-     * (m/s), road wheel angle (rad, + = left) and whether the brake is on.
-     * Cars without it (remote players) derive it from their motion.
+     * (m/s), road wheel angle (rad, + = left) and the lamps. Cars without
+     * it derive it from their motion.
      */
-    setDriveState(speed: number, steerAngle: number, braking: boolean): void {
+    setDriveState(speed: number, steerAngle: number, braking: boolean, reversing = speed < -1): void {
         this._driveSet = true;
         this._speed = speed;
         this._steer = steerAngle;
         this._braking = braking;
+        this._reversing = reversing;
     }
 
     setGhostVisual(active: boolean) {
@@ -426,24 +456,32 @@ export class CarModel {
             this._blinkClock = 0;
         }
 
-        const rolled = speed * dt;
+        this.moveWheels(dt);
         const gltf = this.gltf;
         if (gltf) {
             if (cameraPosition) this.selectLod(cameraPosition);
-            gltf.roll(rolled, steer);
-            gltf.setWheelDrop(this._wheelDrop);
-            gltf.applyWheels();
+            else gltf.applyWheels(this._wheels);
             gltf.setLamps(this._brakeLight, blinkLeft, blinkRight, this.bodyGroup);
         } else {
-            const spin = rolled / this.wheelRadius;
             for (let i = 0; i < this.wheels.length; i++) {
                 const wheel = this.wheels[i];
-                wheel.rotation.order = 'YXZ';
-                wheel.rotation.x = (wheel.rotation.x + spin) % (Math.PI * 2);
-                if (i < 2) wheel.rotation.y = steer;
-                wheel.position.y = this.wheelRadius - this._wheelDrop;
+                const w = PROCEDURAL_WHEEL[i];
+                wheel.rotation.set(this._wheels.spin[w], this._wheels.steer[w], this._wheels.camber[w], 'YZX');
+                wheel.position.y = this.wheelRadius + this._wheels.travel[w];
             }
             if (this._taillight) this._taillight.emissiveIntensity = 0.35 + this._brakeLight * 2.6;
+        }
+    }
+
+    // The wheels as the sim has them (setPose), or rolling with the speed
+    // over the ground on a car without a sim pose (ghost, showroom)
+    private moveWheels(dt: number): void {
+        const wheels = this._wheels, axles = this._axles;
+        const rolling = this._speed / this.wheelRadius;
+        for (let i = 0; i < 4; i++) {
+            wheels.setTravel(i, this._posed ? this._travel[i] : 0, this._posed && this._hanging[i], this._geometry.suspTravel, dt);
+            wheels.roll(i, this._posed ? this._wheelSpeed[i] : rolling, dt);
+            if (i < 2) wheels.steer[i] = ackermann(this._steer, axles.wheelbase, axles.track, i === 0 ? 1 : -1);
         }
     }
 
@@ -452,6 +490,8 @@ export class CarModel {
         if (!this.gltf) return;
         this.group.getWorldPosition(_carPosition);
         this.gltf.selectLod(_carPosition.distanceTo(cameraPosition) / Math.max(0.1, this.group.scale.x));
+        // The wheels of the LOD shown now
+        this.gltf.applyWheels(this._wheels);
     }
 
     // Speed, steering and braking from the motion of the group (20 Hz updates)
@@ -506,6 +546,7 @@ export class CarModel {
             : {};
         const body = new GltfCarBody(this.carType, this.colorCode, options);
         this.gltf = body;
+        this._axles = body.axles;
         this.bodyGroup.add(body.root);
         this._body = [body.root];
         this.addShield(body.size);
@@ -553,6 +594,9 @@ export class CarModel {
             case 'jeep': this.buildJeep(m); break;
             default: this.buildBulli(m); break;
         }
+        // Built right side first (addWheels), the axles left side first
+        const at = PROCEDURAL_WHEEL.map(i => this.wheels[i]);
+        this._axles = drawnAxles(at.map(w => w.position.x), at.map(w => w.position.z), PROCEDURAL_WHEELBASE[this.carType]);
         this._body = this.bodyGroup.children.filter(child => !before.has(child));
         for (const object of this._body) this.own(object);
         this.addShield(null);

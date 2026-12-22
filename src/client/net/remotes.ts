@@ -1,13 +1,15 @@
 import * as THREE from 'three';
 import {
-    CAR_GHOST, CAR_GROUNDED, CAR_IDLE, CAR_MEGA, CAR_RACE_GHOST, CAR_RESPAWN_SHIELD, CAR_SHIELD, CAR_TURBO, type Snapshot
+    CAR_BOOSTING, CAR_GHOST, CAR_IDLE, CAR_MEGA, CAR_RACE_GHOST, CAR_RESPAWN_SHIELD, CAR_SHIELD, CAR_TURBO, type Snapshot
 } from '../../shared/net/codec.js';
 import { AdaptiveDelay, createRemotePose, RemoteTrack, type RemotePose } from '../../shared/net/interpolation.js';
 import type { PredictedRemote } from '../../shared/net/prediction.js';
 import type { Bulli } from '../entities/Bulli.js';
 import { state } from '../state.js';
-import { BodyMotion, type BodyMotionInput } from '../vehicle/bodyMotion.js';
-import { groundHeight } from '../world/ground.js';
+import { createVehicleParams, isCarClassId } from '../../shared/sim/vehicleClasses.js';
+import type { CarClassId, VehicleInput, VehicleParams, WheelContact } from '../../shared/sim/types.js';
+import { CarPose, driveLook, estimateWheelSpeeds } from '../vehicle/carPose.js';
+import { currentSimWorld } from '../vehicle/simWorldClient.js';
 import { netDriver } from './netDriver.js';
 
 // Remote cars on screen (docs/phase-1b-design.md, 8.6): far ones follow
@@ -18,7 +20,6 @@ import { netDriver } from './netDriver.js';
 // Idle cars turn grey with "ZZZ" (the flag replaces the old AFK guess).
 
 const BLEND_MS = 300;
-const TWO_PI = Math.PI * 2;
 // A car missing from the snapshots this long is hidden (dead, gone)
 const MISSING_HIDE_TICKS = 30;
 
@@ -30,36 +31,70 @@ interface RemoteView {
     idleShown: boolean;
     dead: boolean;
     lastSeenTick: number;
-    // Forward speed of the last frame (m/s), for the brake lights
-    lastSpeed: number;
-    // Body height, pitch, roll and wheels on screen
-    body: BodyMotion;
+    // The car on screen, null before its first pose
+    car: RemoteCar | null;
 }
 
-// Slowing down faster than this (m/s²) going forwards lights the brake lights
-const BRAKE_LIGHT_DECEL = 6;
+/** A remote car as it is on screen: for its effects and its sound. */
+export interface RemoteCar {
+    id: string;
+    classId: CarClassId;
+    look: CarPose;
+    params: VehicleParams;
+    // The wheels over the ground (sim/wheels.ts); slip from the car's skid
+    wheels: readonly WheelContact[];
+    // Velocity (m/s), speed along the heading, drivetrain of the last snapshot
+    vx: number; vy: number; vz: number;
+    speed: number;
+    rpm: number;
+    gear: number;
+    skid: number;
+    throttle: number;
+    boosting: boolean;
+    // Drawn this frame
+    visible: boolean;
+}
 
 const views = new Map<string, RemoteView>();
 const pose: RemotePose = createRemotePose();
-const bodyInput: BodyMotionInput = {
-    x: 0, z: 0, yaw: 0, airHeight: 0, grounded: true, susp: 0, vy: 0, speed: 0, horizontalSpeed: 0, loadX: 0, yawRate: 0
-};
+const placed = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, scale: 1 };
+const NO_INPUT: VehicleInput = { steer: 0, throttle: 0, brake: 0, buttons: 0 };
+const lamps = { braking: false, reversing: false };
+const predictedLooks = new Map<CarClassId, CarPose>();
 const delay = new AdaptiveDelay();
-
-function wrapAngle(angle: number): number {
-    return angle - TWO_PI * Math.floor((angle + Math.PI) / TWO_PI);
-}
 
 function viewOf(id: string): RemoteView {
     let view = views.get(id);
     if (!view) {
-        view = {
-            track: new RemoteTrack(), blend: 0, flags: 0, idleShown: false, dead: false, lastSeenTick: -1, lastSpeed: 0,
-            body: new BodyMotion()
-        };
+        view = { track: new RemoteTrack(), blend: 0, flags: 0, idleShown: false, dead: false, lastSeenTick: -1, car: null };
         views.set(id, view);
     }
     return view;
+}
+
+// The car of a view; another class (setCar) starts a new one
+function carOf(view: RemoteView, id: string, carType: string): RemoteCar {
+    const classId: CarClassId = isCarClassId(carType) ? carType : 'bulli';
+    if (view.car?.classId !== classId) {
+        const params = createVehicleParams(classId);
+        view.car = {
+            id, classId, params, look: new CarPose(classId, params), wheels: [],
+            vx: 0, vy: 0, vz: 0, speed: 0, rpm: 0, gear: 1, skid: 0, throttle: 0, boosting: false, visible: false
+        };
+    }
+    return view.car!;
+}
+
+// Scratch pose for the predicted side of the blend
+function predictedLook(car: RemoteCar): CarPose {
+    let look = predictedLooks.get(car.classId);
+    if (!look) predictedLooks.set(car.classId, look = new CarPose(car.classId, car.params));
+    return look;
+}
+
+/** Every remote car on screen (effects and sounds of the frame). */
+export function forEachRemoteCar(visit: (car: RemoteCar) => void): void {
+    for (const view of views.values()) if (view.car?.visible) visit(view.car);
 }
 
 export function forgetRemote(id: string): void {
@@ -76,7 +111,7 @@ export function setRemoteDead(id: string, dead: boolean): void {
     view.dead = dead;
     if (!dead) {
         view.track.clear();
-        view.body.reset();
+        view.car?.look.reset();
     }
     const remote = state.remotePlayers[id] as unknown as Bulli | undefined;
     if (remote) remote.bodyGroup.visible = !dead;
@@ -130,6 +165,7 @@ export function updateRemoteCars(dt: number, now: number, alpha: number): void {
     for (const id in state.remotePlayers) {
         const remote = state.remotePlayers[id] as unknown as Bulli;
         const view = viewOf(id);
+        if (view.car) view.car.visible = false;
         if (view.dead) {
             remote.bodyGroup.visible = false;
             continue;
@@ -147,63 +183,55 @@ export function updateRemoteCars(dt: number, now: number, alpha: number): void {
         if (view.track.teleported) {
             view.track.teleported = false;
             view.blend = predicted ? 1 : 0;
-            view.body.reset();
+            view.car?.look.reset();
         }
-        let x = pose.x, y = pose.y, z = pose.z, yaw = pose.yaw;
-        let steer = pose.car?.steerAngle ?? 0;
-        let scale = pose.car?.scale ?? 1;
-        let speed = pose.speed;
-        let susp = pose.susp, vy = pose.vy;
-        let grounded = ((pose.car?.flags ?? CAR_GROUNDED) & CAR_GROUNDED) !== 0;
-        let vx = pose.car?.vx ?? 0, vz = pose.car?.vz ?? 0;
+        const car = carOf(view, id, remote.carType);
+        const look = car.look;
+        const sample = pose.car;
+        const input = sample?.input ?? NO_INPUT;
+        const scale = sample?.scale ?? 1;
+        placed.x = pose.x; placed.y = pose.y; placed.z = pose.z;
+        placed.yaw = pose.yaw; placed.pitch = pose.pitch; placed.roll = pose.roll;
+        placed.scale = Number.isFinite(scale) ? Math.max(0.5, Math.min(4, scale)) : 1;
+        look.fromPose(placed);
+        look.steer = sample?.steerAngle ?? 0;
+        car.speed = pose.speed;
+        car.vx = sample?.vx ?? 0;
+        car.vy = pose.vy;
+        car.vz = sample?.vz ?? 0;
+        car.rpm = sample?.rpm ?? 0;
+        car.gear = sample?.gear ?? 1;
+        car.skid = sample?.skid ?? 0;
         if (predicted && view.blend > 0) {
             // The predicted pose plus its own offset from the snapshots
-            const a = predicted.prev, b = predicted.car.state, w = view.blend, o = predicted.offset;
-            const px = a.x + (b.x - a.x) * alpha + o.x;
-            const py = a.y + (b.y - a.y) * alpha + o.y;
-            const pz = a.z + (b.z - a.z) * alpha + o.z;
-            const pyaw = a.yaw + wrapAngle(b.yaw - a.yaw) * alpha + o.yaw;
-            x += (px - x) * w;
-            y += (py - y) * w;
-            z += (pz - z) * w;
-            yaw = yaw + wrapAngle(pyaw - yaw) * w;
-            steer = b.steerAngle;
-            scale = b.scale;
-            speed = b.vx * Math.sin(b.yaw) + b.vz * Math.cos(b.yaw);
-            const ps = a.susp + (b.susp - a.susp) * alpha, pvy = a.vy + (b.vy - a.vy) * alpha;
-            susp += (ps - susp) * w;
-            vy += (pvy - vy) * w;
-            if (w >= 0.5) {
-                grounded = b.grounded;
-                vx = b.vx;
-                vz = b.vz;
+            const s = predicted.car.state;
+            const ahead = predictedLook(car);
+            ahead.fromTicks(predicted.prev, s, alpha, predicted.offset);
+            look.blend(ahead, view.blend);
+            look.scale = ahead.scale;
+            look.steer = ahead.steer;
+            car.speed = s.vx * Math.sin(s.yaw) + s.vz * Math.cos(s.yaw);
+            if (view.blend >= 0.5) {
+                car.vx = s.vx;
+                car.vy = s.vy;
+                car.vz = s.vz;
+                car.rpm = s.rpm;
+                car.gear = s.gear;
+                car.skid = s.skid;
             }
         }
-        const ground = groundHeight(x, z);
-        const shownScale = Number.isFinite(scale) ? Math.max(0.5, Math.min(4, scale)) : 1;
-        remote.group.position.set(x, ground, z);
-        remote.group.rotation.order = 'YXZ';
-        remote.group.rotation.y = yaw;
-        remote.group.scale.setScalar(shownScale);
-        // Ground tilt, body on its springs and in the air (vehicle/bodyMotion.ts)
-        bodyInput.x = x;
-        bodyInput.z = z;
-        bodyInput.yaw = yaw;
-        bodyInput.airHeight = y - ground;
-        bodyInput.grounded = grounded;
-        bodyInput.susp = susp;
-        bodyInput.vy = vy;
-        bodyInput.speed = speed;
-        bodyInput.horizontalSpeed = Math.hypot(vx, vz);
-        view.body.update(dt, bodyInput, groundHeight);
-        remote.setBodyPose(view.body, shownScale);
-        remote.angle = yaw;
-        remote.speed = speed / 60;
-        // Wheels and brake lights (CarModel rolls them each frame): the
-        // brake lights come on while the car slows down hard going forwards
-        const slowing = dt > 0 ? (view.lastSpeed - speed) / dt : 0;
-        view.lastSpeed = speed;
-        remote.setDriveState(speed, steer, speed > 0.5 && slowing > BRAKE_LIGHT_DECEL);
+        car.throttle = input.throttle / 255;
+        car.boosting = (view.flags & CAR_BOOSTING) !== 0;
+        car.visible = remote.bodyGroup.visible;
+        // The wheels stand where the ground is under this pose
+        car.wheels = look.probe(car.params, currentSimWorld());
+        for (const wheel of car.wheels) (wheel as WheelContact).slip = wheel.contact ? car.skid / 255 : 0;
+        estimateWheelSpeeds(car.speed, car.skid, input, car.params, look.scale, look.wheelSpeed);
+        remote.setPose(look);
+        remote.angle = look.yaw;
+        remote.speed = car.speed / 60;
+        driveLook(car.speed, input, car.gear, look.airHeight === 0, lamps);
+        remote.setDriveState(car.speed, look.steer, lamps.braking, lamps.reversing);
 
         // Powerup looks and the idle grey from the flags
         const flags = view.flags;
