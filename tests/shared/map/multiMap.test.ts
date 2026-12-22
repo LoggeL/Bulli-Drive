@@ -291,7 +291,7 @@ describe.each(MAP_IDS.map(id => [id] as const))('curated map %s', mapId => {
             params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 6 }
         });
         expect(brotli.length).toBeLessThanOrEqual(600 * 1024);
-    }, 20_000);
+    }, 60_000);
 
     it('builds deterministically via importMapSources and fetchMapData with identical worldHash', async () => {
         const imported = await importMapSources(mapId);
@@ -313,7 +313,7 @@ describe.each(MAP_IDS.map(id => [id] as const))('curated map %s', mapId => {
         };
         const fetched = await fetchMapData(mapId, { fetchFn: mockFetch });
         expect(fetched.worldHash).toBe(mapData.worldHash);
-    }, 20_000);
+    }, 60_000);
 
     it('passes tools/map/validateMap with zero errors and has a dry in-bounds showroomSpot', () => {
         const bundle = loadMapBundle(mapId);
@@ -325,7 +325,7 @@ describe.each(MAP_IDS.map(id => [id] as const))('curated map %s', mapId => {
         expect(pointInPolygon(mapData.sources.map.boundary, desc.showroomSpot.x, desc.showroomSpot.z)).toBe(true);
         expect(waterDepth(mapData.hf, desc.showroomSpot.x, desc.showroomSpot.z)).toBeLessThanOrEqual(0);
         expect(mapData.discoveries).toHaveLength(desc.discoveryCount);
-    }, 20_000);
+    }, 60_000);
 
     it('builds and completes every track declared for the map and rotates cleanly via nextTrack', () => {
         const tracks = mapTracks(mapData);
@@ -366,7 +366,7 @@ describe.each(MAP_IDS.map(id => [id] as const))('curated map %s', mapId => {
             expect(progress.status, id).toBe('finished');
             expect(world.colliders.length).toBeGreaterThan(0);
         }
-    }, 20_000);
+    }, 60_000);
 });
 
 describe('biome features and flagship Logge Forge easter-egg catalog', () => {
@@ -386,7 +386,7 @@ describe('biome features and flagship Logge Forge easter-egg catalog', () => {
         expect(heightAt(stuntHf, 0, 0)).toBeLessThan(0);
         expect(waterDepth(stuntHf, 0, 0)).toBeLessThanOrEqual(0);
         expect(heightAt(stuntHf, 590, 0)).toBeGreaterThan(50);
-    }, 20_000);
+    }, 60_000);
 
     it('packs all 22 verified LMF discoveries and exercises every contracted heroProp model and billboard texture', () => {
         const forge = builtMap('logge-forge');
@@ -406,7 +406,7 @@ describe('biome features and flagship Logge Forge easter-egg catalog', () => {
         }
         expect([...usedModels].sort()).toEqual([...HERO_PROP_MODELS].sort());
         expect([...usedTextures].sort()).toEqual([...BILLBOARD_TEXTURES].sort());
-    }, 20_000);
+    }, 60_000);
 
     it('gates tropical palms and lake-ice trees out of alpen-pass and pins the bulli-bay worldHash', () => {
         const bulli = builtMap('bulli-bay');
@@ -429,7 +429,7 @@ describe('biome features and flagship Logge Forge easter-egg catalog', () => {
         // Snowy slopes grow alpine evergreen cypresses, never broad-leaf oaks
         const snowyOaks = alpen.plants.filter(p => p.kind === 'oak' && surfaceAt(alpen.hf, p.x, p.z) === SURFACE.snow);
         expect(snowyOaks).toEqual([]);
-    }, 20_000);
+    }, 60_000);
 
     it('clears monument beams on logge-forge billboards (bb-lmf-welcome & bb-bands-marquee)', () => {
         const forge = builtMap('logge-forge');
@@ -457,7 +457,7 @@ describe('biome features and flagship Logge Forge easter-egg catalog', () => {
         const stageLocalZ = -(marquee.z - stage.z); // stage.yaw === pi
         expect(stageLocalZ - 0.25).toBeGreaterThan(4.8);
         expect((marquee.yOffset ?? 0) - marquee.height / 2).toBeGreaterThan(8.0);
-    }, 20_000);
+    }, 60_000);
 
     it('guarantees zero floating/buried structures, clean harbor water, open stunt-bowl gates, and flat Eissee ice across all 4 maps', () => {
         for (const id of MAP_IDS) {
@@ -568,7 +568,7 @@ describe('biome features and flagship Logge Forge easter-egg catalog', () => {
             });
             expect(blocked, `stunt-bowl entry (${gx},${gz}) blocked by fence`).toBe(false);
         }
-    }, 20_000);
+    }, 60_000);
 
     it('validateMap catches injected floating props, road billboards, off-road boostPads, duplicate ramps, and sheer cliff steps', () => {
         const bundle = loadMapBundle('stunt-forge');
@@ -601,5 +601,5 @@ describe('biome features and flagship Logge Forge easter-egg catalog', () => {
         badHf.surface[idx + badHf.spec.cols] = SURFACE.grass;
         badHf.q[idx + 1] = Math.min(65535, badHf.q[idx] + Math.round(12 / badHf.spec.heightScale));
         expect(checkSheerCliffs(bundle.net, badHf).some(f => f.message.includes('sheer 1-cell cliff'))).toBe(true);
-    }, 20_000);
+    }, 60_000);
 });

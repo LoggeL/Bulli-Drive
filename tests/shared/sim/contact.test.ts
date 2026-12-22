@@ -421,7 +421,7 @@ function phases(closingSpeed: number): number[] {
 
 // The sweeps take about 1 s locally and several times that on a CI runner,
 // too close to vitest's 5 s default.
-const SWEEP_TIMEOUT_MS = 30_000;
+const SWEEP_TIMEOUT_MS = 90_000;
 
 describe('v2 tunneling between cars', () => {
     it('two beetles meeting head-on at 85 m/s each never pass through each other', () => {

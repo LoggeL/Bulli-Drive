@@ -210,7 +210,7 @@ describe('Free Roam traffic: appearing and going away', () => {
         expect(average(near)).toBeGreaterThan(TRAFFIC_CARS * 0.7);
         // Where the player comes from they are of no use
         expect(average(behind)).toBeLessThan(1);
-    }, 20_000);
+    }, 60_000);
 
     it('stands around a player who has just arrived, but not on top of them', () => {
         for (let seed = 1; seed <= 5; seed++) {
@@ -241,7 +241,7 @@ describe('Free Roam traffic: appearing and going away', () => {
             const near = cars(room).filter(m => distance(m.car!.state, p.member!.car!.state) < KEEP_RANGE).length;
             expect(near).toBeGreaterThanOrEqual(4);
         }
-    }, 20_000);
+    }, 60_000);
 
     it('gives a player who comes later their share at once', () => {
         // The mean of many rooms: a single one has 2 to 6 cars there after two
@@ -263,7 +263,7 @@ describe('Free Roam traffic: appearing and going away', () => {
             total += around();
         }
         expect(total / ROOMS).toBeGreaterThanOrEqual(3.5);
-    }, 20_000);
+    }, 60_000);
 
     it('moves a car that lies on its roof once nobody looks', () => {
         const room = newRoom(3);

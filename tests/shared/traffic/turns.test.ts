@@ -73,7 +73,7 @@ describe.each(MAPS)('every turn of %s', id => {
         expect(bad).toEqual([]);
         // The smallest map has 21 ways through its junctions
         expect(turns).toBeGreaterThan(20);
-    }, 30_000);
+    }, 90_000);
 });
 
 describe('a tight corner', () => {

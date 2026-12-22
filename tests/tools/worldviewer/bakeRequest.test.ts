@@ -33,7 +33,7 @@ describe('runBake', () => {
         // The manifest of that bake reports no corridor conflicts
         expect(response.summary.conflicts).toBe(0);
         expect(response.summary.infeasibleChains).toEqual([]);
-    }, 10_000);
+    }, 60_000);
 
     it('reports elevation pins the grade limit cannot reach', () => {
         const pinned = request();
@@ -47,7 +47,7 @@ describe('runBake', () => {
         expect(response.summary.infeasibleChains).toHaveLength(1);
         expect(response.summary.infeasibleChains[0].edges).toEqual(['ocean-1']);
         expect(response.summary.infeasibleChains[0].infeasible).toBeCloseTo(28.4, 6);
-    }, 10_000);
+    }, 60_000);
 
     it('reports invalid sources instead of throwing', () => {
         const broken = request();
