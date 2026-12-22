@@ -120,7 +120,7 @@ const SURFACE_COLOR = /* glsl */`
 		float lit = phase < 16.0 ? 2.0 : ( phase < 19.5 ? 1.0 : 0.0 );
 		signalLit = 1.0 - step( 0.5, abs( lamp - lit ) );
 		// A dark lens is tinted glass, a lit one glows
-		diffuseColor.rgb *= mix( 0.12, 1.0, signalLit );
+		diffuseColor.rgb *= mix( 0.06, 1.0, signalLit );
 	}`;
 // Signals and lamps hang where the chase camera flies: what comes that close
 // thins out instead of blocking the view (their shadows stay)
@@ -135,9 +135,9 @@ const SURFACE_ROUGH = /* glsl */`
 		roughnessFactor = clamp( vSurface.x * ( 0.8 + 0.4 * n ), 0.04, 1.0 );
 	}`;
 const SURFACE_METAL = 'metalnessFactor = vSurface.y;';
-// Lanterns come on at dusk (uLamps); the signals are dimmed at night, as real
-// ones are, or their glow would swallow the head
-const SURFACE_EMISSIVE = 'totalEmissiveRadiance += diffuseColor.rgb * vSurface.z * signalLit * mix( 1.0, vSurface.w > 0.5 ? 0.45 : 13.0, uLamps );';
+// Lanterns come on at dusk (uLamps); the signals are dimmed a little at night,
+// as real ones are
+const SURFACE_EMISSIVE = 'totalEmissiveRadiance += diffuseColor.rgb * vSurface.z * signalLit * mix( 1.0, vSurface.w > 0.5 ? 0.75 : 13.0, uLamps );';
 
 // Foliage cards (PatchOptions.cardMask). z of vCardUv: a random number per
 // instance, so the far crowns do not all share one outline.

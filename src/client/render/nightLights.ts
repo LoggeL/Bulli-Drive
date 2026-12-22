@@ -77,11 +77,19 @@ export const NIGHT_DECLARATION = `#ifndef BULLI_NIGHT
 uniform vec4 bulliNight;
 #endif`;
 
+/** What a mirrored direction (its height `up`) is worth of the environment map. */
+export const SKY_WEIGHT = `#ifndef BULLI_SKY_WEIGHT
+#define BULLI_SKY_WEIGHT
+float bulliSkyWeight( float up, float roughness ) {
+	return mix( 1.0, mix( bulliNight.w, 1.0, smoothstep( 0.2, 0.65, roughness ) ), smoothstep( -0.06, 0.04, up ) );
+}
+#endif`;
+
 /**
  * The environment map holds the sky as it lights the ground, at dusk several
  * times brighter than it looks (daylight.ts DAYLIGHT.aperture). Whatever
  * mirrors it - water, windows, lacquer, chrome - must not outshine the sky
- * right beside it.
+ * right beside it. The ground below the horizon is in the map as it is drawn.
  */
 function patchMirrorLight(chunks: Record<string, string>): void {
     const read = 'return envMapColor.rgb * envMapIntensity;';
@@ -90,8 +98,8 @@ function patchMirrorLight(chunks: Record<string, string>): void {
         console.warn('nightLights: reflection chunk changed, mirrors show the sky too bright at dusk');
         return;
     }
-    chunks.envmap_physical_pars_fragment = `${NIGHT_DECLARATION}\n${chunk.replace(
-        read, 'return envMapColor.rgb * ( envMapIntensity * mix( bulliNight.w, 1.0, smoothstep( 0.2, 0.65, roughness ) ) );'
+    chunks.envmap_physical_pars_fragment = `${NIGHT_DECLARATION}\n${SKY_WEIGHT}\n${chunk.replace(
+        read, 'return envMapColor.rgb * ( envMapIntensity * bulliSkyWeight( reflectVec.y, roughness ) );'
     )}`;
 }
 

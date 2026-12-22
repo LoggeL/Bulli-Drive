@@ -81,7 +81,8 @@ describe('lights in the shaders', () => {
         // Declared before the first of the two chunks that read it
         const reflection = chunks.envmap_physical_pars_fragment;
         expect(reflection.indexOf('uniform vec4 bulliNight;')).toBeGreaterThanOrEqual(0);
-        expect(reflection.indexOf('uniform vec4 bulliNight;')).toBeLessThan(reflection.indexOf('mix( bulliNight.w, 1.0,'));
+        expect(reflection.indexOf('uniform vec4 bulliNight;')).toBeLessThan(reflection.indexOf('float bulliSkyWeight('));
+        expect(reflection.slice(reflection.indexOf('vec3 getIBLRadiance('))).toContain('bulliSkyWeight( reflectVec.y, roughness )');
         // The arrays are as long as what is uploaded into them
         const length = (name: string) => Number(new RegExp(`${name}\\[ (\\d+) \\]`).exec(chunks.lights_pars_begin)![1]);
         expect(length('bulliLampAt') * 4).toBe(NIGHT_UNIFORMS.bulliLampAt.value.length);
