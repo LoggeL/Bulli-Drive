@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { mapFor } from '../../../src/server/maps.js';
 import { heightAt } from '../../../src/shared/map/heightfield.js';
-import { createRaceWorld, lineResetPose, trackColliders, trackHash } from '../../../src/shared/race/raceWorld.js';
+import { createRaceWorld, lineResetPose, rampBlocksTrack, trackColliders, trackHash } from '../../../src/shared/race/raceWorld.js';
 import { buildRacingLine } from '../../../src/shared/race/racingLine.js';
 import { trackDef } from '../../../src/shared/race/tracks/index.js';
 import type { TrackDef } from '../../../src/shared/race/types.js';
@@ -64,7 +64,44 @@ describe('trackColliders', () => {
     });
 });
 
+describe('rampBlocksTrack', () => {
+    // A ramp of 8 × 12 m; the track runs north along x = 0
+    const ramp = (x: number, z: number, yaw: number) => ({ x, z, yaw, width: 8, length: 12, height: 2 });
+
+    it('is true for a ramp on the racing line that faces against it or across it', () => {
+        expect(rampBlocksTrack(ramp(0, 300, Math.PI), track([]))).toBe(true);
+        expect(rampBlocksTrack(ramp(0, 300, Math.PI / 2), track([]))).toBe(true);
+        // Along the line: it is jumped. Half off its yaw (cos 0.8 = 0.70) still
+        expect(rampBlocksTrack(ramp(0, 300, 0), track([]))).toBe(false);
+        expect(rampBlocksTrack(ramp(0, 300, 0.8), track([]))).toBe(false);
+        // Beside the line: its edge is 4 m from x = 9
+        expect(rampBlocksTrack(ramp(9, 300, Math.PI), track([]))).toBe(false);
+        expect(rampBlocksTrack(ramp(3.5, 300, Math.PI), track([]))).toBe(true);
+    });
+});
+
 describe('createRaceWorld', () => {
+    it('leaves out a map ramp that stands against the race, its place in the list stays', () => {
+        const at = map.ramps.findIndex(r => r.id === 'harbor-yard');
+        const jump = map.ramps[at];
+        // A sprint through the ramp from its high front edge back to its foot
+        const fx = Math.sin(jump.yaw), fz = Math.cos(jump.yaw);
+        const back = { ...track([]), centerline: [{ x: jump.x + 60 * fx, z: jump.z + 60 * fz }, { x: jump.x - 60 * fx, z: jump.z - 60 * fz }] };
+        const along = { ...back, centerline: [...back.centerline].reverse() };
+        expect(map.simWorld.rampAt(jump.x, jump.z)).toBe(at);
+        expect(createRaceWorld(map, along).rampAt(jump.x, jump.z)).toBe(at);
+        const world = createRaceWorld(map, back);
+        expect(world.rampAt(jump.x, jump.z)).toBe(-1);
+        expect(world.ramps).toHaveLength(map.ramps.length);
+        // Its edge walls are gone, those of the other ramps are not
+        expect(world.colliders.filter(c => c.ramp === at)).toEqual([]);
+        const walls = map.simWorld.colliders.filter(c => c.ramp !== undefined && c.ramp !== at).length;
+        expect(walls).toBeGreaterThan(0);
+        expect(world.colliders.filter(c => c.ramp !== undefined).length).toBe(walls);
+        const other = map.ramps[(at + 1) % map.ramps.length];
+        expect(world.rampAt(other.x, other.z)).toBe((at + 1) % map.ramps.length);
+    });
+
     it('is the map plus the edges of the track\'s ramps plus its hints, on the map\'s ground, with the slipstream on', () => {
         for (const id of ['downtown-loop', 'hill-sprint'] as const) {
             const def = trackDef(map, id);

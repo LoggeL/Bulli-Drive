@@ -521,7 +521,9 @@ const TRACKS = mapTracks(map);
 const LOOP = TRACKS['downtown-loop'];
 const CLIMB = TRACKS['hill-sprint'];
 const CLIMB_FINISH = CLIMB.gates[CLIMB.gates.length - 1];
-const BEFORE_FINISH = { x: CLIMB_FINISH.x - 25 * Math.sin(CLIMB_FINISH.yaw), z: CLIMB_FINISH.z - 25 * Math.cos(CLIMB_FINISH.yaw), yaw: CLIMB_FINISH.yaw };
+// 12 m before the finish: the last ramp ends 27 m before it, and a car put
+// into its front wall never gets out
+const BEFORE_FINISH = { x: CLIMB_FINISH.x - 12 * Math.sin(CLIMB_FINISH.yaw), z: CLIMB_FINISH.z - 12 * Math.cos(CLIMB_FINISH.yaw), yaw: CLIMB_FINISH.yaw };
 // A camera `back` m behind (x, z) against the heading yaw, `side` m to its right
 function behind(p: { x: number; z: number; yaw: number }, back: number, side: number, up: number, ahead: number, fov: number): CameraPose {
     const fx = Math.sin(p.yaw), fz = Math.cos(p.yaw);

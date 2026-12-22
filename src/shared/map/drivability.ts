@@ -1,54 +1,35 @@
 // Drivability estimates for building the map (docs/phase-3-design.md, 4,
-// 13.2 and 15): how fast the car classes of the v2 sim can take a bend and
-// how long a route takes them. A quasi-static point-mass model made from
-// the class values in sim/vehicleClasses.ts and the sim's tuning, not a run
-// of the sim: it answers "is this bend drivable at race pace" while the
-// map is built. The sim's own tests cover the sim.
-//
-// Lateral limit of the v2 tyre model (vehicle.ts, step 2d): an axle carries
-// at most grip·aero·Fz sideways, aero = 1 + aeroGrip·min(1, (v/vtop)²). In
-// a steady bend each axle needs a share of the lateral force equal to its
-// share of the load, so the weaker axle's grip limits the car. Surfaces
-// scale the grip with table 8.1 and, off the paved ones, with the class's
-// offroadGrip.
+// 13.2 and 15): how fast the car classes can take a bend and how long a
+// route takes them. A quasi-static point-mass model made from the class
+// values and the sim's tuning (sim/limits.ts), not a run of the sim: it
+// answers "is this bend drivable at race pace" while the map is built. The
+// sim's own tests cover the sim.
 
-import { SIM_TUNING_DEFAULTS as T } from '../sim/constants.js';
+import { bendSpeed, brakeLimit, driveLimit, fullThrottleGear, type LimitParams } from '../sim/limits.js';
 import type { CarClassId } from '../sim/types.js';
-import { CAR_CLASS_IDS, VEHICLE_CLASSES, type ClassParams } from '../sim/vehicleClasses.js';
-import { isPaved, SURFACE, SURFACE_GRIP, SURFACE_ROLL } from './types.js';
+import { CAR_CLASS_IDS, VEHICLE_CLASSES } from '../sim/vehicleClasses.js';
+import { SURFACE } from './types.js';
 
-export type CarModel = Pick<ClassParams,
-    'gripFront' | 'gripRear' | 'aeroGrip' | 'topSpeed' | 'accel' | 'brakeDecel' | 'offroadGrip' | 'offroadDrag'>;
+export type CarModel = LimitParams;
 
-// Share of the grip a bend may need for the check: nobody drives a whole
-// lap on the limit, and the racing line of phase 2 is not the centre line
-export const CORNER_GRIP_MARGIN = 0.75;
+// Share of the grip a car holds in a steady bend (limits.ts) that a bend
+// may need for the check: what the race bots plan their bends with
+// (LINE_GRIP_MARGIN), so a bend that passes is one they take at its design
+// speed. Until sim v3 this was 0.75 of the tyres' peak; the steady bend
+// holds 0.9 of the peak, so the reserve to the peak is the same.
+export const CORNER_GRIP_MARGIN = 0.88;
 // Speed (km/h) every bend of a road must allow unless its profile sets
 // designSpeed: walking pace plus a margin, the slowest roads are the
 // hairpins and the downtown crossings
 export const DEFAULT_DESIGN_SPEED = 30;
 export const KMH_PER_MS = 3.6;
 
-// Lateral friction coefficient (in g) of the car's weaker axle on a
-// surface. Water counts as undrivable here: the sim lets a car wade
-// through shallow water, but no road or track may lead through it.
-export function surfaceGrip(car: CarModel, surface: number): number {
-    if (surface === SURFACE.water) return 0;
-    const grip = Math.min(car.gripFront, car.gripRear) * (SURFACE_GRIP[surface] ?? 0);
-    return isPaved(surface) ? grip : grip * car.offroadGrip;
-}
-
 // Highest speed (m/s) through a bend of the given curvature (1/m) that
-// needs at most `margin` of the grip, capped at the class top speed.
-// Solves v²·κ = margin·g·μ·(1 + aeroGrip·v²/vtop²) for v below vtop.
+// needs at most `margin` of the steady grip, capped at the class top speed.
+// Water counts as undrivable here: the sim lets a car wade through shallow
+// water, but no road or track may lead through it.
 export function cornerSpeed(car: CarModel, curvature: number, surface: number, margin = CORNER_GRIP_MARGIN): number {
-    const k = Math.abs(curvature);
-    const a = margin * T.G_TIRE * surfaceGrip(car, surface);
-    if (a <= 0) return 0;
-    const vt = car.topSpeed;
-    const denominator = k - a * car.aeroGrip / (vt * vt);
-    if (denominator <= 0) return vt;
-    return Math.min(vt, Math.sqrt(a / denominator));
+    return surface === SURFACE.water ? 0 : bendSpeed(car, surface, curvature, margin);
 }
 
 export interface ClassSpeed { speed: number; car: CarClassId }
@@ -61,15 +42,6 @@ export function weakestCornerSpeed(curvature: number, surface: number, margin = 
         if (speed < best.speed) best = { speed, car: id };
     }
     return best;
-}
-
-// Longitudinal acceleration (m/s²) at speed v with full throttle: the
-// drive of the sim (it covers the air and rolling drag below vtop), minus
-// the rolling resistance of an unpaved surface and the slope
-export function driveAcceleration(car: CarModel, v: number, surface: number, grade: number): number {
-    const x = Math.min(1, Math.max(0, v / car.topSpeed));
-    const roll = isPaved(surface) ? 0 : (SURFACE_ROLL[surface] ?? 0) * car.offroadDrag;
-    return car.accel * (1 - Math.pow(x, T.DRIVE_EXP)) - roll - T.G_SLOPE * grade;
 }
 
 export interface ProfilePoint {
@@ -96,9 +68,9 @@ export interface SpeedProfile {
 const STALL_SPEED = 0.5;
 
 // Speed along a route from a standing start (or startSpeed): each point
-// allows at most its corner speed, the forward pass accelerates with
-// driveAcceleration, the backward pass brakes with the class's brakeDecel
-// (helped or hindered by the slope). Time integrates ds / mean speed.
+// allows at most its corner speed, the forward pass accelerates with full
+// throttle (driveLimit, in the gear the box would be in), the backward pass
+// brakes with brakeLimit. Time integrates ds / mean speed.
 export function speedProfile(car: CarModel, points: readonly ProfilePoint[], startSpeed = 0, margin = CORNER_GRIP_MARGIN): SpeedProfile {
     const n = points.length;
     const limit = new Float64Array(n);
@@ -112,16 +84,18 @@ export function speedProfile(car: CarModel, points: readonly ProfilePoint[], sta
     const v = new Float64Array(n);
     v[0] = Math.min(startSpeed, limit[0]);
     let stall = -1;
+    let gear = fullThrottleGear(car, v[0], 1);
     for (let i = 0; i < n - 1; i++) {
         const ds = points[i + 1].s - points[i].s;
-        const a = driveAcceleration(car, v[i], points[i].surface, grade[i]);
+        gear = fullThrottleGear(car, v[i], gear);
+        const a = driveLimit(car, points[i].surface, v[i], grade[i], gear);
         const next = Math.sqrt(Math.max(0, v[i] * v[i] + 2 * a * ds));
         v[i + 1] = Math.min(limit[i + 1], next);
         if (v[i + 1] < STALL_SPEED && stall < 0 && a < 0) stall = i + 1;
     }
     for (let i = n - 2; i >= 0; i--) {
         const ds = points[i + 1].s - points[i].s;
-        const decel = Math.max(0.5, car.brakeDecel + T.G_SLOPE * grade[i]);
+        const decel = Math.max(0.5, brakeLimit(car, points[i].surface, v[i + 1], grade[i]));
         v[i] = Math.min(v[i], Math.sqrt(v[i + 1] * v[i + 1] + 2 * decel * ds));
     }
     let time = 0, slowest = n > 1 ? 1 : 0;

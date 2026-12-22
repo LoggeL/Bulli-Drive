@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { createCourse } from '../../shared/race/progress.js';
-import { CHEVRON_POST_TOP } from '../../shared/race/raceWorld.js';
+import { CHEVRON_POST_TOP, rampBlocksTrack } from '../../shared/race/raceWorld.js';
+import { mapTracks } from '../../shared/race/tracks/index.js';
 import type { GateDef, TrackDef, TrackRamp } from '../../shared/race/types.js';
 import { rampRearBase, type RampDef } from '../../shared/world/colliders.js';
 import { heightAt } from '../../shared/map/heightfield.js';
@@ -21,7 +22,7 @@ import { barrierPieces, chevronPosts, delineatorPosts, gateEnds, ribbonEdges } f
 // red-white water barriers across the side streets, chevron boards on two
 // posts, delineator posts, arrows and grid boxes on the road, and the
 // track's ramps. The map's jump ramps are drawn once for every room
-// (mapFeaturesGroup).
+// (mapFeaturesGroup); a race hides those in its way (showMapRamps).
 //
 // Draw calls: every static piece of one material in one merged mesh
 // (props through the street furniture material, the banners, boards and
@@ -547,12 +548,37 @@ export function mapFeaturesGroup(map: MapData | null): THREE.Group | null {
     group.userData.mapKey = key;
     const props = new PropBatch('map-ramps');
     const ground = (x: number, z: number) => heightAt(map.hf, x, z);
-    for (const ramp of map.ramps) rampMesh(props, ramp, ground);
-    const rampMeshObject = props.mesh(M.furniture, { cast: lightingTier() !== 'software' });
+    const options = { cast: lightingTier() !== 'software' };
+    const tracks = Object.values(mapTracks(map));
+    const own: THREE.Object3D[] = [];
+    for (const ramp of map.ramps) {
+        // A ramp in the way of a race of this map can be hidden: its own mesh
+        const blocks = tracks.filter(track => rampBlocksTrack(ramp, track)).map(track => track.id);
+        if (blocks.length === 0) {
+            rampMesh(props, ramp, ground);
+            continue;
+        }
+        const single = new PropBatch(`map-ramp-${ramp.id}`);
+        rampMesh(single, ramp, ground);
+        const mesh = single.mesh(M.furniture, options);
+        if (!mesh) continue;
+        mesh.userData.blocks = blocks;
+        own.push(mesh);
+    }
+    const rampMeshObject = props.mesh(M.furniture, options);
     if (rampMeshObject) group.add(rampMeshObject);
+    if (own.length) group.add(...own);
     mapFeatures = group;
     mapFeaturesKey = key;
     return group;
+}
+
+/** Hides the map ramps the race world of a track leaves out; null: all of them stand again. */
+export function showMapRamps(track: string | null): void {
+    for (const mesh of mapFeatures?.children ?? []) {
+        const blocks = mesh.userData.blocks as string[] | undefined;
+        if (blocks) mesh.visible = track === null || !blocks.includes(track);
+    }
 }
 
 // ---- The dressing of one track ----
