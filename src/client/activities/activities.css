@@ -377,6 +377,23 @@
         font-size: 17px;
     }
 
+    .activity-card {
+        padding-block: 4px;
+    }
+
+    .activity-card-title {
+        font-size: 14px;
+    }
+
+    .activity-card-side .activity-stars,
+    .activity-card-value {
+        font-size: 15px;
+    }
+
+    .activity-card-side {
+        gap: 2px;
+    }
+
     .activity-card-note {
         display: none;
     }
@@ -398,21 +415,8 @@
         letter-spacing: 0.08em;
     }
 
-    .activity-card-title {
-        font-size: 14px;
-    }
-
     .activity-card-side {
         padding-left: 0;
-        gap: 2px;
-    }
-
-    .activity-card-side .activity-stars {
-        font-size: 15px;
-    }
-
-    .activity-card-value {
-        font-size: 15px;
     }
 }
 
