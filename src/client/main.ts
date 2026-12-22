@@ -36,12 +36,12 @@ import { watchWebGLContext, isWebGLContextLost, showGraphicsUnavailable } from '
 import { isSafeMode, safeModeReason } from './render/safeMode.js';
 import { rememberGpu } from './net/clientReport.js';
 import { installPerfMonitor, type PerfMonitor } from './debug/perfMonitor.js';
-import { lightingTier, setupLighting, updateLighting } from './render/lighting.js';
+import { lightingTier, setTickSource, setTimeOfDay, setupLighting, updateLighting } from './render/lighting.js';
 import { renderFrame } from './render/frameStats.js';
 import { startModelPreload } from './assets/gameModels.js';
 import { updateCarModels } from './vehicle/CarModel.js';
 import { ChaseCamera, RACE_CAMERA } from './camera/ChaseCamera.js';
-import { E2E_DRAW_INTERVAL_MS, LOAD_DEBUG, SANDBOX, TUNE_PANEL, TUNE_REQUESTED } from './flags.js';
+import { E2E_DRAW_INTERVAL_MS, heldTimeOfDay, LOAD_DEBUG, SANDBOX, TUNE_PANEL, TUNE_REQUESTED } from './flags.js';
 import { gameHooks } from './game/hooks.js';
 import type { LocalVehicle } from './vehicle/LocalVehicle.js';
 import { updateRemoteCars } from './net/remotes.js';
@@ -83,6 +83,8 @@ function init(): void {
     renderQuality = new AdaptiveRenderQuality(
         state.renderer, window.innerWidth, window.innerHeight, detectRenderTier(state.renderer)
     );
+    setTimeOfDay(heldTimeOfDay(window.location.search));
+    setTickSource(() => (netDriver.clock.ready ? netDriver.clock.serverTickAt(performance.now()) : null));
     setupLighting(state.scene, state.renderer);
     state.renderer.domElement.setAttribute('aria-hidden', 'true');
     document.body.appendChild(state.renderer.domElement);

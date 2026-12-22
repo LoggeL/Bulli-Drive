@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { state } from './state.js';
-import { focusLightingOn, lightingTier, whenSkyReady } from './render/lighting.js';
+import { focusLightingOn, lightingTier, setTimeOfDay, timeOfDay, whenSkyReady } from './render/lighting.js';
 import { textureStats, whenWorldTexturesLoaded } from './world/textures.js';
 import { frameStats } from './render/frameStats.js';
 import { models } from './assets/gameModels.js';
@@ -691,6 +691,9 @@ export function installE2EHook(): void {
             await whenPalmImpostorsReady();
             return worldInfo();
         },
+        // Holds the time of day (0..24, shared/map/daylight.ts); null: the room's
+        setTimeOfDay,
+        timeOfDay,
         // Palms farther than `meters` from the camera become impostors (null:
         // the tier's distance), to look at the impostors up close
         setPalmImpostorDistance(meters: number | null): void {

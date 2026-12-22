@@ -1,116 +1,74 @@
 import * as THREE from 'three';
-import type { MapAtmosphereSpec } from '../../shared/map/registry.js';
+import { roomClock } from '../../shared/map/daylight.js';
+import { DEFAULT_MAP_ID, MAP_REGISTRY, type MapAtmosphereSpec } from '../../shared/map/registry.js';
 import { state } from '../state.js';
 import { gameHooks } from '../game/hooks.js';
 import { detectRenderTier, glRendererName, shadowMapAllowed, type RenderTier } from '../effects/renderQuality.js';
-import { createSky, updateSkyDome, type Sky } from './sky.js';
-import {
-    applyMapAtmosphere as applyAtmosphereUniforms, LOOK, SUN_DIRECTION, WORLD_UNIFORMS,
-    createSceneFog, installGrade, installHeightFog, type AtmosphereContext
-} from './look.js';
+import { Sky, updateSkyDome } from './sky.js';
+import { applyHaze, applyLight, createSceneFog, installGrade, installHeightFog, LOOK, SUN_DIRECTION, WORLD_UNIFORMS } from './look.js';
+import { KeyShadows, patchShadowChunks, patchShadowFilter, SHADOWS } from './shadows.js';
 import { initWorldTextures, worldTexture, whenWorldTextureLoaded } from '../world/textures.js';
 
-// Realistic sunset lighting (graphics G1, values in look.ts): ACES with a mild
-// grade, a low warm sun whose shadow camera follows the car, the HDRI sky
-// (dome and PMREM environment map), height fog, soft contact shadows under
-// every car and the shield rim. main.ts only calls setupLighting() once and
-// updateLighting() every frame.
+// The light of the scene over the day: the clock (shared/map/daylight.ts)
+// decides where the sun stands, the sky (sky.ts) what the air makes of it,
+// look.ts hands it to the shaders, shadows.ts draws the shadows. This module
+// ties them together and adds the contact shadows under every car and the
+// shield rim. main.ts calls setupLighting() once and updateLighting() every
+// frame.
 
 export { SUN_DIRECTION };
 
 export const LIGHTING = {
-    // Tree shadows on the terrain fade out between these camera distances
-    // (meters). Streets and plazas are not terrain and keep their shadows.
-    terrainShadowFade: { start: 55, end: 110 },
     // Anisotropic filtering of the world textures per tier
     anisotropy: { desktop: 8, mobile: 4, software: 1 } as Record<RenderTier, number>,
-    shadow: {
-        // No shadow map on a CPU rasterizer: the shadow pass and the 3 x 3
-        // lookups in every lit pixel cost SwiftShader about a seventh of each
-        // frame, and the depth programs half a second of compiling per page
-        // (docs/phase-3-design.md A71). The contact shadows under the cars stay.
-        enabled: { desktop: true, mobile: true, software: false } as Record<RenderTier, boolean>,
-        // Half size of the square the shadow map covers (in light space,
-        // meters). On the ground it reaches 1 / sin(sunElevation) times as far
-        // along the sun's direction.
-        halfExtent: { desktop: 60, mobile: 45, software: 45 } as Record<RenderTier, number>,
-        // Texels across the sun direction: desktop 6 cm, mobile (the low
-        // tier: 1024 map) 9 cm, software 9 cm
-        mapSize: { desktop: 2048, mobile: 1024, software: 1024 } as Record<RenderTier, number>,
-        // The covered square is pushed ahead in the view direction as far as
-        // it can while it still covers these points around the car (meters
-        // forward, meters to the side), where the chase camera sees the ground
-        // right next to the car.
-        mustCover: [[-15, 20], [5, 32]] as [number, number][],
-        lookAhead: { min: 10, max: 90 },
-        // Shadows fade out over this part of the map towards its border, so
-        // the end of the covered area is a soft falloff, not a hard line.
-        edgeFade: 0.12,
-        // Distance of the light from the covered center along the sun
-        // direction: far enough for the tallest buildings (26 m) at the low sun
-        distance: 240,
-        near: 1,
-        far: 480,
-        bias: -0.0004,
-        normalBias: 0.035
-    },
     contactShadow: {
-        opacity: 0.7,
+        opacity: 0.8,
         // Footprint growth over the car's body
-        spread: 1.5,
-        color: 0x1d130c
+        spread: 1.42,
+        color: 0x0b0a0a
     }
 };
 
-// Shadow camera basis (recomputed whenever the active map's sun direction changes)
-const _up = new THREE.Vector3(0, 1, 0);
-const _lightX = new THREE.Vector3();
-const _lightY = new THREE.Vector3();
-function updateLightBasis(): void {
-    const dir = WORLD_UNIFORMS.uSunDir.value;
-    _lightX.crossVectors(_up, dir);
-    if (_lightX.lengthSq() < 1e-6) _lightX.set(1, 0, 0);
-    else _lightX.normalize();
-    _lightY.crossVectors(dir, _lightX);
-}
-updateLightBasis();
-
-let sun: THREE.DirectionalLight | null = null;
+let shadows: KeyShadows | null = null;
 let hemi: THREE.HemisphereLight | null = null;
-let skyHandle: Sky | null = null;
-let skyDome: THREE.Mesh | null = null;
+let sky: Sky | null = null;
 let activeScene: THREE.Scene | null = null;
 let activeRenderer: THREE.WebGLRenderer | null = null;
-let shadowHalfExtent = 0;
-let shadowTexel = 0;
+let activeSpec: MapAtmosphereSpec = MAP_REGISTRY[DEFAULT_MAP_ID].atmosphere;
 let renderTier: RenderTier = 'desktop';
-let skyReady: Promise<void> = Promise.resolve();
+let resolveSkyReady: () => void = () => {};
+const skyReady = new Promise<void>(resolve => { resolveSkyReady = resolve; });
+let serverTick: () => number | null = () => null;
+let fixedClock: number | null = null;
 
 const _focus = new THREE.Vector3();
 const _viewDirection = new THREE.Vector3();
-const _side = new THREE.Vector3();
-const _snapped = new THREE.Vector3();
 
-/**
- * Applies a map's atmosphere to live lighting, fog, sky, and shadow basis.
- * Works both with explicit context (from server-ui / tests) and with the
- * renderer/scene/lights set up by setupLighting().
- */
-export function applyMapAtmosphere(spec: MapAtmosphereSpec, ctx?: Partial<AtmosphereContext>): void {
-    const scene = ctx?.scene ?? activeScene;
-    if (scene) {
-        applyAtmosphereUniforms(spec, {
-            scene,
-            sun: ctx?.sun ?? sun ?? undefined,
-            hemi: ctx?.hemi ?? hemi ?? undefined,
-            renderer: ctx?.renderer ?? activeRenderer ?? undefined,
-            sky: ctx?.sky ?? skyHandle ?? undefined
-        });
-    } else {
-        applyAtmosphereUniforms(spec);
-    }
-    updateLightBasis();
-    if (sun) placeSun(_focus);
+/** Where the time of day comes from: the room's tick on the server, null while unknown (main.ts). */
+export function setTickSource(source: () => number | null): void {
+    serverTick = source;
+}
+
+/** Holds the clock at an hour (0..24) for screenshots and tests; null lets it go on. */
+export function setTimeOfDay(clock: number | null): void {
+    fixedClock = clock;
+}
+
+/** The clock the scene is lit for: 6 sunrise, 12 noon, 18 sunset. */
+export function timeOfDay(): number {
+    if (fixedClock !== null) return fixedClock;
+    // The menu shows its map at the map's own hour
+    return roomClock(state.inMenu ? undefined : state.room?.kind, serverTick(), activeSpec.hour);
+}
+
+/** Lights the scene for a map: its air, its sun's path, its haze. */
+export function applyMapAtmosphere(spec: MapAtmosphereSpec): void {
+    activeSpec = spec;
+    applyHaze(spec);
+    sky?.setMap(spec);
+    shadows?.invalidate();
+    updateLight();
+    if (sky) resolveSkyReady();
 }
 
 /** The render tier the lighting (and the world materials) were set up for. */
@@ -118,7 +76,7 @@ export function lightingTier(): RenderTier {
     return renderTier;
 }
 
-/** Resolves once the sky HDRIs are loaded and the environment map is final. */
+/** Resolves once the first map's sky and its environment map are drawn. */
 export function whenSkyReady(): Promise<void> {
     return skyReady;
 }
@@ -129,15 +87,13 @@ export function whenSkyReady(): Promise<void> {
  */
 export function setupLighting(scene: THREE.Scene, renderer: THREE.WebGLRenderer): void {
     renderer.outputColorSpace = THREE.SRGBColorSpace;
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMapping = THREE.AgXToneMapping;
     renderer.toneMappingExposure = LOOK.exposure;
     const tier = renderTier = detectRenderTier(renderer);
     // Some phone GPUs crash on the shadow pass (effects/renderQuality.ts)
-    renderer.shadowMap.enabled = LIGHTING.shadow.enabled[tier] && shadowMapAllowed(glRendererName(renderer.getContext()));
+    renderer.shadowMap.enabled = SHADOWS.enabled[tier] && shadowMapAllowed(glRendererName(renderer.getContext()));
     // One filter for every tier (three r186 has no PCFSoftShadowMap): PCF
-    // with the smooth 3 x 3 kernel of patchShadowFilter. Its nine hardware
-    // lookups cost less than the 17 of r160's PCFShadowMap the software tier
-    // used before.
+    // with the smooth 3 x 3 kernel of patchShadowFilter
     renderer.shadowMap.type = THREE.PCFShadowMap;
     // Shader chunk patches, before any material compiles
     installGrade();
@@ -151,71 +107,66 @@ export function setupLighting(scene: THREE.Scene, renderer: THREE.WebGLRenderer)
     noise.colorSpace = THREE.NoColorSpace;
     WORLD_UNIFORMS.uNoise.value = noise;
 
-    scene.background = new THREE.Color().setRGB(...LOOK.fogColor);
+    scene.background = new THREE.Color();
     scene.fog = createSceneFog();
     // Software WebGL renders without the environment map: sampling it in
     // every lit pixel costs a CPU rasterizer about a quarter of its frame
-    // rate. A hemisphere fill in the sky's colors takes over. Phones render
-    // it from the procedural sky without the 2.7 MB of HDRIs.
+    // rate. A hemisphere light in the sky's colors takes over.
     const useEnvironment = tier !== 'software';
     activeScene = scene;
     activeRenderer = renderer;
-    const sky = createSky(renderer, scene, {
-        environment: useEnvironment,
-        hdri: tier === 'desktop',
-        simple: tier === 'software',
-        beforeEnvironment: whenWorldTextureLoaded('generated/world_noise')
-    });
-    skyHandle = sky;
-    skyDome = sky.dome;
-    skyReady = sky.ready;
+    sky = new Sky(renderer, scene, { environment: useEnvironment, simple: tier === 'software', rich: tier === 'desktop' });
     hemi = null;
     if (!useEnvironment) {
-        hemi = new THREE.HemisphereLight(LOOK.hemiSky, LOOK.hemiGround, LOOK.hemiIntensity);
+        hemi = new THREE.HemisphereLight();
         scene.add(hemi);
     }
-
-    const shadow = LIGHTING.shadow;
-    shadowHalfExtent = shadow.halfExtent[tier];
-    const mapSize = shadow.mapSize[tier];
-    sun = new THREE.DirectionalLight(LOOK.sunColor, LOOK.sunIntensity);
-    sun.castShadow = renderer.shadowMap.enabled;
-    sun.shadow.mapSize.set(mapSize, mapSize);
-    const camera = sun.shadow.camera;
-    camera.left = -shadowHalfExtent;
-    camera.right = shadowHalfExtent;
-    camera.top = shadowHalfExtent;
-    camera.bottom = -shadowHalfExtent;
-    camera.near = shadow.near;
-    camera.far = shadow.far;
-    camera.updateProjectionMatrix();
-    sun.shadow.bias = shadow.bias;
-    sun.shadow.normalBias = shadow.normalBias;
-    shadowTexel = (2 * shadowHalfExtent) / mapSize;
-    scene.add(sun);
-    scene.add(sun.target);
-    placeSun(_focus.set(0, 0, 0));
-
+    shadows = new KeyShadows(scene, tier, renderer.shadowMap.enabled, carGroups);
+    renderer.domElement.addEventListener('webglcontextrestored', () => shadows?.invalidate());
+    const { onAfterRender } = scene;
+    scene.onAfterRender = (...args) => {
+        shadows?.endFrame();
+        onAfterRender.apply(scene, args);
+    };
     initContactShadows(scene);
+    applyMapAtmosphere(activeSpec);
+}
+
+// Everything that drives: the own car, the other players', dummies
+function* cars(): Generator<any> {
+    if (state.bulli) yield state.bulli;
+    for (const id in state.remotePlayers) yield state.remotePlayers[id];
+    // Sandbox dummies (?sandbox=1), traffic and showroom cars
+    yield* gameHooks.extraModels;
+}
+function* carGroups(): Generator<THREE.Object3D> {
+    for (const car of cars()) if (car?.group) yield car.group;
+}
+
+function updateLight(): void {
+    const now = sky?.update(timeOfDay(), fixedClock === null && !state.inMenu && state.room?.kind === 'freeroam');
+    if (!now || !activeScene || !shadows) return;
+    applyLight(now.key, now.a, now.b, now.t, {
+        scene: activeScene, sun: shadows.light, hemi: hemi ?? undefined, renderer: activeRenderer ?? undefined
+    });
 }
 
 /**
- * Per-frame update before rendering: sky dome and shadow camera follow the
- * view, contact shadows follow the cars.
+ * Per-frame update before rendering: the time of day, sky dome and shadow
+ * maps follow the view, contact shadows follow the cars.
  */
 export function updateLighting(): void {
     const camera = state.camera;
-    if (!camera || !sun) return;
-    if (skyDome) updateSkyDome(skyDome, camera);
+    if (!camera || !shadows) return;
+    updateLight();
+    if (sky) updateSkyDome(sky.dome, camera);
 
     if (state.bulli) _focus.copy(state.bulli.group.position);
     else _focus.copy(camera.position).setY(0);
     camera.getWorldDirection(_viewDirection).setY(0);
-    if (_viewDirection.lengthSq() > 1e-6) {
-        _viewDirection.normalize();
-        _focus.addScaledVector(_viewDirection, shadowLookAhead(_viewDirection));
-    }
-    placeSun(_focus);
+    const level = _viewDirection.lengthSq() > 1e-6;
+    if (level) _viewDirection.normalize();
+    shadows.place(_focus, level ? _viewDirection : null, performance.now());
 
     updateCars();
 }
@@ -223,128 +174,11 @@ export function updateLighting(): void {
 /**
  * Re-centers sky dome and shadows on a camera that was moved after
  * updateLighting() ran (fixed screenshot views, see e2eHook.ts): the dome on
- * the camera, the shadow map on `focus`.
+ * the camera, the shadow maps on `focus`.
  */
 export function focusLightingOn(camera: THREE.Camera, focus: THREE.Vector3): void {
-    if (skyDome) updateSkyDome(skyDome, camera);
-    placeSun(_focus.copy(focus));
-}
-
-// How far to push the shadow square ahead of the car in `view` (horizontal,
-// unit length). Along the sun direction the square covers much more ground
-// than across it, so the push depends on the angle between view and sun: when
-// driving across the sun it stays small, when driving towards or away from the
-// sun the covered area reaches far ahead. Every mustCover point has to stay
-// inside the square, which bounds the push from above.
-function shadowLookAhead(view: THREE.Vector3): number {
-    const { mustCover, lookAhead } = LIGHTING.shadow;
-    _side.set(-view.z, 0, view.x);
-    const viewX = view.dot(_lightX);
-    const viewY = view.dot(_lightY);
-    let limit = lookAhead.max;
-    for (const [forward, sideways] of mustCover) {
-        for (const sign of [-1, 1]) {
-            // Light-space position of the point relative to the car
-            const px = forward * viewX + sign * sideways * _side.dot(_lightX);
-            const py = forward * viewY + sign * sideways * _side.dot(_lightY);
-            // Inside while |p - d * view| <= halfExtent on both axes
-            if (viewX > 1e-4) limit = Math.min(limit, (px + shadowHalfExtent) / viewX);
-            else if (viewX < -1e-4) limit = Math.min(limit, (px - shadowHalfExtent) / viewX);
-            if (viewY > 1e-4) limit = Math.min(limit, (py + shadowHalfExtent) / viewY);
-            else if (viewY < -1e-4) limit = Math.min(limit, (py - shadowHalfExtent) / viewY);
-        }
-    }
-    return Math.max(lookAhead.min, limit);
-}
-
-// Moves sun and shadow camera over `focus`, snapped to whole shadow texels in
-// the light's view plane, so static shadow edges do not crawl as the car moves.
-function placeSun(focus: THREE.Vector3): void {
-    if (!sun) return;
-    const sunDir = WORLD_UNIFORMS.uSunDir.value;
-    const x = Math.round(focus.dot(_lightX) / shadowTexel) * shadowTexel;
-    const y = Math.round(focus.dot(_lightY) / shadowTexel) * shadowTexel;
-    const z = focus.dot(sunDir);
-    _snapped.copy(_lightX).multiplyScalar(x)
-        .addScaledVector(_lightY, y)
-        .addScaledVector(sunDir, z);
-    sun.target.position.copy(_snapped);
-    sun.position.copy(_snapped).addScaledVector(sunDir, LIGHTING.shadow.distance);
-    sun.target.updateMatrixWorld();
-}
-
-// --- Shadow lookup --------------------------------------------------------------
-
-const SHADOW_PATCH_MARKER = '// bulli: shadow edge fade';
-
-/**
- * Two changes to three's lookup of the directional (sun) shadow, patched into
- * the shared lights chunk before any material compiles:
- * - Shadows fade out towards the border of the shadow map instead of ending
- *   at a hard line (the only shadow-casting light is the sun).
- * - Materials that define BULLI_GRAZING_SHADOW_FADE (the terrain) drop the
- *   shadow where the sun only grazes the surface, and fade it out with
- *   distance. The terrain casts no shadow itself, so without this, tree
- *   shadows on slopes facing away from the low sun become long, dark streaks
- *   on otherwise lit grass, and on distant, hazy hills they look like dark
- *   tree silhouettes hanging in the air.
- * Both work on the result of getShadow() at its call site, so they do not
- * depend on the filter (PCF, VSM, basic) that three compiles for it.
- */
-export function patchShadowChunks(): boolean {
-    const chunks = THREE.ShaderChunk as unknown as Record<string, string>;
-    if (chunks.lights_fragment_begin.includes(SHADOW_PATCH_MARKER)) return true;
-
-    const directional = 'directLight.color *= ( directLight.visible && receiveShadow ) ? getShadow( directionalShadowMap[ i ], directionalLightShadow.shadowMapSize, directionalLightShadow.shadowIntensity, directionalLightShadow.shadowBias, directionalLightShadow.shadowRadius, vDirectionalShadowCoord[ i ] ) : 1.0;';
-    if (!chunks.lights_fragment_begin.includes(directional)) {
-        console.warn('lighting: shadow chunk changed, shadow edge and grazing fade disabled');
-        return false;
-    }
-    chunks.lights_fragment_begin = chunks.lights_fragment_begin.replace(
-        directional,
-        /* glsl */`{
-			${SHADOW_PATCH_MARKER}
-			float bulliShadow = ( directLight.visible && receiveShadow ) ? getShadow( directionalShadowMap[ i ], directionalLightShadow.shadowMapSize, directionalLightShadow.shadowIntensity, directionalLightShadow.shadowBias, directionalLightShadow.shadowRadius, vDirectionalShadowCoord[ i ] ) : 1.0;
-			vec2 bulliShadowUv = vDirectionalShadowCoord[ i ].xy / vDirectionalShadowCoord[ i ].w;
-			vec2 bulliShadowEdge = min( bulliShadowUv, 1.0 - bulliShadowUv );
-			bulliShadow = mix( 1.0, bulliShadow, smoothstep( 0.0, ${LIGHTING.shadow.edgeFade.toFixed(3)}, min( bulliShadowEdge.x, bulliShadowEdge.y ) ) );
-			#ifdef BULLI_GRAZING_SHADOW_FADE
-			bulliShadow = mix( 1.0, bulliShadow, smoothstep( 0.05, 0.3, dot( geometryNormal, directLight.direction ) ) );
-			bulliShadow = mix( bulliShadow, 1.0, smoothstep( ${LIGHTING.terrainShadowFade.start.toFixed(1)}, ${LIGHTING.terrainShadowFade.end.toFixed(1)}, length( vViewPosition ) ) );
-			#endif
-			directLight.color *= bulliShadow;
-		}`
-    );
-    return true;
-}
-
-const SHADOW_FILTER_MARKER = '// bulli: 3x3 PCF';
-
-/**
- * Replaces the five taps of three's PCF (a Vogel disk rotated per pixel by
- * interleaved gradient noise) with a 3 x 3 grid of hardware-filtered
- * lookups one texel apart. That is the penumbra of r160's PCFSoftShadowMap
- * the look was tuned on: smooth, where the rotated disk leaves a grainy
- * dither along every shadow edge (there is no temporal filter to hide it).
- */
-export function patchShadowFilter(): boolean {
-    const chunks = THREE.ShaderChunk as unknown as Record<string, string>;
-    if (chunks.shadowmap_pars_fragment.includes(SHADOW_FILTER_MARKER)) return true;
-    // The sampling expression of getShadow() in the PCF branch
-    const vogel = /shadow = \(\s*texture\( shadowMap, vec3\( shadowCoord\.xy \+ vogelDiskSample\( 0, 5, phi \) \* radius, shadowCoord\.z \) \)[\s\S]*?\) \* 0\.2;/;
-    if (!vogel.test(chunks.shadowmap_pars_fragment)) {
-        console.warn('lighting: PCF shadow chunk changed, shadow filter not patched');
-        return false;
-    }
-    chunks.shadowmap_pars_fragment = chunks.shadowmap_pars_fragment.replace(vogel, /* glsl */`${SHADOW_FILTER_MARKER}
-				shadow = 0.0;
-				for ( int bx = - 1; bx <= 1; bx ++ ) {
-					for ( int by = - 1; by <= 1; by ++ ) {
-						shadow += texture( shadowMap, vec3( shadowCoord.xy + vec2( float( bx ), float( by ) ) * texelSize * shadowRadius, shadowCoord.z ) );
-					}
-				}
-				shadow *= 1.0 / 9.0;`);
-    return true;
+    if (sky) updateSkyDome(sky.dome, camera);
+    shadows?.place(_focus.copy(focus), null, performance.now());
 }
 
 // --- Reflection direction ------------------------------------------------------
@@ -559,10 +393,7 @@ function updateCars(): void {
         if (shield) applyShieldRim(shield.material as THREE.Material);
         if (contactShadows && count < MAX_CONTACT_SHADOWS && writeContactShadow(count, car)) count++;
     };
-    visit(state.bulli);
-    for (const id in state.remotePlayers) visit(state.remotePlayers[id]);
-    // Sandbox dummies (?sandbox=1)
-    for (const model of gameHooks.extraModels) visit(model);
+    for (const car of cars()) visit(car);
 
     if (!contactShadows) return;
     contactShadows.count = count;

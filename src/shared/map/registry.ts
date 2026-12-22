@@ -5,6 +5,7 @@
 import {
     ALPEN_PASS_TRACK_IDS, BULLI_BAY_TRACK_IDS, LOGGE_FORGE_TRACK_IDS, STUNT_FORGE_TRACK_IDS, type TrackId
 } from '../race/types.js';
+import type { SunPath } from './daylight.js';
 import { BULLI_BAY_GRID, type GridSpec } from './heightfield.js';
 
 export const MAP_IDS = ['bulli-bay', 'alpen-pass', 'stunt-forge', 'logge-forge'] as const;
@@ -62,23 +63,37 @@ export const MAP_GRIDS: Readonly<Record<MapId, GridSpec>> = {
     'logge-forge': LOGGE_FORGE_GRID
 };
 
+/**
+ * The light and the air of a map (client only, render/look.ts). Sun color,
+ * sky, haze color and shadow light all follow from these by the scattering
+ * model in render/atmosphere.ts, so a map sets causes, not colors.
+ */
 export interface MapAtmosphereSpec {
     biome: 'coastal' | 'alpine' | 'quarry' | 'forge';
-    hdri: string;
-    sunAzimuth: number;
-    sunElevation: number;
-    sunColor: number;
-    sunIntensity: number;
-    exposure: number;
-    hemiSky: number;
-    hemiGround: number;
-    hemiIntensity: number;
-    fogColor: number;
-    fogNear: number;
-    fogFar: number;
-    skyZenith: number;
-    skyHorizon: number;
-    skyGlow: number;
+    // The sun's path over the map and the clock of rooms with a fixed time
+    // (Race, Party, the menu): map/daylight.ts, 6 sunrise, 12 noon, 18 sunset
+    sunPath: SunPath;
+    hour: number;
+    air: {
+        // Against sea level air on a clear day (1): thin air is deeper blue
+        rayleigh: number;
+        // Haze and dust against a clear day (1), and the dust's color
+        haze: number;
+        hazeTint: readonly [number, number, number];
+        // Ozone against the normal layer (1): the violet of the dusk
+        ozone: number;
+    };
+    // Haze over the ground: distance after which 63 % of the view is haze
+    // (m), where it starts (m), its thinning with height (1/m), its maximum
+    hazeLength: number;
+    hazeStart: number;
+    hazeFalloff: number;
+    hazeMax: number;
+    // Sky covered by cumulus (0..1) and by thin high cloud (0..1)
+    clouds: number;
+    cirrus: number;
+    // Mean linear albedo of the ground: the light from below
+    groundAlbedo: readonly [number, number, number];
     waterColor: number;
     waterDeepColor: number;
     hasSea: boolean;
@@ -120,21 +135,17 @@ export const MAP_REGISTRY: Readonly<Record<MapId, MapDescriptor>> = {
         showroomSpot: { x: -350, z: -17, yaw: 1.5708 },
         atmosphere: {
             biome: 'coastal',
-            hdri: '/textures/hdri/qwantani_sunset_puresky_1k.hdr',
-            sunAzimuth: 285,
-            sunElevation: 17,
-            sunColor: 0xffe0b8,
-            sunIntensity: 3.2,
-            exposure: 0.95,
-            hemiSky: 0xffe3c6,
-            hemiGround: 0x947258,
-            hemiIntensity: 0.6,
-            fogColor: 0xffc9a0,
-            fogNear: 120,
-            fogFar: 620,
-            skyZenith: 0x4a78b8,
-            skyHorizon: 0xffc9a0,
-            skyGlow: 0xffb070,
+            // Spring on the Pacific: the sun sets due west over the sea
+            sunPath: { latitude: 34, declination: 4 },
+            hour: 15,
+            air: { rayleigh: 1, haze: 1.6, hazeTint: [1, 1, 1], ozone: 1 },
+            hazeLength: 4000,
+            hazeStart: 60,
+            hazeFalloff: 0.005,
+            hazeMax: 0.8,
+            clouds: 0.36,
+            cirrus: 0.45,
+            groundAlbedo: [0.24, 0.22, 0.18],
             waterColor: 0x1e6f8c,
             waterDeepColor: 0x0c344a,
             hasSea: true,
@@ -157,21 +168,17 @@ export const MAP_REGISTRY: Readonly<Record<MapId, MapDescriptor>> = {
         showroomSpot: { x: -320, z: 460, yaw: 0.4 },
         atmosphere: {
             biome: 'alpine',
-            hdri: '/textures/hdri/victoria_sunset_1k.hdr',
-            sunAzimuth: 135,
-            sunElevation: 24,
-            sunColor: 0xfff0dc,
-            sunIntensity: 3.4,
-            exposure: 1.0,
-            hemiSky: 0xcbe4ff,
-            hemiGround: 0x8ea2b8,
-            hemiIntensity: 0.72,
-            fogColor: 0xd9e8f6,
-            fogNear: 150,
-            fogFar: 740,
-            skyZenith: 0x28569c,
-            skyHorizon: 0xead8d0,
-            skyGlow: 0xffcf9e,
+            // A clear morning at the end of the ski season
+            sunPath: { latitude: 46.5, declination: -4 },
+            hour: 9,
+            air: { rayleigh: 0.85, haze: 0.6, hazeTint: [1, 1, 1], ozone: 1.1 },
+            hazeLength: 5200,
+            hazeStart: 90,
+            hazeFalloff: 0.003,
+            hazeMax: 0.72,
+            clouds: 0.42,
+            cirrus: 0.5,
+            groundAlbedo: [0.34, 0.36, 0.38],
             waterColor: 0x3b7fa8,
             waterDeepColor: 0x1b3f5e,
             hasSea: false,
@@ -194,21 +201,17 @@ export const MAP_REGISTRY: Readonly<Record<MapId, MapDescriptor>> = {
         showroomSpot: { x: 0, z: -130, yaw: 0 },
         atmosphere: {
             biome: 'quarry',
-            hdri: '/textures/hdri/qwantani_sunset_puresky_1k.hdr',
-            sunAzimuth: 245,
-            sunElevation: 26,
-            sunColor: 0xffe2ad,
-            sunIntensity: 3.5,
-            exposure: 0.98,
-            hemiSky: 0xffe6c0,
-            hemiGround: 0xa67850,
-            hemiIntensity: 0.62,
-            fogColor: 0xe8c79b,
-            fogNear: 110,
-            fogFar: 560,
-            skyZenith: 0x3f6fa6,
-            skyHorizon: 0xecc99a,
-            skyGlow: 0xffb362,
+            // Dust in the air of a dry afternoon
+            sunPath: { latitude: 40, declination: 8 },
+            hour: 15.4,
+            air: { rayleigh: 1, haze: 3.4, hazeTint: [1.04, 0.96, 0.8], ozone: 1 },
+            hazeLength: 2500,
+            hazeStart: 60,
+            hazeFalloff: 0.006,
+            hazeMax: 0.8,
+            clouds: 0.26,
+            cirrus: 0.6,
+            groundAlbedo: [0.34, 0.26, 0.19],
             waterColor: 0x4b747d,
             waterDeepColor: 0x2a454d,
             hasSea: false,
@@ -232,21 +235,17 @@ export const MAP_REGISTRY: Readonly<Record<MapId, MapDescriptor>> = {
         showroomSpot: { x: 0, z: 58, yaw: Math.PI },
         atmosphere: {
             biome: 'forge',
-            hdri: '/textures/hdri/victoria_sunset_1k.hdr',
-            sunAzimuth: 295,
-            sunElevation: 14,
-            sunColor: 0xffb673,
-            sunIntensity: 3.0,
-            exposure: 0.96,
-            hemiSky: 0x9b92c7,
-            hemiGround: 0x5c3c2e,
-            hemiIntensity: 0.65,
-            fogColor: 0x382a3d,
-            fogNear: 140,
-            fogFar: 680,
-            skyZenith: 0x1a1530,
-            skyHorizon: 0xf2600c,
-            skyGlow: 0xffb347,
+            // A long summer evening over the island
+            sunPath: { latitude: 48, declination: 14 },
+            hour: 16.7,
+            air: { rayleigh: 1, haze: 2.4, hazeTint: [1.04, 0.97, 0.88], ozone: 1.7 },
+            hazeLength: 2900,
+            hazeStart: 70,
+            hazeFalloff: 0.005,
+            hazeMax: 0.8,
+            clouds: 0.46,
+            cirrus: 0.7,
+            groundAlbedo: [0.2, 0.18, 0.13],
             waterColor: 0x1d3f59,
             waterDeepColor: 0x0b1a29,
             hasSea: true,

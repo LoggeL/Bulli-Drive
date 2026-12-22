@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { createSky } from '../../src/client/render/sky.js';
+import { MAP_REGISTRY } from '../../src/shared/map/registry.js';
+import { Sky } from '../../src/client/render/sky.js';
 import { createPalms, palmStats, updatePalms, type PalmSpot } from '../../src/client/world/palms.js';
 import { createWorldMaterials } from '../../src/client/world/materials.js';
 
@@ -60,34 +61,71 @@ describe('the sky after a lost context', () => {
         return { targets, factory };
     }
 
-    it('renders the environment map again on the restored context', async () => {
+    // Bulli Bay in a race: one stage of the day, one environment map
+    const { atmosphere } = MAP_REGISTRY['bulli-bay'];
+
+    it('renders the environment map again on the restored context', () => {
         const renderer = fakeRenderer();
         const scene = new THREE.Scene();
         const pmrem = pmremFake();
-        const sky = createSky(renderer as unknown as THREE.WebGLRenderer, scene,
-            { environment: true, hdri: false, simple: false, beforeEnvironment: Promise.resolve(), pmrem: pmrem.factory });
-        await sky.ready;
-        // Built at once and again with the final inputs; the first one is freed
-        expect(pmrem.targets).toHaveLength(2);
-        expect(pmrem.targets[0].disposed).toBe(true);
-        expect(scene.environment).toBe(pmrem.targets[1].texture);
+        const sky = new Sky(renderer as unknown as THREE.WebGLRenderer, scene,
+            { environment: true, simple: false, rich: true, pmrem: pmrem.factory });
+        sky.setMap(atmosphere);
+        sky.update(atmosphere.hour, false);
+        expect(pmrem.targets).toHaveLength(1);
+        const before = scene.environment;
+        expect(before).not.toBeNull();
+        // The clock stands: nothing is drawn again
+        const drawn = renderer.renders;
+        sky.update(atmosphere.hour, false);
+        expect(renderer.renders).toBe(drawn);
 
         fire(renderer, 'webglcontextrestored');
-        expect(pmrem.targets).toHaveLength(3);
-        expect(scene.environment).toBe(pmrem.targets[2].texture);
+        // The cloud noise at once, the light with the next frame
+        expect(renderer.renders).toBe(drawn + 1);
+        sky.update(atmosphere.hour, false);
+        expect(pmrem.targets).toHaveLength(2);
+        expect(pmrem.targets[0].disposed).toBe(true);
+        expect(scene.environment).not.toBeNull();
+        expect(scene.environment).not.toBe(before);
         expect(scene.getObjectByName('sky-dome')).toBeDefined();
     });
 
-    it('has no environment map on the software tier, also after a restore', async () => {
+    it('has no environment map on the software tier, also after a restore', () => {
         const renderer = fakeRenderer();
         const scene = new THREE.Scene();
         const pmrem = pmremFake();
-        const sky = createSky(renderer as unknown as THREE.WebGLRenderer, scene,
-            { environment: false, hdri: false, simple: true, beforeEnvironment: Promise.resolve(), pmrem: pmrem.factory });
-        await sky.ready;
+        const sky = new Sky(renderer as unknown as THREE.WebGLRenderer, scene,
+            { environment: false, simple: true, rich: false, pmrem: pmrem.factory });
+        sky.setMap(atmosphere);
+        sky.update(atmosphere.hour, false);
         fire(renderer, 'webglcontextrestored');
+        expect(sky.update(atmosphere.hour, false)).not.toBeNull();
         expect(pmrem.targets).toHaveLength(0);
         expect(scene.environment).toBeNull();
+    });
+
+    it('has the next stage of the running day ready before the clock gets there', () => {
+        const renderer = fakeRenderer();
+        const scene = new THREE.Scene();
+        const pmrem = pmremFake();
+        const sky = new Sky(renderer as unknown as THREE.WebGLRenderer, scene,
+            { environment: true, simple: false, rich: true, pmrem: pmrem.factory });
+        sky.setMap(atmosphere);
+        // Stages at 14 and 15.2, then 16.2
+        sky.update(14.5, true);
+        expect(pmrem.targets).toHaveLength(2);
+        const texture = scene.environment;
+        for (let frame = 0; frame < 60; frame++) sky.update(14.5 + frame / 1e4, true);
+        expect(pmrem.targets).toHaveLength(3);
+        // Over the border: no new map is built in that frame, the old one is
+        // freed, and the materials keep their texture
+        const now = sky.update(15.21, true)!;
+        expect([now.a.clock, now.b.clock]).toEqual([15.2, 16.2]);
+        expect(pmrem.targets).toHaveLength(3);
+        expect(pmrem.targets[0].disposed).toBe(true);
+        expect(pmrem.targets[1].disposed).toBe(false);
+        expect(scene.environment).toBe(texture);
     });
 });
 

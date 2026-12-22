@@ -1,24 +1,21 @@
 import { describe, expect, it } from 'vitest';
-import { LOOK, SUN_DIRECTION } from '../../src/client/render/look.js';
+import { SUN_DIRECTION } from '../../src/client/render/look.js';
 
-// The client's sun is the map's (map.json lighting, docs/phase-3-design.md
-// A38): the evening sun over the Pacific, west-north-west at 17°.
+// The sun of the client's look before any map is applied: Bulli Bay at its
+// fixed hour (registry.ts: 34° north, declination 4°, clock 15). It used to
+// be the evening sun of map.json at 17°; the light now follows the time of
+// day (shared/map/daylight.ts), which gives every map its own sun path.
 
 describe('the sun of the look', () => {
-    it('stands where map.json puts it: compass 285°, 17° up', () => {
-        expect(LOOK.sunElevation).toBe(17);
-        // Compass 285° is look azimuth 180 - 285 = -105 = 255
-        expect(LOOK.sunAzimuth).toBe(255);
-        // By hand: (sin 285° cos 17°, sin 17°, -cos 285° cos 17°)
-        // = (-0.96593 · 0.95630, 0.29237, -0.25882 · 0.95630)
-        expect(SUN_DIRECTION.x).toBeCloseTo(-0.92372, 4);
-        expect(SUN_DIRECTION.y).toBeCloseTo(0.29237, 4);
-        expect(SUN_DIRECTION.z).toBeCloseTo(-0.24751, 4);
-    });
-
-    it('sets over the sea: west (-x) of the town, a little to the north', () => {
-        expect(SUN_DIRECTION.x).toBeLessThan(0);
-        expect(Math.abs(SUN_DIRECTION.x)).toBeGreaterThan(Math.abs(SUN_DIRECTION.z) * 3);
-        expect(SUN_DIRECTION.z).toBeLessThan(0);
+    it('stands where the sun path puts it at three in the afternoon', () => {
+        // By hand: the sun sets at the hour angle acos(-tan 34° tan 4°)
+        // = 92.704°, half of it is 46.352°.
+        // up    = sin 34° sin 4° + cos 34° cos 4° cos 46.352° = 0.60980
+        // west  = cos 4° sin 46.352° = 0.72178
+        // south = sin 34° cos 4° cos 46.352° - cos 34° sin 4° = 0.32723
+        // (+x is east, +z is south)
+        expect(SUN_DIRECTION.x).toBeCloseTo(-0.7218, 3);
+        expect(SUN_DIRECTION.y).toBeCloseTo(0.6098, 3);
+        expect(SUN_DIRECTION.z).toBeCloseTo(0.3272, 3);
     });
 });
