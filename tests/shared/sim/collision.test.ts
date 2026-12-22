@@ -6,7 +6,7 @@ import type { CarClassId, SimCar } from '../../../src/shared/sim/types.js';
 import { CAR_CLASS_IDS } from '../../../src/shared/sim/vehicleClasses.js';
 import { stepVehicle } from '../../../src/shared/sim/world.js';
 import type { ColliderInput, SimWorld } from '../../../src/shared/world/colliders.js';
-import { DEG, drive, launch, spawnCar, speedOf } from './helpers.js';
+import { axesOf, DEG, drive, launch, spawnCar, speedOf } from './helpers.js';
 
 // Car against the static world (docs/phase-1a-design.md, 7.3 and 14.5)
 
@@ -45,7 +45,8 @@ describe('v2 wall response', () => {
         drive(car, world, 30, {}, () => {
             if (car.events.wallImpact > 0) {
                 hits++;
-                expect(car.state.vz).toBeCloseTo(0, 9);
+                // Dead stop, but for the car rocking on its springs
+                expect(Math.abs(car.state.vz)).toBeLessThan(0.5);
             }
         });
         // The shield still collides: it hit the wall and stayed in front of it
@@ -100,12 +101,12 @@ describe('v2 wall response', () => {
         drive(grounded, world, 60, { throttle: 255 });
         expect(grounded.state.z).toBeLessThan(15);
 
-        // Thrown up at 11 m/s about 10 m before the bench it clears it (apex
-        // 121 / 40 = 3.0 m, the old jump's), the lamp not
+        // Thrown up at 8.5 m/s about 10 m before the bench it clears it (apex
+        // 72 / 19.6 = 3.7 m), the lamp not
         const jumper = spawnCar(world, 'a', 'bulli', 0, 0, 0, 20);
         let maxZ = 0;
         drive(jumper, world, 120, tick => {
-            if (tick === 12) launch(jumper, 11);
+            if (tick === 12) launch(jumper, 8.5);
             return { throttle: 255 };
         }, () => {
             maxZ = Math.max(maxZ, jumper.state.z);
@@ -115,27 +116,28 @@ describe('v2 wall response', () => {
     });
 
     it('lands on top of a low collider instead of being pushed off sideways', () => {
-        const world = createFlatWorld([{ kind: 'circle', x: 0, z: 0, r: 1.7, top: 1.2 }]);
+        const world = createFlatWorld([{ kind: 'circle', x: 0, z: 0, r: 2.6, top: 1.2 }]);
         const car = spawnCar(world, 'a', 'bulli', 0.3, 0, 0);
         car.state.y = 3;
         car.state.grounded = false;
-        drive(car, world, 60, {});
-        expect(car.state.grounded).toBe(true);
-        expect(car.state.y).toBe(1.2);
-        expect(car.state.x).toBe(0.3);
-        expect(car.state.z).toBe(0);
+        // The bench is wider than the car: all four wheels find it
+        drive(car, world, 240, {});
+        expect(car.state.y).toBeGreaterThan(1.2 - 0.3);
+        expect(Math.hypot(car.state.x - 0.3, car.state.z)).toBeLessThan(0.5);
     });
 
     it('drives off the top of a low collider and drops down without a sideways jump', () => {
         const world = createFlatWorld([{ kind: 'circle', x: 0, z: 0, r: 5, top: 1.5 }]);
         const car = spawnCar(world, 'a', 'bulli', 0, 0, 0);
         car.state.y = 1.5;
-        let lastZ = car.state.z, maxStep = 0;
+        // The centre of gravity (the pose point under it swings as it tips over the edge)
+        const centre = () => car.state.z + axesOf(car.state).u[2] * car.params.cgHeight;
+        let lastZ = centre(), maxStep = 0;
         drive(car, world, 150, { throttle: 255 }, () => {
-            maxStep = Math.max(maxStep, Math.abs(car.state.x), car.state.z - lastZ - speedOf(car) * DT);
-            lastZ = car.state.z;
+            maxStep = Math.max(maxStep, Math.abs(car.state.x), centre() - lastZ - speedOf(car) * DT);
+            lastZ = centre();
         });
-        expect(car.state.y).toBe(0);
+        expect(Math.abs(car.state.y)).toBeLessThan(0.1);
         expect(car.state.z).toBeGreaterThan(5 + 2);
         expect(maxStep).toBeLessThan(0.05);
     });
@@ -176,8 +178,8 @@ describe('v2 wall response', () => {
         car.mods.ghost = true;
         car.state.y = 3;
         car.state.grounded = false;
-        drive(car, world, 60, {});
-        expect(car.state.y).toBe(0);
+        drive(car, world, 120, {});
+        expect(Math.abs(car.state.y)).toBeLessThan(0.02);
     });
 });
 

@@ -11,6 +11,7 @@ import { inputManager } from '../input/InputManager.js';
 import { state } from '../state.js';
 import { BodyMotion, type BodyMotionInput } from './bodyMotion.js';
 import type { NetDriver } from '../net/netDriver.js';
+import { interpolatePose } from '../../shared/net/renderOffset.js';
 
 // The local car on the v2 physics (docs/phase-1a-design.md, 12.2/12.3): the
 // sim car, the fixed-step loop, the prev/curr pair for the render
@@ -88,7 +89,7 @@ export class LocalVehicle {
     // The hint came on during this frame
     hintChanged = false;
     // Interpolated pose of the last frame
-    readonly pose = { x: 0, y: 0, z: 0, yaw: 0, ground: 0, scale: 1 };
+    readonly pose = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, ground: 0, scale: 1 };
     // Body height, pitch, roll and wheels on screen (renderer only)
     readonly body = new BodyMotion();
     private readonly bodyInput: BodyMotionInput = {
@@ -314,10 +315,7 @@ export class LocalVehicle {
         const prev = this.prev;
         const curr = this.car.state;
         const pose = this.pose;
-        pose.x = prev.x + (curr.x - prev.x) * a;
-        pose.z = prev.z + (curr.z - prev.z) * a;
-        pose.y = prev.y + (curr.y - prev.y) * a;
-        pose.yaw = prev.yaw + (curr.yaw - prev.yaw) * a;
+        interpolatePose(prev, curr, a, pose);
         // A correction of the prediction fades out instead of jumping
         const offset = this.net?.offset;
         if (offset) {
@@ -325,6 +323,8 @@ export class LocalVehicle {
             pose.y += offset.y;
             pose.z += offset.z;
             pose.yaw += offset.yaw;
+            pose.pitch += offset.pitch;
+            pose.roll += offset.roll;
         }
         pose.scale = prev.scale + (curr.scale - prev.scale) * a;
         pose.ground = this.world.groundHeight(pose.x, pose.z);
@@ -345,14 +345,13 @@ export class LocalVehicle {
         input.grounded = grounded;
         // Over the terrain: in the air, or standing on a ramp or a low collider
         input.airHeight = pose.y - pose.ground;
-        input.susp = prev.susp + (curr.susp - prev.susp) * a;
+        input.susp = Math.min(0, pose.y - pose.ground);
+        input.pitch = pose.pitch;
+        input.roll = pose.roll;
         input.vy = prev.vy + (curr.vy - prev.vy) * a;
         input.speed = u;
         input.horizontalSpeed = Math.hypot(curr.vx, curr.vz);
-        input.loadX = curr.loadX;
         input.yawRate = curr.yawRate;
-        input.rollGain = this.car.params.rollGain;
-        input.pitchGain = this.car.params.pitchGain;
         input.suspFreq = this.car.params.suspFreq;
         input.suspTravel = this.car.params.suspTravel;
         this.body.update(dt, input, this.world.groundHeight);

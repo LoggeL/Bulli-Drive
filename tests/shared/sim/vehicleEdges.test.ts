@@ -7,12 +7,10 @@ import { createSimWorld } from '../../../src/shared/world/colliders.js';
 import { drive, forwardSpeed, spawnCar, speedOf } from './helpers.js';
 
 // Edges of the vehicle step (docs/phase-1a-design.md, 6.4-6.7 and 26) the
-// golden runs on flat ground do not reach: no drive, boost or steering in
-// the air, the landing assist, the speed clamp in the air, landing, the
-// drift event, the Mega scale rate, the reset and a slope along z. Values:
-// gravity 20 m/s², the yaw rate eases at 3/s towards 2/s times the slip
-// angle, |v| at most 90 m/s, landings above 10 m/s lose up to 15 % of
-// their speed.
+// golden runs on flat ground do not reach: no drive or boost in the air, no
+// weathervaning, the speed clamp, landing, the drift event, the Mega scale
+// rate, the reset and a slope along z. Values: gravity 9.81 m/s², |v| at
+// most 90 m/s.
 
 // A car in the air, 20 m above the flat ground, heading +z at speed
 function flying(speed: number) {
@@ -32,12 +30,15 @@ describe('in the air', () => {
         stepVehicle(plain.car, plain.world);
         drive(pushed.car, pushed.world, 1, { throttle: 255, buttons: BTN_BOOST });
         drive(braked.car, braked.world, 1, { brake: 255 });
-        // Air drag C_AIR·|v|·DT = 0.0006 · 30 / 60 of the speed
-        expect(plain.car.state.vz).toBeCloseTo(30 * (1 - 0.0006 * 30 / 60), 12);
-        expect(pushed.car.state.vz).toBe(plain.car.state.vz);
-        expect(braked.car.state.vz).toBe(plain.car.state.vz);
-        // Falling with GRAVITY: 15 m/s² for one tick
-        expect(plain.car.state.vy).toBeCloseTo(-15 / 60, 12);
+        // The Bulli's drag is about 1.5 m/s² at its top speed of 50 m/s, so
+        // about 0.55 m/s² at 30 m/s
+        expect((30 - plain.car.state.vz) * 60).toBeGreaterThan(0.4);
+        expect((30 - plain.car.state.vz) * 60).toBeLessThan(0.7);
+        // (the pedals only turn the car, about its centre of gravity)
+        expect(pushed.car.state.vz).toBeCloseTo(plain.car.state.vz, 12);
+        expect(braked.car.state.vz).toBeCloseTo(plain.car.state.vz, 12);
+        // Falling with GRAVITY for one tick
+        expect(plain.car.state.vy).toBeCloseTo(-9.81 / 60, 4);
     });
 
     it('neither starts nor drains a boost; one held through the flight goes on after the landing', () => {
@@ -72,22 +73,15 @@ describe('in the air', () => {
         expect(held.car.state.boostMeter).toBeLessThan(0.55 - 0.45 * 50 / 60);
     });
 
-    it('does not steer, and eases the yaw rate towards 2/s times the slip angle at 3/s', () => {
-        // Heading and flight direction the same (β = 0): a yaw rate of 0.4
-        // loses 3 · DT = 5 % a tick, whatever the steering
-        const coasting = flying(30), steered = flying(30);
-        coasting.car.state.yawRate = steered.car.state.yawRate = 0.4;
-        stepVehicle(coasting.car, coasting.world);
-        drive(steered.car, steered.world, 1, { steer: 127 });
-        expect(coasting.car.state.yawRate).toBeCloseTo(0.4 * 0.95, 12);
-        expect(steered.car.state).toStrictEqual(coasting.car.state);
-        // Flying 0.1 rad to the left of the nose: the yaw rate turns left,
-        // 2 · 0.1 · 5 % = 0.01 rad/s after one tick
-        const skewed = flying(0);
-        skewed.car.state.vx = 30 * Math.sin(0.1);
-        skewed.car.state.vz = 30 * Math.cos(0.1);
-        stepVehicle(skewed.car, skewed.world);
-        expect(skewed.car.state.yawRate).toBeCloseTo(0.01, 12);
+    it('goes on turning as it took off, wherever it flies: the air does not swing the nose round', () => {
+        // Flying 0.3 rad to the left of the nose, and turning at 0.4 rad/s
+        const { world, car } = flying(0);
+        car.state.vx = 30 * Math.sin(0.3);
+        car.state.vz = 30 * Math.cos(0.3);
+        car.state.yawRate = 0.4;
+        drive(car, world, 60, {});
+        expect(car.state.yawRate).toBeCloseTo(0.4, 9);
+        expect(car.state.yaw).toBeCloseTo(0.4, 6);
     });
 
     it('never flies faster than 90 m/s horizontally', () => {
@@ -95,7 +89,8 @@ describe('in the air', () => {
         car.state.vx = 72;
         car.state.vz = 96;   // 120 m/s
         stepVehicle(car, world);
-        expect(speedOf(car)).toBeCloseTo(90, 9);
+        expect(speedOf(car)).toBeLessThanOrEqual(90 + 1e-9);
+        expect(speedOf(car)).toBeGreaterThan(89.5);
         // The direction stays
         expect(car.state.vz / car.state.vx).toBeCloseTo(96 / 72, 9);
         const ground = createFlatWorld();
@@ -106,28 +101,27 @@ describe('in the air', () => {
 });
 
 describe('landing', () => {
-    // 4 cm above the ground, falling at vy: lands in the first substep
+    // The wheels 4 cm above the ground, falling at vy
     function landing(vy: number) {
         const { world, car } = flying(20);
-        car.state.y = 0.04;
+        car.state.y = 0.04 + car.params.suspTravel;
         car.state.vy = vy;
         stepVehicle(car, world);
-        return car;
+        return { world, car };
     }
 
-    it('keeps the speed up to an impact of 10 m/s, and loses 15 % · (impact - 10) / 15 above', () => {
-        const soft = landing(-9);
-        const hard = landing(-12);
-        expect(soft.state.grounded).toBe(true);
-        expect(hard.state.grounded).toBe(true);
-        // Impact 12 m/s plus the gravity of one substep (15 m/s² · DT / 3)
-        const impact = 12 + 15 * DT / 3;
-        expect(hard.events.landedImpact).toBeCloseTo(impact, 9);
-        expect(hard.state.vz / soft.state.vz).toBeCloseTo(1 - 0.15 * (impact - 10) / 15, 9);
-        expect(soft.events.landedImpact).toBeCloseTo(9 + 15 * DT / 3, 9);
-        // The wheels are on the ground, the spring catches the body
-        expect(soft.state.y).toBe(0);
-        expect(soft.state.vy).toBeGreaterThan(-9);
+    it('reports the impact, keeps the speed along the road, and the springs catch the body', () => {
+        for (const fall of [4, 9]) {
+            const { world, car } = landing(-fall);
+            expect(car.state.grounded).toBe(true);
+            // Plus the gravity of at most a tick
+            expect(car.events.landedImpact).toBeGreaterThanOrEqual(fall);
+            expect(car.events.landedImpact).toBeLessThan(fall + 9.81 * DT + 0.01);
+            drive(car, world, 30, {});
+            expect(car.state.vz).toBeGreaterThan(18);
+            expect(Math.abs(car.state.vy)).toBeLessThan(2);
+            expect(car.state.y).toBeGreaterThan(-car.params.suspTravel);
+        }
     });
 });
 
