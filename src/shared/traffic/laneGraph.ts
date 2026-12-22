@@ -75,6 +75,8 @@ export interface LaneGraph {
     grid: LaneGrid;
 }
 
+// Roads traffic keeps off: a storm drain, a runway, a quarry (RoadEdge.tags)
+export const NO_TRAFFIC_TAG = 'noTraffic';
 // Spacing of the lane points (m)
 export const STEP = 2;
 // Two-way roads narrower than this have no room for two cars side by side
@@ -324,7 +326,7 @@ function edgeLanes(net: RoadNetwork, edge: RoadEdgeData, trimStart: number, trim
     const n = Math.max(2, Math.ceil((to - from) / STEP) + 1);
     const samples = Array.from({ length: n }, (_, k) => pointAt(edge.samples, from + (to - from) * k / (n - 1)));
     const build = (forward: boolean): Lane[] => {
-        const offsets = laneOffsets(edge.profile, forward, edge.def.oneWay);
+        const offsets = edge.def.tags?.includes(NO_TRAFFIC_TAG) ? [] : laneOffsets(edge.profile, forward, edge.def.oneWay);
         const sign = forward ? 1 : -1;
         const list = forward ? samples : [...samples].reverse();
         const half = edge.halfWidth;
