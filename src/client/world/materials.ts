@@ -248,7 +248,8 @@ ${options.decl ?? ''}`);
         f = f.replace('#include <envmap_common_pars_fragment>', /* glsl */`#include <envmap_common_pars_fragment>
 #ifdef USE_ENVMAP
 uniform float bulliEnvMapIntensity;
-#define envMapIntensity bulliEnvMapIntensity
+uniform float uSkyShare;
+#define envMapIntensity max( bulliEnvMapIntensity, uSkyShare )
 #endif`);
         const colorBlocks: string[] = [];
         if (options.macro) colorBlocks.push(MACRO(options.macro, options.macroScale ?? 60));

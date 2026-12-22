@@ -23,13 +23,21 @@ export const DAYLIGHT = {
     // how bright the sky itself looks: a photo of the dusk exposes for the
     // sky and loses the street, a game has to show both.
     aperture: [
-        [18, 1, 1, 1.25], [10, 1.2, 1.15, 1.5], [5, 1.6, 1.3, 1.8], [2, 2.1, 1.45, 2], [0, 3.1, 1.8, 2.3],
+        [18, 1, 1, 1.25], [10, 1.2, 1.15, 1.5], [5, 1.6, 1.3, 1.8], [2, 2.1, 1.45, 2.4], [0, 3.1, 1.8, 3.2],
         [-2, 7.5, 1.8, 3.8], [-4, 21, 1.8, 6.2], [-6, 40, 1.8, 6.2], [-9, 44, 1.8, 4.3]
     ] as const,
     // White balance: how far the eye goes along with a red sun (0 not at all,
     // 1 a white wall is white at sunset), with the sun high and on the
     // horizon. The sky keeps its colors.
     adaptation: { high: 0.42, low: 0.6 },
+    // Ground and walls take a part of the sky's light only (envMapIntensity,
+    // from 0.4): the shade on them that no map holds. With the sun gone that
+    // light is all there is, and they would go darker than the cars on them;
+    // they take at least this much then
+    skyShare: { dusk: 0.9, night: 0.6 },
+    // What the eye takes for white in the light of the sky once the sun has
+    // set: a little blue, or bare ground is plain brown at dusk
+    duskWhite: [0.84, 1, 1.28] as Rgb,
     // The night: sky radiance overhead and at the horizon, the moon's light
     nightZenith: [0.01, 0.019, 0.044] as Rgb,
     nightHorizon: [0.036, 0.052, 0.085] as Rgb,
@@ -125,6 +133,10 @@ export interface LightStage {
     shade: number;
     /** How far that light is brought back to white (0..1), see skyShader.ts */
     neutral: number;
+    /** The white it is brought back to */
+    white: Rgb;
+    /** Least part of the sky's light that ground and walls take (0..1) */
+    skyShare: number;
     /** Light on the clouds: from the sun (or moon) and from the sky */
     cloudSun: Rgb;
     cloudSky: Rgb;
@@ -234,7 +246,11 @@ export class LightStageBuilder {
         const cloudSun = high.map((c, i) => c * highSun + DAYLIGHT.moonColor[i] * DAYLIGHT.moon * 0.3 * key.night) as Rgb;
         const overhead = sampleSkyTable(table, 55 * RAD, 1.6);
         const cloudSky = overhead.map((c, i) => c * 0.75 + luminance(low) * 0.25 + below[i] * 0.12) as Rgb;
-        return { clock: this.clock, key, table, fog, fogSun, fogSpread, ambient, ground, shade: aperture.shade, neutral: 0.35 + 0.4 * lowSun(key.sunElevation) * (1 - key.night), cloudSun, cloudSky };
+        const set = 1 - smooth(-2.5, 5, key.sunElevation);
+        const white = DAYLIGHT.duskWhite.map(c => 1 + (c - 1) * set) as Rgb;
+        const { dusk, night } = DAYLIGHT.skyShare;
+        const skyShare = lowSun(key.sunElevation) * (dusk + (night - dusk) * key.night);
+        return { clock: this.clock, key, table, fog, fogSun, fogSpread, ambient, ground, shade: aperture.shade, neutral: 0.35 + 0.4 * lowSun(key.sunElevation) * (1 - key.night), white, skyShare, cloudSun, cloudSky };
     }
 }
 

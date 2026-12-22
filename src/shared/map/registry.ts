@@ -139,7 +139,7 @@ export const MAP_REGISTRY: Readonly<Record<MapId, MapDescriptor>> = {
             sunPath: { latitude: 34, declination: 4 },
             hour: 15,
             air: { rayleigh: 1, haze: 1.6, hazeTint: [1, 1, 1], ozone: 1 },
-            hazeLength: 5500,
+            hazeLength: 3600,
             hazeStart: 60,
             hazeFalloff: 0.005,
             hazeMax: 0.8,

@@ -64,11 +64,14 @@ vec4 clouds( vec3 d, vec3 light, vec3 sky ) {
 	// Far banks sink into the haze
 	float clear = exp( -max( t0 - 4.0, 0.0 ) * 0.06 );
 	if ( clear < 0.02 ) return result;
-	float stepLength = CLOUD_DEPTH / d.y / float( CLOUD_STEPS );
+	// Low over the horizon a look runs through far more cloud: more steps in
+	// that narrow band, or their layers show as stripes. Not a whole number:
+	// where it changed, there would be a line across the sky
+	float steps = mix( float( CLOUD_STEPS_LOW ), float( CLOUD_STEPS ), smoothstep( 0.06, 0.42, d.y ) );
+	float stepLength = CLOUD_DEPTH / d.y / steps;
 	float dither = fract( 52.9829189 * fract( dot( gl_FragCoord.xy, vec2( 0.06711056, 0.00583715 ) ) ) );
-	// Low over the horizon a step crosses whole clouds: there the noise is
-	// read as coarse as the steps are and the edges are drawn softer, which
-	// leaves little for the dither to hide
+	// The noise is read as coarse as the steps are and the edges are drawn
+	// softer there, which leaves little for the dither to hide
 	dither = mix( 0.5, dither, 0.2 + 0.6 * smoothstep( 0.1, 0.45, d.y ) );
 	float lod = log2( max( t0 * 0.14 + stepLength * 3.0, 1.0 ) );
 	float edge = 5.0 / ( 1.0 + stepLength * 2.2 );
@@ -77,8 +80,9 @@ vec4 clouds( vec3 d, vec3 light, vec3 sky ) {
 	vec2 sunward = light.xz / max( light.y, 0.25 );
 	vec3 sum = vec3( 0.0 );
 	float through = 1.0;
-	for ( int i = 0; i < CLOUD_STEPS; i ++ ) {
-		float h = ( float( i ) + dither ) / float( CLOUD_STEPS );
+	for ( int i = 0; i < CLOUD_STEPS_LOW; i ++ ) {
+		float h = ( float( i ) + dither ) / steps;
+		if ( h >= 1.0 ) break;
 		vec2 p = d.xz * ( t0 + h * CLOUD_DEPTH / d.y );
 		float density = cumulus( p, h, lod, edge );
 		if ( density <= 0.0 ) continue;
@@ -119,6 +123,7 @@ uniform float uNight;
 uniform vec3 uGround;
 uniform float uShade;
 uniform float uNeutral;
+uniform vec3 uWhite;
 #endif
 varying vec3 vSkyDirection;
 
@@ -199,7 +204,7 @@ void main() {
 		// In the open, walls and trees send warm light into the shade; the
 		// bare sky alone would turn it deep blue, and red clouds the whole
 		// evening red: the eye goes along with the light
-		c = mix( c, vec3( dot( c, vec3( 0.2126, 0.7152, 0.0722 ) ) ), uNeutral ) * uShade;
+		c = mix( c, uWhite * dot( c, vec3( 0.2126, 0.7152, 0.0722 ) ), uNeutral ) * uShade;
 		#endif
 	}
 	gl_FragColor = vec4( c, 1.0 );

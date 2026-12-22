@@ -212,6 +212,36 @@ describe('the light of a map in the shaders', () => {
         }
     });
 
+    it('gets darker from the afternoon to the night, never darker than the night on the way', () => {
+        // Bare ground takes half of the sky's light by day (terrain.ts)
+        const OWN_SHARE = 0.5;
+        for (const [id, { atmosphere: spec }] of Object.entries(MAP_REGISTRY)) {
+            const model = new LightModel(spec);
+            const ground = (clock: number) => {
+                const { key, ambient, shade, skyShare } = model.stage(clock).complete();
+                return luminance(key.light) * Math.sin(Math.max(0, key.elevation) * RAD)
+                    + luminance(ambient) * shade * Math.max(OWN_SHARE, skyShare);
+            };
+            expect(model.stage(12).complete().skyShare, id).toBe(0);
+            const night = ground(23);
+            expect(ground(12), id).toBeGreaterThan(3 * night);
+            for (let clock = 12; clock < 23; clock += 0.1) expect(ground(clock), `${id} at ${clock.toFixed(1)}`).toBeGreaterThan(0.7 * night);
+        }
+    });
+
+    it('is blue, not brown, on open ground once the sun has set', () => {
+        const { atmosphere: spec } = MAP_REGISTRY['bulli-bay'];
+        const model = new LightModel(spec);
+        const hemi = new THREE.HemisphereLight();
+        // From right after sunset to the night
+        for (const clock of [18.15, 18.3, 18.5, 19]) {
+            const stage = model.stage(clock).complete();
+            expect(stage.key.sunElevation).toBeLessThan(0);
+            applyLight(stage.key, stage, stage, 0, { scene: new THREE.Scene(), hemi });
+            expect(hemi.color.b, `${clock}`).toBeGreaterThan(1.15 * hemi.color.r);
+        }
+    });
+
     it('keeps the maps apart: desert dust is warmer than mountain air', () => {
         const fogOf = (id: 'alpen-pass' | 'stunt-forge') => {
             const { atmosphere: spec } = MAP_REGISTRY[id];

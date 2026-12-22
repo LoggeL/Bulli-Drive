@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { MAP_REGISTRY } from '../../src/shared/map/registry.js';
-import { installGrade, installHeightFog } from '../../src/client/render/look.js';
+import { installGrade, installHeightFog, WORLD_UNIFORMS } from '../../src/client/render/look.js';
 import { patchReflectionBend } from '../../src/client/render/lighting.js';
 import { patchShadowChunks, patchShadowFilter, SHADOW_UNIFORMS } from '../../src/client/render/shadows.js';
 import { patchWorldMaterial } from '../../src/client/world/materials.js';
@@ -147,10 +147,11 @@ describe('shader patches against the installed three.js', () => {
         // The material's own envMapIntensity reaches the image based light:
         // the define comes before the functions that read the uniform, and
         // the value follows the material
-        const define = f.indexOf('#define envMapIntensity bulliEnvMapIntensity');
+        const define = f.indexOf('#define envMapIntensity max( bulliEnvMapIntensity, uSkyShare )');
         expect(define).toBeGreaterThanOrEqual(0);
         expect(define).toBeLessThan(f.indexOf('#include <envmap_physical_pars_fragment>'));
         const uniforms = shader.uniforms as Record<string, THREE.IUniform>;
+        expect(uniforms.uSkyShare).toBe(WORLD_UNIFORMS.uSkyShare);
         expect(uniforms.bulliEnvMapIntensity.value).toBe(0.55);
         material.envMapIntensity = 0.3;
         expect(uniforms.bulliEnvMapIntensity.value).toBe(0.3);

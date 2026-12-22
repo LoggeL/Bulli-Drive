@@ -59,7 +59,12 @@ function tableTexture(stage: LightStage): THREE.DataTexture {
 function skyMaterial(options: SkyOptions, environment: boolean, noise: THREE.Texture | null): THREE.ShaderMaterial {
     const defines: Record<string, string> = {};
     if (options.simple) defines.SKY_SIMPLE = '';
-    else defines.CLOUD_STEPS = environment ? '3' : options.rich ? '9' : '4';
+    else {
+        // Overhead and low over the horizon
+        const [steps, low] = environment ? [3, 3] : options.rich ? [9, 36] : [4, 10];
+        defines.CLOUD_STEPS = String(steps);
+        defines.CLOUD_STEPS_LOW = String(low);
+    }
     if (options.rich && !environment) defines.CLOUD_DETAIL = '';
     if (environment) defines.SKY_ENVIRONMENT = '';
     return new THREE.ShaderMaterial({
@@ -89,7 +94,8 @@ function skyMaterial(options: SkyOptions, environment: boolean, noise: THREE.Tex
             uCloudSky: { value: new THREE.Color() },
             uGround: { value: new THREE.Color() },
             uShade: { value: 1 },
-            uNeutral: { value: 0.35 }
+            uNeutral: { value: 0.35 },
+            uWhite: { value: new THREE.Color(1, 1, 1) }
         }
     });
 }
@@ -256,6 +262,7 @@ export class Sky {
         (uniforms.uGround.value as THREE.Color).setRGB(...stage.ground);
         uniforms.uShade.value = stage.shade;
         uniforms.uNeutral.value = stage.neutral;
+        (uniforms.uWhite.value as THREE.Color).setRGB(...stage.white);
         return this.environment.job(this.environmentScene);
     }
 

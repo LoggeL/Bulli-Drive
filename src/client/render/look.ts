@@ -20,7 +20,7 @@ export const LOOK = {
     contrast: 1.2,
     saturation: 1.22,
     // Haze takes the blue of the distance first and the red last, as clear air does
-    hazeSpectrum: [0.86, 1, 1.22] as const
+    hazeSpectrum: [0.72, 1, 1.45] as const
 };
 
 /** Computes the unit vector from the scene towards the sun for compass azimuth & elevation (degrees). */
@@ -72,6 +72,8 @@ export const WORLD_UNIFORMS = {
     uLamps: { value: 0 },
     // Weight of the sky's light on the ground against how bright the sky looks
     uShade: { value: 1 },
+    // Least part of the sky's light that ground and walls take (daylight.ts skyShare)
+    uSkyShare: { value: 0 },
     // Light of the whole sky on level ground (irradiance)
     uSkyLight: { value: new THREE.Color(0.3, 0.45, 0.8) }
 };
@@ -120,6 +122,7 @@ export function applyLight(key: KeyLight, a: LightStage, b: LightStage, t: numbe
     lerpColor(WORLD_UNIFORMS.uFogSunColor.value, a.fogSun, b.fogSun, t);
     lerpColor(WORLD_UNIFORMS.uSkyLight.value, a.ambient, b.ambient, t);
     WORLD_UNIFORMS.uShade.value = a.shade + (b.shade - a.shade) * t;
+    WORLD_UNIFORMS.uSkyShare.value = a.skyShare + (b.skyShare - a.skyShare) * t;
     WORLD_UNIFORMS.uLamps.value = key.lamps;
 
     if (!ctx) return;
@@ -138,8 +141,8 @@ export function applyLight(key: KeyLight, a: LightStage, b: LightStage, t: numbe
         // Irradiance to the light three's hemisphere light means by intensity 1
         const sky: Rgb = [0, 0, 0], ground: Rgb = [0, 0, 0];
         // Brought back to white as in the environment map (skyShader.ts)
-        const whitened = ({ ambient, neutral }: LightStage, i: number) =>
-            ambient[i] + (0.2126 * ambient[0] + 0.7152 * ambient[1] + 0.0722 * ambient[2] - ambient[i]) * neutral;
+        const whitened = ({ ambient, neutral, white }: LightStage, i: number) =>
+            ambient[i] + ((0.2126 * ambient[0] + 0.7152 * ambient[1] + 0.0722 * ambient[2]) * white[i] - ambient[i]) * neutral;
         for (let i = 0; i < 3; i++) {
             sky[i] = whitened(a, i) * a.shade * (1 - t) + whitened(b, i) * b.shade * t;
             ground[i] = (a.ground[i] + (b.ground[i] - a.ground[i]) * t) * Math.PI;
