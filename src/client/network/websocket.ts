@@ -25,6 +25,7 @@ import { clearPowerupMarkers, createPowerupMarker, applyPowerupEffect, setPoweru
 import { clearProjectiles } from '../world/projectiles.js';
 import { clearCoins, confirmCoinPickup, createCoinsFromServer, removeCoinById, resetCoinById } from '../world/coins.js';
 import { updateScoreboardUI } from '../ui/playerList.js';
+import { hornInRange } from '../net/trafficCars.js';
 import { groundHeight } from '../world/ground.js';
 import { playCollisionSound, playHitSound } from '../effects/sounds.js';
 import { spawnExplosion, spawnParticles } from '../effects/particles.js';
@@ -41,6 +42,7 @@ import { roomSimWorld, setGameMapWorld } from '../vehicle/simWorldClient.js';
 import { assistProfileForDevice } from '../vehicle/LocalVehicle.js';
 import { startNetPump } from '../vehicle/v2Driver.js';
 import { preferredMapId, preferredRoomKind, setCurrentRoom } from '../ui/roomMenu.js';
+import { enterActivityRoom, mountActivities, onActivityRecord } from '../activities/activities.js';
 import { onOwnPaint } from '../ui/menu/paintSync.js';
 import { helloFor } from './hello.js';
 import { netDriver, placeholderCar } from '../net/netDriver.js';
@@ -338,7 +340,7 @@ function handleServerMessage(data: ServerMessage) {
         case 'playerJoined':
             netDriver.setMember(data.member);
             if (data.member.id !== state.myId) addRemotePlayer(data.member);
-            updateScoreboardUI();
+            if (!data.member.traffic) updateScoreboardUI();
             return;
         case 'playerLeft':
             removeRemotePlayer(data.id);
@@ -426,6 +428,8 @@ function mountActiveMap(nextMap: MapData): void {
     clearDiscoveryToasts();
     discoveryTracker.setMap(mapId, nextMap.discoveries);
 
+    mountActivities(nextMap);
+
     if (!firstWorldBuilt) {
         firstWorldBuilt = true;
         const progress = loadProgress();
@@ -492,6 +496,7 @@ function applyRoomState(data: Extract<ServerMessage, { type: 'roomState' }>, act
     setCurrentRoom(data.room);
     state.preview = { x: data.preview.x, z: data.preview.z, yaw: data.preview.yaw };
     setMapSceneRoom(data.room.kind);
+    enterActivityRoom(data.room.kind, data.activityRecords);
     const party = data.room.kind === 'party';
     if (data.items) {
         const collectedPowerups = new Set(data.items.powerups.filter(p => p.collected).map(p => p.id));
@@ -689,7 +694,7 @@ function handleEvent(event: GameEvent) {
         }
         case 'honk': {
             const remote = state.remotePlayers[event.id];
-            if (remote) remote.honk();
+            if (remote && (!remote.traffic || hornInRange(remote.group))) remote.honk();
             return;
         }
         case 'discovery': {
@@ -698,6 +703,9 @@ function handleEvent(event: GameEvent) {
             }
             return;
         }
+        case 'activityRecord':
+            onActivityRecord(event.playerId, event);
+            return;
     }
 }
 
@@ -790,7 +798,8 @@ export function addRemotePlayer(member: MemberInfo) {
     remote.health = 100;
     // Hidden until its first snapshot places it
     remote.bodyGroup.visible = false;
-    remote.createNametag(member.name, false);
+    // Traffic has no name and no score: a car on the road, nobody to meet
+    if (!member.traffic) remote.createNametag(member.name, false);
     // Race bots carry the tag BOT (docs/phase-2-design.md, 6.3)
     if (member.bot) {
         const badge = document.createElement('span');
@@ -802,7 +811,8 @@ export function addRemotePlayer(member: MemberInfo) {
 
     state.scene.add(remote.group);
     state.remotePlayers[member.id] = remote as unknown as typeof state.remotePlayers[string];
-    updateScoreboardUI();
+    if (member.traffic) state.remotePlayers[member.id].traffic = true;
+    else updateScoreboardUI();
 }
 
 export function removeRemotePlayer(id: string) {
