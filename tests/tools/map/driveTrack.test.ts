@@ -67,11 +67,13 @@ describe('missed gates', () => {
         expect(result.time!).toBeLessThan(clean.time! + 15);
     });
 
-    it('stay out of the Dune Rally for the easy bots: they take its dirt bends slower than the grip allows', () => {
+    it('stay out of the Dune Rally for the easy bots: their plan knows the grip of its dirt bends', () => {
         // Regression lock of review finding (bulli easy, seeds 1-4, beetle
         // easy seed 5): the easy bots came into a 180 m bend at 39 m/s on
         // the dirt road after gate 6, weaved with their reaction delay and
-        // missed gate 7 (BotSkill.unpavedGrip)
+        // missed gate 7. They planned with 70 % of the grip there until the
+        // profile followed the surfaces of the current sim: with all of it
+        // 960 easy races on eight tracks miss none (docs/sim-v3-design.md, 5.8)
         const dune = trackOf('dune-rally');
         for (const [car, seed] of [['bulli', 1], ['bulli', 2], ['bulli', 3], ['bulli', 4], ['beetle', 5]] as [CarClassId, number][]) {
             const result = driveTrack(map, dune, car, 'easy', seed);

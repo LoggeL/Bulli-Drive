@@ -9,8 +9,8 @@
 // for its bots, the WebSocket bots of the tests on their own prediction.
 
 import type { RandomSource } from '../math/rng.js';
-import { SURFACE } from '../map/types.js';
-import { BTN_BOOST } from '../sim/constants.js';
+import { isPaved, SURFACE } from '../map/types.js';
+import { BTN_BOOST, BTN_HANDBRAKE } from '../sim/constants.js';
 import { brakeLimit, type LimitParams } from '../sim/limits.js';
 import { VEHICLE_CLASSES } from '../sim/vehicleClasses.js';
 import type { CarClassId, VehicleInput, VehicleParams, VehicleState } from '../sim/types.js';
@@ -38,28 +38,19 @@ export interface BotSkill {
     // Reaction delay of the steering and the pedals (ticks)
     delayTicks: number;
     boost: boolean;
+    // Pulls the handbrake into the tightest bends
+    handbrake: boolean;
     // Seeks the slipstream of the car ahead on straights
     draft: boolean;
     // Chance of a perfect start
     launchPerfect: number;
-    // Share of the grip the bot plans its corners with on unpaved ground
-    // (on top of the profile's margin): a car sliding on dirt or gravel
-    // answers the wheel late, and the easy bots' reaction delay (12 ticks)
-    // made them weave out of a 180 m bend of the Dune Rally at 39 m/s and
-    // miss its gate. Swept over 900 races on Bulli Bay (6 tracks × 3 levels
-    // × 5 classes × 10 seeds, tools/map/driveTrack.ts): missed gates 14 → 5
-    // (the easy bots' on unpaved ground 10 → 0), resets 20 → 10, the easy
-    // Dune Rally 3 s slower. The medium and hard bots keep the full grip:
-    // with less, five medium bots jammed in the Dune Rally's beach slalom
-    // (tests/integration/trackRaces.test.ts).
-    unpavedGrip: number;
 }
 
 // Start values (14)
 export const BOT_SKILLS: Readonly<Record<BotLevel, BotSkill>> = {
-    easy: { speedScale: 0.82, lineUse: 0.3, lookaheadTime: 0.55, noise: 1.5, mood: 0.04, delayTicks: 12, boost: false, draft: false, launchPerfect: 0.1, unpavedGrip: 0.7 },
-    medium: { speedScale: 0.92, lineUse: 0.7, lookaheadTime: 0.45, noise: 0.8, mood: 0.03, delayTicks: 6, boost: true, draft: true, launchPerfect: 0.4, unpavedGrip: 1 },
-    hard: { speedScale: 0.98, lineUse: 1, lookaheadTime: 0.4, noise: 0.3, mood: 0.015, delayTicks: 2, boost: true, draft: true, launchPerfect: 0.8, unpavedGrip: 1 }
+    easy: { speedScale: 0.82, lineUse: 0.3, lookaheadTime: 0.55, noise: 1.5, mood: 0.04, delayTicks: 12, boost: false, handbrake: false, draft: false, launchPerfect: 0.1 },
+    medium: { speedScale: 0.92, lineUse: 0.7, lookaheadTime: 0.45, noise: 0.8, mood: 0.03, delayTicks: 6, boost: true, handbrake: true, draft: true, launchPerfect: 0.4 },
+    hard: { speedScale: 0.98, lineUse: 1, lookaheadTime: 0.4, noise: 0.3, mood: 0.015, delayTicks: 2, boost: true, handbrake: true, draft: true, launchPerfect: 0.8 }
 };
 
 // The cars of a field differ by up to a tenth in their race time. A bot in a
@@ -138,6 +129,17 @@ const TELEPORT_DISTANCE = 10;
 // and were 1-2 % slower.
 export const TRACTION_SLIP = 0.12;
 export const TRACTION_MIN_SPEED = 5;
+// Handbrake: on paved bends tighter than 14 m, once the way ahead points
+// this far (rad) off the nose, for a sixth of a second or until the tail is
+// out. Swept over 11 tracks (radius 14-25 m, 10-25 ticks): this one costs
+// 0-0.7 % of the race time and looks alive, more of it 1-2 %, on loose
+// ground always
+const SWING_CURVATURE = 1 / 14;
+const SWING_TURN = 0.25;
+const SWING_SPEED = 8;
+const SWING_SLIP = 0.2;
+const SWING_TICKS = 10;
+const SWING_REST = 90;
 // Farther off the line than this (m) for OFF_LINE_RESET_TICKS: reset
 const OFF_LINE_RESET = 25;
 const OFF_LINE_RESET_TICKS = 120;
@@ -207,6 +209,7 @@ export class LineDriver {
     private offLineTicks = 0;
     private side = 0;
     private sideTicks = 0;
+    private swingTicks = -SWING_REST;
     private readonly follow: number;
     // For tests and reports
     readonly target = { x: 0, z: 0 };
@@ -224,7 +227,7 @@ export class LineDriver {
         this.lane = new Wander(random, NOISE_PERIOD_TICKS);
         this.mood = new Wander(random, MOOD_PERIOD_TICKS);
         this.path = drivingPath(course, this.skill.lineUse);
-        this.profile = speedProfile(this.path, params, course.surfaces, this.skill.unpavedGrip, course.heights);
+        this.profile = speedProfile(this.path, params, course.surfaces, course.heights);
         this.pace = this.skill.speedScale;
         if (rivals.length > 0) this.pace = Math.min(MAX_SCALE, this.pace * this.levelling(rivals)) * (1 + FORM_SPREAD * (2 * random() - 1));
         // Reaction of the pedals behind another car (s)
@@ -274,6 +277,7 @@ export class LineDriver {
         this.lastX = this.lastZ = NaN;
         this.offset = this.offsetRate = 0;
         this.side = this.sideTicks = 0;
+        this.swingTicks = -SWING_REST;
         this.stuck.restart();
         this.delaySteer.fill(0);
         this.delayThrottle.fill(0);
@@ -435,9 +439,12 @@ export class LineDriver {
             brake = 0;
         }
         this.delayed(steer, throttle, brake, out);
+        // A tap on the handbrake turns the nose into the tightest bends
+        const slip = u > TRACTION_MIN_SPEED ? Math.abs(wrapAngle(Math.atan2(s.vx, s.vz) - s.yaw)) : 0;
+        if (this.skill.handbrake && this.swing(s, u, slip, hit.s, hit.s + ld)) out.buttons |= BTN_HANDBRAKE;
         // Traction control: off the throttle while the car slides (the
         // delayed pedal would otherwise spin a Beetle out of a corner exit)
-        if (u > TRACTION_MIN_SPEED && Math.abs(wrapAngle(Math.atan2(s.vx, s.vz) - s.yaw)) > TRACTION_SLIP) out.throttle = 0;
+        if (slip > TRACTION_SLIP) out.throttle = 0;
         if (this.skill.boost && (s.boosting || s.boostMeter >= BOOST_METER) && !held && out.brake === 0 && out.throttle > 0
             && this.profileMin(hit.s, hit.s + BOOST_AHEAD * Math.max(0, u) + STRAIGHT_AHEAD) * this.pace > u + (s.boosting ? 1 : BOOST_REACH)) {
             out.buttons |= BTN_BOOST;
@@ -445,6 +452,20 @@ export class LineDriver {
         // Racing, the bot never means to stand: stuck is stuck, whatever it asks for
         this.stuck.watch(s, u, out, true);
         return out;
+    }
+
+    // Whether to pull the handbrake now, on the way into the bend between
+    // stations s0 and s1: SWING_TICKS at most, then not for SWING_REST ticks
+    private swing(s: VehicleState, u: number, slip: number, s0: number, s1: number): boolean {
+        if (this.swingTicks > 0 && slip > SWING_SLIP) this.swingTicks = 0;
+        if (this.swingTicks > -SWING_REST) this.swingTicks--;
+        if (this.swingTicks >= 0) return true;
+        if (this.swingTicks > -SWING_REST || !s.grounded || u < SWING_SPEED || slip > SWING_SLIP / 2) return false;
+        if (this.maxCurvature(s0, s1) < SWING_CURVATURE || !isPaved(this.course.surfaces?.[this.lineIndex] ?? SURFACE.asphalt)) return false;
+        const turn = wrapAngle(Math.atan2(this.target.x - s.x, this.target.z - s.z) - s.yaw);
+        if (Math.abs(turn) < SWING_TURN) return false;
+        this.swingTicks = SWING_TICKS;
+        return true;
     }
 
     // The outputs of delayTicks ticks ago (reaction delay)
@@ -476,7 +497,7 @@ export class LineDriver {
     // The same on the middle of the road, planned when first needed
     private middleMin(s0: number, s1: number): number {
         if (this.path === this.course.line) return Infinity;
-        this.middle ??= speedProfile(this.course.line, this.params, this.course.surfaces, this.skill.unpavedGrip, this.course.heights);
+        this.middle ??= speedProfile(this.course.line, this.params, this.course.surfaces, this.course.heights);
         return this.profileMin(s0, s1, this.middle);
     }
 
@@ -489,7 +510,7 @@ export class LineDriver {
         let target = 0;
         for (const id of rivals) {
             const car = VEHICLE_CLASSES[id];
-            target += time(car, speedProfile(this.path, car, surfaces, this.skill.unpavedGrip, heights), this.pace) / rivals.length;
+            target += time(car, speedProfile(this.path, car, surfaces, heights), this.pace) / rivals.length;
         }
         target = own + CLASS_LEVELLING * (target - own);
         // Slower for a higher target: halve the interval

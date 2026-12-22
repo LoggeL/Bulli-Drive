@@ -5,7 +5,7 @@
 // tangent, the reset puts cars onto it and the minimap draws it.
 
 import { SIM_TUNING } from '../sim/constants.js';
-import { isPaved, SURFACE } from '../map/types.js';
+import { SURFACE } from '../map/types.js';
 import { bendSpeed, brakeLimit, driveLimit, fullThrottleGear, lateralLimit, type LimitParams } from '../sim/limits.js';
 import { roundCorners, samplePath, type Polyline } from './geometry.js';
 import {
@@ -38,8 +38,7 @@ export function racingLine(track: TrackDef): Polyline {
  * Target speed at every point of the line for one car class
  * (docs/sim-v3-design.md, 5.8): the speed at which the bend asks for
  * LINE_GRIP_MARGIN of the grip the car holds in a steady bend on the
- * surface under the point (sim/limits.ts; on unpaved ones times
- * unpavedGrip, a bot's own margin), at most vtop. With the terrain heights
+ * surface under the point (sim/limits.ts), at most vtop. With the terrain heights
  * under the line, a crest the car would leave the ground over while the
  * line turns during the flight is taken below lift-off (crestLimits). Then
  * a backward pass so the car can brake down to every later point with
@@ -47,14 +46,14 @@ export function racingLine(track: TrackDef): Polyline {
  * what the bend already takes of the tyres. A closed line wraps (two
  * passes round).
  */
-export function speedProfile(line: Polyline, params: LimitParams, surfaces: Uint8Array | null = null, unpavedGrip = 1,
+export function speedProfile(line: Polyline, params: LimitParams, surfaces: Uint8Array | null = null,
     heights: Float64Array | null = null): Float64Array {
     const pts = line.points;
     const n = pts.length;
     const v = new Float64Array(n);
     const surface = (i: number) => surfaces ? surfaces[i] : SURFACE.asphalt;
     for (let i = 0; i < n; i++) {
-        v[i] = bendSpeed(params, surface(i), pts[i].curvature, LINE_GRIP_MARGIN * (isPaved(surface(i)) ? 1 : unpavedGrip));
+        v[i] = bendSpeed(params, surface(i), pts[i].curvature, LINE_GRIP_MARGIN);
     }
     if (heights) crestLimits(line, heights, v);
     const gap = (i: number) => (i + 1 < n ? pts[i + 1].s : line.length) - pts[i].s;
