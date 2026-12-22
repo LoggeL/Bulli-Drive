@@ -25,8 +25,8 @@ import { worldTexture } from './textures.js';
 // cells from the centre to the border, levels. The outermost level reaches
 // 3 to 4 km, past the camera's far plane.
 export const TERRAIN_GRID: Record<'high' | 'mid' | 'low' | 'software', TerrainGridConfig> = {
-    high: { base: 0.5, half: 64, levels: 8 },
-    mid: { base: 0.5, half: 48, levels: 8 },
+    high: { base: 0.5, half: 52, levels: 8 },
+    mid: { base: 0.5, half: 44, levels: 8 },
     low: { base: 0.5, half: 32, levels: 9 },
     software: { base: 1, half: 24, levels: 8 }
 };

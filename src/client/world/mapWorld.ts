@@ -11,7 +11,7 @@ import type { RoomKind } from '../../shared/protocol.js';
 import type { RenderTier } from '../effects/renderQuality.js';
 import { Batch, rgb } from './batch.js';
 import { initBiomeTextures, preloadBiomeTextures } from './biomeTextures.js';
-import { ChunkedInstances, chunkGridFor, ChunkView, type ChunkGrid, type InstanceSpec } from './chunkedInstances.js';
+import { ChunkedInstances, chunkGridFor, ChunkView, SHADOW_REACH, type ChunkGrid, type InstanceSpec } from './chunkedInstances.js';
 import { markColliderAt } from './colliderTags.js';
 import { DiscoveryRenderer } from './discoveryRenderer.js';
 import { buildFountain } from './fountain.js';
@@ -415,7 +415,9 @@ export class MapWorld {
         const kit = this.kit!;
         const { net, hf } = this.map;
         const specs: Record<'wbeam' | 'concrete', InstanceSpec[]> = { wbeam: [], concrete: [] };
-        const terminals: KitInstance[] = [];
+        const terminals: Record<'start' | 'finish', InstanceSpec[]> = { start: [], finish: [] };
+        const terminal = (tx: number, tz: number, { ux, uz }: { ux: number; uz: number }) =>
+            ({ matrix: new THREE.Matrix4().makeRotationY(Math.atan2(ux, uz)).setPosition(tx, heightAt(hf, tx, tz), tz) });
         const x = new THREE.Vector3(), y = new THREE.Vector3(), zAxis = new THREE.Vector3();
         const place = (kind: 'wbeam' | 'concrete', line: Vec2[], toRoad: (x: number, z: number) => Vec2) => {
             const spec = kind === 'wbeam' ? GUARDRAIL : JERSEY;
@@ -436,8 +438,8 @@ export class MapWorld {
                 };
                 // Terminals at the line's two ends, flared away from the road
                 const start = axis(first), end = axis(last);
-                terminals.push({ piece: 'guardrail_end_start', x: first.ax, y: heightAt(hf, first.ax, first.az), z: first.az, ...start });
-                terminals.push({ piece: 'guardrail_end_finish', x: last.bx, y: heightAt(hf, last.bx, last.bz), z: last.bz, ...end });
+                terminals.start.push(terminal(first.ax, first.az, start));
+                terminals.finish.push(terminal(last.bx, last.bz, end));
             }
         };
         for (const edge of net.edges) {
@@ -463,29 +465,16 @@ export class MapWorld {
                 place(rail.kind, areaRailLine(area, rail) as Vec2[], (px, pz) => [cx - px, cz - pz]);
             }
         }
-        const lod = this.tier === 'desktop' ? 0 : 1;
+        const { rails, railsNear, rocks: rockSight, rocksNear } = this.quality.sight;
         for (const kind of ['wbeam', 'concrete'] as const) {
-            const geometry = pieceGeometry(kit, kind === 'wbeam' ? GUARDRAIL.piece : JERSEY.piece, lod);
-            if (!geometry || !specs[kind].length) continue;
-            const instances = new ChunkedInstances(geometry, kit.material, specs[kind], this.quality.sight.rails, `rails-${kind}`, 0, this.grid);
-            instances.mesh.castShadow = true;
-            instances.mesh.receiveShadow = true;
-            this.instanced.push(instances);
-            this.kitGroup.add(instances.mesh);
+            this.addKitPair(`rails-${kind}`, kind === 'wbeam' ? GUARDRAIL.piece : JERSEY.piece, [0, 1], specs[kind], railsNear, rails);
         }
-        const ends = mergeKit(kit, terminals, lod);
-        if (ends) {
-            const mesh = new THREE.Mesh(ends, kit.material);
-            mesh.name = 'rail-terminals';
-            mesh.castShadow = mesh.receiveShadow = true;
-            mesh.matrixAutoUpdate = false;
-            this.kitGroup.add(mesh);
+        for (const [kind, piece] of [['start', 'guardrail_end_start'], ['finish', 'guardrail_end_finish']] as const) {
+            this.addKitPair(`rails-${kind}`, piece, [0, 1], terminals[kind], railsNear, rails);
         }
         // Rocks: the kit's boulders, turned and sized per plant
         for (const [kind, piece] of Object.entries(ROCK_PIECES) as [keyof typeof ROCK_PIECES, string][]) {
             const rocks = this.map.plants.filter(plant => plant.kind === kind);
-            const geometry = pieceGeometry(kit, piece, 1);
-            if (!geometry || !rocks.length) continue;
             const q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
             const rockSpecs = rocks.map(rock => {
                 const yaw = (rock.seed % 360) * Math.PI / 180;
@@ -495,8 +484,20 @@ export class MapWorld {
                 const sink = rockSinkDepth(hf, rock.x, rock.z, yaw, kind, rock.size);
                 return { matrix: new THREE.Matrix4().compose(p.set(rock.x, heightAt(hf, rock.x, rock.z) - sink, rock.z), q, s) };
             });
-            const instances = new ChunkedInstances(geometry, kit.material, rockSpecs, this.quality.sight.rocks, `rocks-${kind}`, 0, this.grid);
-            instances.mesh.castShadow = true;
+            this.addKitPair(`rocks-${kind}`, piece, [1, 2], rockSpecs, rocksNear, rockSight);
+        }
+    }
+
+    // A kit piece at many places: LOD `lods[0]` up to `near`, `lods[1]` beyond
+    private addKitPair(name: string, piece: string, lods: [number, number], specs: InstanceSpec[], near: number, sight: number): void {
+        if (!specs.length) return;
+        const kit = this.kit!;
+        for (const [lod, from, to, suffix] of [[lods[0], 0, near, ''], [lods[1], near, sight, '-far']] as const) {
+            if (to <= from) continue;
+            const geometry = pieceGeometry(kit, piece, lod);
+            if (!geometry) continue;
+            const instances = new ChunkedInstances(geometry, kit.material, specs, to, name + suffix, from, this.grid);
+            instances.mesh.castShadow = from < SHADOW_REACH * 0.8;
             instances.mesh.receiveShadow = true;
             this.instanced.push(instances);
             this.kitGroup.add(instances.mesh);
@@ -1038,8 +1039,14 @@ export class MapWorld {
                 instances.from = far ? quality.sight.furnitureNear : 0;
                 return;
             }
-            instances.sight = name.startsWith('trees') ? quality.sight.trees : name.startsWith('scatter') ? quality.sight.scatter
-                : name.startsWith('rocks') ? quality.sight.rocks : quality.sight.rails;
+            if (name.startsWith('rocks') || name.startsWith('rails')) {
+                const [sight, near] = name.startsWith('rocks') ? [quality.sight.rocks, quality.sight.rocksNear] : [quality.sight.rails, quality.sight.railsNear];
+                const far = name.endsWith('-far');
+                instances.sight = far ? sight : near;
+                instances.from = far ? near : 0;
+                return;
+            }
+            instances.sight = name.startsWith('trees') ? quality.sight.trees : name.startsWith('scatter') ? quality.sight.scatter : quality.sight.rails;
         });
     }
 

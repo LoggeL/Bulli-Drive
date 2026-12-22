@@ -34,6 +34,26 @@ export function chunkOf(x: number, z: number, grid: ChunkGrid = DEFAULT_CHUNK_GR
     return j * CHUNKS + i;
 }
 
+// Casters farther than this from the camera cannot reach the shadow map
+// round the car (its half side is 60 m on desktops)
+export const SHADOW_REACH = 105;
+
+/**
+ * Draws only the first `casters()` instances of `mesh` into the shadow map:
+ * whoever fills the instance buffer puts those near the camera first.
+ */
+export function limitShadowCasters(mesh: THREE.Mesh, casters: () => number): void {
+    const drawn = mesh instanceof THREE.InstancedMesh
+        ? { get: () => mesh.count, set: (n: number) => { mesh.count = n; } }
+        : { get: () => (mesh.geometry as THREE.InstancedBufferGeometry).instanceCount, set: (n: number) => { (mesh.geometry as THREE.InstancedBufferGeometry).instanceCount = n; } };
+    let all = 0;
+    mesh.onBeforeShadow = () => {
+        all = drawn.get();
+        drawn.set(Math.min(all, casters()));
+    };
+    mesh.onAfterShadow = () => drawn.set(all);
+}
+
 export interface InstanceSpec {
     matrix: THREE.Matrix4;
     color?: THREE.Color;
@@ -87,6 +107,8 @@ export class ChunkedInstances {
     // Instances of chunk c: [start[c], start[c + 1])
     private readonly start = new Int32Array(CHUNKS * CHUNKS + 1);
     private lastKey = '';
+    // The packed instances within SHADOW_REACH come first
+    private casters = 0;
     sight: number;
     // Instances nearer than this are left out (a near and a far model of
     // one kind: two ChunkedInstances with adjoining ranges)
@@ -123,6 +145,7 @@ export class ChunkedInstances {
             this.mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(Math.max(1, specs.length) * 3), 3);
             this.mesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
         }
+        limitShadowCasters(this.mesh, () => this.casters);
         this.sight = sight;
         this.from = from;
     }
@@ -140,17 +163,22 @@ export class ChunkedInstances {
         const target = this.mesh.instanceMatrix.array as Float32Array;
         const colors = this.mesh.instanceColor?.array as Float32Array | undefined;
         const sight2 = this.sight * this.sight, from2 = this.from * this.from;
+        const reach2 = SHADOW_REACH * SHADOW_REACH;
         let count = 0;
-        for (let c = 0; c < CHUNKS * CHUNKS; c++) {
-            if (!view.inFrustum[c] || view.distance[c] > this.sight) continue;
-            for (let k = this.start[c]; k < this.start[c + 1]; k++) {
-                const dx = this.positions[k * 2] - x, dz = this.positions[k * 2 + 1] - z;
-                const d2 = dx * dx + dz * dz;
-                if (d2 > sight2 || d2 < from2) continue;
-                target.set(this.matrices.subarray(k * 16, k * 16 + 16), count * 16);
-                if (colors && this.colors) colors.set(this.colors.subarray(k * 3, k * 3 + 3), count * 3);
-                count++;
+        // First the shadow casters, then the rest
+        for (const casting of [true, false]) {
+            for (let c = 0; c < CHUNKS * CHUNKS; c++) {
+                if (!view.inFrustum[c] || view.distance[c] > (casting ? Math.min(this.sight, SHADOW_REACH) : this.sight)) continue;
+                for (let k = this.start[c]; k < this.start[c + 1]; k++) {
+                    const dx = this.positions[k * 2] - x, dz = this.positions[k * 2 + 1] - z;
+                    const d2 = dx * dx + dz * dz;
+                    if (d2 > sight2 || d2 < from2 || (d2 < reach2) !== casting) continue;
+                    target.set(this.matrices.subarray(k * 16, k * 16 + 16), count * 16);
+                    if (colors && this.colors) colors.set(this.colors.subarray(k * 3, k * 3 + 3), count * 3);
+                    count++;
+                }
             }
+            if (casting) this.casters = count;
         }
         this.mesh.count = count;
         this.mesh.visible = count > 0;

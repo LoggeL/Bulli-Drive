@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { RenderTier } from '../effects/renderQuality.js';
 import { WORLD_UNIFORMS } from '../render/look.js';
+import { limitShadowCasters, SHADOW_REACH } from './chunkedInstances.js';
 import { patchWorldMaterial } from './materials.js';
 import { whenWorldTextureLoaded, worldTexture } from './textures.js';
 import { treeModel } from './treeModels.js';
@@ -37,6 +38,9 @@ export function treeModelsAt(d: number, quality: TreeQuality, pictures: boolean)
     if (pictures && d > quality.mid - TREE_BLEND && d < quality.sight) bits |= 4;
     return bits;
 }
+
+// Marks a model near enough to cast a shadow into the shadow map
+const CASTS = 8;
 
 // ---- Shaders ----
 
@@ -260,6 +264,8 @@ class TreeDraw {
     readonly at: THREE.InstancedBufferAttribute;
     readonly look: THREE.InstancedBufferAttribute;
     count = 0;
+    // The first ones are near enough to cast a shadow into the map
+    casters = 0;
 
     constructor(name: string, model: THREE.BufferGeometry, material: THREE.Material, capacity: number) {
         const g = new THREE.InstancedBufferGeometry();
@@ -276,6 +282,7 @@ class TreeDraw {
         this.mesh.frustumCulled = false;
         this.mesh.matrixAutoUpdate = false;
         this.mesh.receiveShadow = true;
+        limitShadowCasters(this.mesh, () => this.casters);
     }
 
     add(spot: TreeSpot): number {
@@ -446,12 +453,14 @@ export class TreeField {
         for (let i = 0; i < spots.length; i++) {
             const spot = spots[i];
             const dx = spot.x - x, dz = spot.z - z;
-            let bits = treeModelsAt(Math.sqrt(dx * dx + dz * dz), quality, baked);
+            const d = Math.sqrt(dx * dx + dz * dz);
+            let bits = treeModelsAt(d, quality, baked);
             if (bits & 3) {
+                if (d < SHADOW_REACH) bits |= CASTS;
                 // Out of view: only while its shadow may fall into it
                 this.sphere.center.set(spot.x, spot.y + 6, spot.z);
                 this.sphere.radius = 34;
-                if (!this.frustum.intersectsSphere(this.sphere)) bits &= 4;
+                if (!this.frustum.intersectsSphere(this.sphere)) bits &= ~3;
             }
             if (bits !== this.shown[i]) {
                 this.shown[i] = bits;
@@ -467,22 +476,25 @@ export class TreeField {
         this.ranges.near.value.set(-1, near);
         this.ranges.mid.value.set(near > 0 ? near : -1, this.baked ? mid : 1e6);
         this.ranges.picture.value.set(mid, sight);
-        for (const draw of this.near.values()) draw.count = 0;
-        for (const draw of this.mid.values()) draw.count = 0;
+        const models = [...this.near.values(), ...this.mid.values()];
+        for (const draw of models) draw.count = 0;
         if (this.pictures) this.pictures.count = 0;
         const rows = [...this.models.keys()];
-        for (let i = 0; i < this.spots.length; i++) {
-            const bits = this.shown[i], spot = this.spots[i];
-            if (bits & 1) this.near.get(spot.species)!.add(spot);
-            if (bits & 2) this.mid.get(spot.species)!.add(spot);
-            if (bits & 4 && this.pictures) {
-                const k = this.pictures.add(spot);
-                const frame = PICTURE_FRAMES[spot.species];
-                this.picture!.setXYZW(k, rows.indexOf(spot.species), frame.half, frame.height, 0);
+        for (const casts of [CASTS, 0]) {
+            for (let i = 0; i < this.spots.length; i++) {
+                const bits = this.shown[i], spot = this.spots[i];
+                if ((bits & CASTS) !== casts) continue;
+                if (bits & 1) this.near.get(spot.species)!.add(spot);
+                if (bits & 2) this.mid.get(spot.species)!.add(spot);
+                if (bits & 4 && this.pictures) {
+                    const k = this.pictures.add(spot);
+                    const frame = PICTURE_FRAMES[spot.species];
+                    this.picture!.setXYZW(k, rows.indexOf(spot.species), frame.half, frame.height, 0);
+                }
             }
+            if (casts) for (const draw of models) draw.casters = draw.count;
         }
-        for (const draw of this.near.values()) draw.commit();
-        for (const draw of this.mid.values()) draw.commit();
+        for (const draw of models) draw.commit();
         this.pictures?.commit();
         if (this.picture) this.picture.needsUpdate = true;
     }
