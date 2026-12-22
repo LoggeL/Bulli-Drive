@@ -27,10 +27,10 @@ const worldPitch = (m: BodyMotion) => m.groundPitch + m.bodyPitch;
 
 describe('the body on its springs', () => {
     it('keeps the wheels on the ground while the body sinks and rises', () => {
-        // Rest height of the spring: g / (2π f)²; the sim never goes
-        // beyond it on the ground nor below the bump stop
-        const extension = SIM_TUNING.GRAVITY / (2 * Math.PI * SIM_TUNING.SUSP_FREQ) ** 2;
-        for (const susp of [-SIM_TUNING.SUSP_TRAVEL, -0.1, 0, 0.05, extension]) {
+        // Rest height of a spring of 1.5 Hz: g / (2π f)²; nothing goes
+        // beyond it on the ground nor below the bump stop at 0.2 m
+        const extension = SIM_TUNING.GRAVITY / (2 * Math.PI * 1.5) ** 2;
+        for (const susp of [-0.2, -0.1, 0, 0.05, extension]) {
             const motion = new BodyMotion();
             motion.update(DT, input({ susp }), flat);
             expect(motion.bodyY, `susp ${susp}`).toBeCloseTo(susp * SUSP_VISUAL, 12);
@@ -47,13 +47,13 @@ describe('the body on its springs', () => {
 
     it('shows at most the travel the sim allows, whatever the input', () => {
         const motion = new BodyMotion();
-        motion.update(DT, input({ susp: -3 }), flat);
-        expect(motion.bodyY).toBeCloseTo(-SIM_TUNING.SUSP_TRAVEL * SUSP_VISUAL, 12);
+        motion.update(DT, input({ susp: -3, suspTravel: 0.3 }), flat);
+        expect(motion.bodyY).toBeCloseTo(-0.3 * SUSP_VISUAL, 12);
     });
 
     it('lifts body and wheels together in the air', () => {
         const motion = new BodyMotion();
-        const extension = SIM_TUNING.GRAVITY / (2 * Math.PI * SIM_TUNING.SUSP_FREQ) ** 2;
+        const extension = SIM_TUNING.GRAVITY / (2 * Math.PI * 1.5) ** 2;
         motion.update(DT, input({ grounded: false, airHeight: 3, susp: extension, vy: 2 }), flat);
         expect(motion.airHeight).toBe(3);
         expect(motion.bodyY - motion.wheelDrop).toBeCloseTo(3, 12);
@@ -114,5 +114,15 @@ describe('pitch and roll', () => {
         // In the air (level flight) the spring lets go
         run(motion, 1, { grounded: false, airHeight: 1, loadX: 8, vy: 0 });
         expect(Math.abs(motion.bodyPitch)).toBeLessThan(1e-3);
+    });
+
+    it('shows the attitude of the rigid body as it is, over any ground and in the air', () => {
+        const motion = new BodyMotion();
+        run(motion, 1, { loadX: 8, yawRate: 0.5 }, (_x, z) => 0.1 * z);
+        for (const grounded of [true, false]) {
+            motion.update(DT, input({ grounded, vy: 8, loadX: 8, yawRate: 0.5, pitch: 0.12, roll: -2.4 }), (_x, z) => 0.1 * z);
+            expect(worldPitch(motion)).toBeCloseTo(0.12, 12);
+            expect(motion.groundRoll + motion.bodyRoll).toBeCloseTo(-2.4, 12);
+        }
     });
 });
