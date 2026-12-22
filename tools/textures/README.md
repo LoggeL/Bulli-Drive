@@ -114,15 +114,16 @@ and pack a new archive version.
 Licensing and the brand rules (invented shop names only) are in
 [docs/assets.md](../../docs/assets.md).
 
-## Refactor biome PBR sets, lore billboards, and map preview cards
+## Refactor biome PBR sets and lore billboards
 
-Map-specific PBR biome materials (`public/textures/biomes/`), custom lore
-billboards and ground decals (`public/textures/billboards/`), and map picker
-preview cards (`public/ui/map-*.webp`) are driven by `refactor-prompts.json`:
+Map-specific PBR biome materials (`public/textures/biomes/`) and custom lore
+billboards and ground decals (`public/textures/billboards/`) are driven by
+`refactor-prompts.json` (the map picker's cards `public/ui/map-*.webp` are
+pictures of the game itself: `tools/ui/map-cards.ts`):
 
 ```bash
 node tools/textures/generate-refactor.mjs --concurrency=4   # Codex imagegen -> .cache/refactor-raw/
 python3 tools/textures/prep_refactor_pbr.py                 # seamless tiling, OpenGL +Y normal, ARM, POT resize
-node tools/textures/build-refactor.mjs                      # KTX2 (flipY: true) + WebP + sub-manifests
+node tools/textures/build-refactor.mjs                      # KTX2 (flipY: true) + sub-manifests
 node tools/textures/verify-refactor.mjs                     # KTX2 headers, POT <= 1024, SHA hashes, budgets
 ```

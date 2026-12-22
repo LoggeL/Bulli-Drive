@@ -2,12 +2,13 @@ import { readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { MAP_REGISTRY } from '../../src/shared/map/registry.js';
 
 // Size budgets of the loading screen's and the menu's assets (docs/ui.md
 // 9): the key art (tools/ui/keyart.ts), the menu's car renders
-// (tools/ui/menu-renders.mjs) and the self-hosted fonts, measured on disk.
-// A heavier render or another font cut shows up here, not only on a slow
-// phone.
+// (tools/ui/menu-renders.mjs), the map cards (tools/ui/map-cards.ts) and the
+// self-hosted fonts, measured on disk. A heavier render or another font cut
+// shows up here, not only on a slow phone.
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const kb = (file: string) => statSync(path.join(ROOT, file)).size / 1024;
@@ -60,6 +61,13 @@ describe('the menu assets', () => {
             const file = `public/icons/car-${car}-menu.webp`;
             expect(kb(file), car).toBeLessThanOrEqual(20);
             expect(webpSize(file), car).toEqual([640, 360]);
+        }
+    });
+
+    it('shows each map on its card at 800 x 450 within 60 KB', () => {
+        for (const map of Object.values(MAP_REGISTRY)) {
+            expect(kb(`public${map.previewImage}`), map.id).toBeLessThanOrEqual(60);
+            expect(webpSize(`public${map.previewImage}`), map.id).toEqual([800, 450]);
         }
     });
 

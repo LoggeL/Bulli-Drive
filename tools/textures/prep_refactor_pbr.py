@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Prepares raw Codex imagegen PNGs into game-ready PBR maps, billboards, decals, and UI cards.
+"""Prepares raw Codex imagegen PNGs into game-ready PBR maps, billboards, and decals.
 
-Inputs:  tools/textures/.cache/refactor-raw/{biomes,billboards,ui}/*.png
-Outputs: tools/textures/.cache/refactor-prep/{biomes,billboards,ui}/*.png
+Inputs:  tools/textures/.cache/refactor-raw/{biomes,billboards}/*.png
+Outputs: tools/textures/.cache/refactor-prep/{biomes,billboards}/*.png
 
 Key guarantees:
 - Exact power-of-two dimensions (<= 1024px) for every biome and billboard texture
@@ -23,7 +23,7 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-from PIL import Image, ImageEnhance, ImageFilter
+from PIL import Image, ImageFilter
 from scipy.ndimage import gaussian_filter
 
 HERE = Path(__file__).resolve().parent
@@ -372,24 +372,7 @@ def prep_billboards() -> None:
         print(f"[prep/billboard] {bid:<22} raw={img.size[0]}x{img.size[1]} -> {w}x{h}")
 
 
-def prep_ui() -> None:
-    out_dir = PREP_DIR / "ui"
-    out_dir.mkdir(parents=True, exist_ok=True)
-    for item in CATALOG["ui"]:
-        uid = item["id"]
-        src = RAW_DIR / "ui" / f"{uid}.png"
-        if not src.exists():
-            raise FileNotFoundError(f"Missing raw UI image: {src}")
-        img = Image.open(src).convert("RGB")
-        w, h = int(item["outWidth"]), int(item["outHeight"])
-        resized = center_crop_aspect(img, w, h)
-        resized = ImageEnhance.Contrast(resized).enhance(1.03)
-        resized.save(out_dir / f"{uid}.png", optimize=True)
-        print(f"[prep/ui] {uid:<18} raw={img.size[0]}x{img.size[1]} -> {w}x{h}")
-
-
 if __name__ == "__main__":
     prep_biomes()
     prep_billboards()
-    prep_ui()
     print("[prep_refactor_pbr] done")

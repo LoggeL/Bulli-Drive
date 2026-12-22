@@ -1,17 +1,15 @@
 #!/usr/bin/env node
-// Verifies all new refactor PBR biome textures, lore billboards/decals, and UI map preview
-// cards against contract #18 and the hard size/format/POT/KTX2 guardrails of #17/#20.
+// Verifies all new refactor PBR biome textures and lore billboards/decals
+// against contract #18 and the hard size/format/POT/KTX2 guardrails of #17/#20.
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import sharp from 'sharp';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.dirname(path.dirname(HERE));
 const BIOMES_DIR = path.join(REPO, 'public', 'textures', 'biomes');
 const BILLBOARDS_DIR = path.join(REPO, 'public', 'textures', 'billboards');
-const UI_DIR = path.join(REPO, 'public', 'ui');
 
 const EXPECTED_BIOMES = [
     'alpine_snow', 'alpine_ice', 'alpine_rock',
@@ -27,9 +25,6 @@ const EXPECTED_SIGNS = [
 const EXPECTED_DECALS = [
     'decal_saalplan_ag', 'decal_bomberman_grid', 'decal_sudoku_grid',
     'decal_geogames_map', 'decal_kniffel_pips'
-];
-const EXPECTED_UI = [
-    'map-bulli-bay.webp', 'map-alpen-pass.webp', 'map-stunt-forge.webp', 'map-logge-forge.webp'
 ];
 
 const KTX2_MAGIC = Buffer.from([0xab, 0x4b, 0x54, 0x58, 0x20, 0x32, 0x30, 0xbb, 0x0d, 0x0a, 0x1a, 0x0a]);
@@ -119,24 +114,8 @@ const actualBillboardFiles = fs.readdirSync(BILLBOARDS_DIR).sort();
 assert(JSON.stringify(actualBillboardFiles) === JSON.stringify(expectedBillboardFiles.sort()), 'billboards/ has stray or missing files');
 assert(billboardBytes <= 1.3 * 1024 * 1024, `billboards total ${(billboardBytes / 1024 / 1024).toFixed(2)} MB > 1.3 MB cap`);
 
-// 3. Verify UI map preview cards
-let uiBytes = 0;
-for (const file of EXPECTED_UI) {
-    const p = path.join(UI_DIR, file);
-    if (!fs.existsSync(p)) {
-        errors.push(`missing UI card: ${file}`);
-        continue;
-    }
-    const stat = fs.statSync(p);
-    const meta = await sharp(p).metadata();
-    assert(meta.format === 'webp', `ui/${file}: expected webp, got ${meta.format}`);
-    assert(meta.width === 800 && meta.height === 450, `ui/${file}: expected 800x450, got ${meta.width}x${meta.height}`);
-    assert(stat.size <= 60 * 1024, `ui/${file}: ${stat.size} bytes > 60 KB cap`);
-    uiBytes += stat.size;
-}
-
-// 4. Verify total budgets
-const newTotal = biomeBytes + billboardBytes + uiBytes;
+// 3. Verify total budgets
+const newTotal = biomeBytes + billboardBytes;
 assert(newTotal <= 8.5 * 1024 * 1024, `new assets total ${(newTotal / 1024 / 1024).toFixed(2)} MB > 8.5 MB cap`);
 
 const walkSize = dir => {
@@ -154,7 +133,6 @@ console.log(JSON.stringify({
     ok: errors.length === 0,
     biomes: { sets: EXPECTED_BIOMES.length, files: EXPECTED_BIOMES.length * 3, mb: +(biomeBytes / 1024 / 1024).toFixed(2) },
     billboards: { count: allExpectedBillboards.length, kb: +(billboardBytes / 1024).toFixed(1), mb: +(billboardBytes / 1024 / 1024).toFixed(2) },
-    uiCards: { count: EXPECTED_UI.length, kb: +(uiBytes / 1024).toFixed(1) },
     newTotalMb: +(newTotal / 1024 / 1024).toFixed(2),
     modelsPlusTexturesMb: +(modelsPlusTextures / 1024 / 1024).toFixed(2),
     errors

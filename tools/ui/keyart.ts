@@ -21,38 +21,15 @@
 // index.html between /* keyart-blur */ and /* /keyart-blur */.
 // tests/client/uiAssets.test.ts keeps the sizes.
 
-import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { chromium } from '@playwright/test';
+import { cwebp, launchBrowser, options, sleep, startServer } from './game-shots.js';
 
-const args = Object.fromEntries(process.argv.slice(2).map(arg => {
-    const [key, value = ''] = arg.replace(/^--/, '').split('=');
-    return [key, value];
-}));
+const args = options();
 const port = Number(args.port) || 9290;
 const keep = args.keep || null;
 const log = (message: string) => process.stderr.write(`[keyart] ${message}\n`);
-const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
-
-async function startServer(): Promise<ChildProcess> {
-    if (!fs.existsSync('dist/server/index.js')) throw new Error('No production build - run "npm run build" first');
-    const server = spawn(process.execPath, ['dist/server/index.js'], {
-        env: { ...process.env, PORT: String(port), E2E: '1' },
-        stdio: ['ignore', 'ignore', 'inherit']
-    });
-    const deadline = Date.now() + 30_000;
-    while (Date.now() < deadline) {
-        if (server.exitCode !== null) throw new Error(`Server exited with code ${server.exitCode}`);
-        try {
-            if ((await fetch(`http://127.0.0.1:${port}/healthz`)).ok) return server;
-        } catch { /* not up yet */ }
-        await sleep(200);
-    }
-    server.kill();
-    throw new Error('Server did not start within 30 s');
-}
 
 interface Debug {
     snapshot(): { local: unknown; render: { frame: number } };
@@ -94,7 +71,7 @@ const VARIANTS: Array<Variant & { lite: boolean }> = [
 // menu itself hidden but laid out, so the showroom frames the car exactly
 // as the menu does at this size
 async function render(variant: Variant & { lite: boolean }, file: string): Promise<void> {
-    const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] });
+    const browser = await launchBrowser();
     try {
         const page = await browser.newPage({
             viewport: { width: variant.width, height: variant.height }, deviceScaleFactor: variant.scale,
@@ -128,17 +105,12 @@ async function render(variant: Variant & { lite: boolean }, file: string): Promi
     }
 }
 
-function cwebp(input: string, output: string, options: string[]): void {
-    const result = spawnSync('cwebp', [...options, input, '-o', output], { encoding: 'utf8' });
-    if (result.status !== 0) throw new Error(`cwebp failed: ${result.stderr}`);
-}
-
 async function main(): Promise<void> {
     const work = keep ?? fs.mkdtempSync(path.join(os.tmpdir(), 'keyart-'));
     fs.mkdirSync(work, { recursive: true });
     fs.mkdirSync('public/ui', { recursive: true });
-    const only = args.only ? String(args.only).split(',') : null;
-    const server = await startServer();
+    const only = args.only ? args.only.split(',') : null;
+    const server = await startServer(port);
     try {
         for (const variant of VARIANTS) {
             if (only && !only.includes(variant.name)) continue;
