@@ -2,11 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { mulberry32 } from '../../../src/shared/math/rng.js';
 import { forwardSpeed } from '../../../src/shared/race/pursuit.js';
 import type { SimCar } from '../../../src/shared/sim/types.js';
+import { CAR_CLASS_IDS } from '../../../src/shared/sim/vehicleClasses.js';
 import { chooseNext } from '../../../src/shared/traffic/driver.js';
 import type { Lane } from '../../../src/shared/traffic/laneGraph.js';
 import { carGap } from '../../../src/shared/traffic/nearMiss.js';
+import { STANDSTILL_GAP, TIME_GAP } from '../../../src/shared/traffic/rules.js';
 import { SIGNAL_CYCLE, signalPhase, signalSeconds } from '../../../src/shared/traffic/signals.js';
-import { PROFILE } from '../map/fixtures.js';
+import { edge, network, node, PROFILE } from '../map/fixtures.js';
 import { crossing, curveOf, flatWorld, graphOf, laneOf, mapGraph, straightRoad, TrafficSim } from './helpers.js';
 
 // The traffic drivers in the real sim (docs/sim-v3-design.md, 5)
@@ -112,6 +114,47 @@ describe('behind another car', () => {
         expect(forwardSpeed(car.state)).toBeGreaterThan(15);
     });
 
+    it.each(CAR_CLASS_IDS)('keeps a %s clear of a player who slams on the brakes', classId => {
+        const world = flatWorld();
+        const { net, graph } = graphOf(straightRoad(1500), world);
+        const sim = new TrafficSim(graph, world);
+        const { car } = sim.add(laneOf(net, graph, 'main'), 40, classId);
+        // 72 km/h for 25 s, then 13 m/s²: the best brakes of all classes
+        const player = sim.player(car.state.x + 45, car.state.z, Math.PI / 2);
+        let v = 20, closest = Infinity, following = 0;
+        sim.step(32 * 60, tick => {
+            if (tick === 25 * 60) following = carGap(car, player);
+            if (tick > 25 * 60) v = Math.max(0, v - 13 / 60);
+            Object.assign(player.state, { vx: v, vz: 0 });
+            closest = Math.min(closest, carGap(car, player));
+        });
+        expect(closest).toBeGreaterThan(2);
+        // By distance, not by hanging back: 1.3 s and a little
+        expect(following).toBeLessThan(2 * 20);
+        expect(forwardSpeed(car.state)).toBeLessThan(2);
+    });
+
+    it.each(CAR_CLASS_IDS)('creeps along in a queue with a %s and never backs off', classId => {
+        const world = flatWorld();
+        const { net, graph } = graphOf(straightRoad(600), world);
+        const sim = new TrafficSim(graph, world);
+        const { car, driver } = sim.add(laneOf(net, graph, 'main'), 40, classId);
+        const player = sim.player(car.state.x + 25, car.state.z, Math.PI / 2);
+        // The player rolls on a car's length every 3 s: nobody gets above a
+        // walking pace for long, and nothing is in the way
+        let slowest = Infinity;
+        sim.step(40 * 60, tick => {
+            Object.assign(player.state, { vx: tick % 180 < 90 ? 2.5 : 0, vz: 0 });
+            slowest = Math.min(slowest, forwardSpeed(car.state));
+        });
+        // Still in the queue: the gap of a standing car, the time gap at 2.5 m/s
+        // and the 3.75 m the player rolls before the car follows
+        expect(carGap(car, player)).toBeLessThan(STANDSTILL_GAP + TIME_GAP * 2.5 + 3.75);
+        // Rocking on the springs when it halts, not a wheel turning back
+        expect(slowest).toBeGreaterThan(-0.3);
+        expect(driver.lost).toBeNull();
+    });
+
     it.each(['beetle', 'pickup', 'jeep'] as const)('gets a %s past a car that parked right before its nose, without touching it', classId => {
         const world = flatWorld();
         const { net, graph } = graphOf(straightRoad(900), world);
@@ -174,6 +217,33 @@ describe('behind another car', () => {
         expect(closest).toBeLessThan(1);
         expect(impact).toBe(0);
         expect(slowest * 3.6).toBeGreaterThan(38);
+    });
+});
+
+describe('moving off', () => {
+    it.each(['bulli-bay', 'alpen-pass'] as const)('takes every class up the steepest road of %s from a standstill', id => {
+        const { world, graph } = mapGraph(id);
+        let rise = 0, lane: Lane | null = null, at = 0;
+        for (const l of graph.lanes) {
+            if (l.kind !== 'road' || !l.through) continue;
+            // With 40 m of the lane left to climb
+            for (let k = 1; k < l.count - 1 && l.s[k] < l.length - 40; k++) {
+                const slope = (world.groundHeight(l.x[k + 1], l.z[k + 1]) - world.groundHeight(l.x[k - 1], l.z[k - 1])) / (l.s[k + 1] - l.s[k - 1]);
+                if (slope > rise) [rise, lane, at] = [slope, l, l.s[k]];
+            }
+        }
+        // Steep enough that the weak ones only just gather speed
+        expect(rise).toBeGreaterThan(0.18);
+        for (const classId of CAR_CLASS_IDS) {
+            const sim = new TrafficSim(graph, world);
+            const { car, driver } = sim.add(lane!, at, classId);
+            Object.assign(car.state, { vx: 0, vy: 0, vz: 0, wFL: 0, wFR: 0, wRL: 0, wRR: 0 });
+            let slowest = Infinity;
+            sim.step(6 * 60, () => { slowest = Math.min(slowest, forwardSpeed(car.state)); });
+            expect(slowest).toBeGreaterThan(-0.3);
+            expect(forwardSpeed(car.state)).toBeGreaterThan(3);
+            expect(driver.lost).toBeNull();
+        }
     });
 });
 
@@ -277,6 +347,37 @@ describe('at a junction', () => {
         expect(signalPhase(signalSeconds(crossedAt), 1)).toBe('green');
         // It stood there and did not wait for a second green
         expect(crossedAt / 60).toBeLessThan(28);
+    });
+
+    it.each(['signal', 'stop'] as const)('sees the line of a short lane behind another junction in time (%s)', control => {
+        const arms = (id: string, x: number) => [node(id, x, 0, 'junction', { junction: { shape: 'auto', control, crosswalks: false } }), node(`${id}n`, x, -150), node(`${id}s`, x, 150)];
+        const world = flatWorld();
+        const { net, graph } = graphOf(network(
+            [node('w', -300, 0), ...arms('a', 0), ...arms('b', 34), node('e', 300, 0)],
+            [edge('in', 'w', 'a'), edge('short', 'a', 'b'), edge('out', 'b', 'e'),
+                edge('an', 'an', 'a'), edge('as', 'a', 'as'), edge('bn', 'bn', 'b'), edge('bs', 'b', 'bs')]
+        ), world);
+        const lanes = [laneOf(net, graph, 'in'), laneOf(net, graph, 'short'), laneOf(net, graph, 'out')];
+        const [into, short, out] = lanes;
+        expect(short.stopAt).toBeLessThan(20);
+        // Straight over the first junction at full speed, the second one is shut
+        into.control = 'free';
+        for (const classId of CAR_CLASS_IDS) {
+            const sim = new TrafficSim(graph, world);
+            while (signalPhase(signalSeconds(sim.scene.tick), short.axis) !== 'red') sim.scene.tick++;
+            const { car, driver } = sim.add(into, into.length - 80, classId, [curveOf(graph, into, short), short, curveOf(graph, short, out), out]);
+            let front = -Infinity, fastest = 0;
+            sim.step(15 * 60, () => {
+                fastest = Math.max(fastest, forwardSpeed(car.state));
+                if (driver.route[0] === short.index && forwardSpeed(car.state) < 0.3) {
+                    front = Math.max(front, driver.station + car.params.colliderOffset + car.params.colliderRadius - short.stopAt);
+                }
+            });
+            expect(fastest).toBeGreaterThan(12);
+            // The bumper at the line, half a metre at most over it
+            expect(front).toBeGreaterThan(-4);
+            expect(front).toBeLessThan(0.5);
+        }
     });
 
     it.each(['stop', 'yield'] as const)('lets two cars cross one after the other (%s)', control => {

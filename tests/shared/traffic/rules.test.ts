@@ -8,12 +8,12 @@ import { carGap, nearMiss, NearMissWatch, relativeSpeed } from '../../../src/sha
 import { ignoreBoostPads, placeOnLane } from '../../../src/shared/traffic/placing.js';
 import { lateralLimit, roadRank, roadSpeed, steerLimit, stopSpeed, travelTime } from '../../../src/shared/traffic/rules.js';
 import { inView, sees, type Viewer } from '../../../src/shared/traffic/sight.js';
-import { SIGNAL_CYCLE, SIGNAL_GREEN, SIGNAL_YELLOW, signalPhase } from '../../../src/shared/traffic/signals.js';
+import { SIGNAL_CYCLE, SIGNAL_GREEN, SIGNAL_YELLOW, signalPhase, signalSeconds } from '../../../src/shared/traffic/signals.js';
 import { stepWorld } from '../../../src/shared/sim/world.js';
 import { createSimWorld } from '../../../src/shared/world/colliders.js';
 import { FLAT_TERRAIN } from '../../../src/shared/sim/scenarios.js';
 import { edge, network, node, PROFILE } from '../map/fixtures.js';
-import { crossing, curveOf, flatWorld, graphOf, laneOf } from './helpers.js';
+import { crossing, curveOf, flatWorld, graphOf, laneOf, TrafficSim } from './helpers.js';
 
 const G = 9.81;
 const kmh = (p: Parameters<typeof roadSpeed>[0]) => Math.round(roadSpeed(p) * 3.6);
@@ -141,9 +141,9 @@ describe('near miss', () => {
         expect(nearMiss(0.4, 25)).toBeGreaterThan(nearMiss(0.8, 25));
         expect(nearMiss(0.4, 25)).toBeGreaterThan(nearMiss(0.4, 12));
         // Half the distance at half the full speed
-        expect(nearMiss(0.8, 15)).toBeCloseTo(0.25, 9);
+        expect(nearMiss(0.6, 15)).toBeCloseTo(0.25, 9);
         expect(nearMiss(1e-9, 60)).toBeCloseTo(1, 6);
-        expect(nearMiss(1.6, 40)).toBe(0);
+        expect(nearMiss(1.2, 40)).toBe(0);
         expect(nearMiss(0.4, 7.9)).toBe(0);
         expect(nearMiss(0, 40)).toBe(0);
         expect(nearMiss(-0.2, 40)).toBe(0);
@@ -168,7 +168,7 @@ describe('near miss', () => {
     it('reports a pass once, when it is over, and none after a touch', () => {
         const watch = new NearMissWatch();
         const pass = (gaps: number[]) => gaps.map(gap => watch.step(gap, 30)).filter(score => score > 0);
-        const scores = pass([5, 1.5, 0.4, 0.8, 1.5, 3, 8, 8]);
+        const scores = pass([5, 1.1, 0.3, 0.8, 1.1, 3, 8, 8]);
         expect(scores).toHaveLength(1);
         expect(scores[0]).toBeCloseTo(0.75, 9);
         expect(pass([5, 1, 0.3, -0.1, 0.5, 4, 9])).toEqual([]);
@@ -217,6 +217,31 @@ describe('placing', () => {
         expect(late).toBeLessThan(graph.lanes[lane.next[0]].speed[0] + 1);
         // Solid at once: nobody is near where a traffic car appears
         expect(car.state.ghostTicks).toBe(0);
+    });
+
+    it('sets a car so that it can stop at the light it is about to reach', () => {
+        const world = flatWorld();
+        const { net, graph } = graphOf(crossing({ control: 'signal' }), world);
+        const west = laneOf(net, graph, 'west');
+        // Straight on at full speed is the only way: a turn or a dead end
+        // to come would slow the car down anyway
+        for (const next of west.next) graph.lanes[next].through = Math.abs(graph.lanes[next].turn) < 0.2;
+        let set = 0;
+        for (let before = 5; before <= 60; before += 5) {
+            const sim = new TrafficSim(graph, world);
+            while (signalPhase(signalSeconds(sim.scene.tick), west.axis) !== 'red') sim.scene.tick++;
+            const { car, driver } = sim.add(west, west.stopAt - before, 'pickup');
+            // Six seconds of red: it is at the line by then or still on its way
+            let front = -Infinity;
+            sim.step(6 * 60, () => {
+                if (signalPhase(signalSeconds(sim.scene.tick), west.axis) !== 'red') return;
+                expect(driver.route[0]).toBe(west.index);
+                front = Math.max(front, driver.station + car.params.colliderOffset + car.params.colliderRadius - west.stopAt);
+            });
+            set++;
+            expect(front).toBeLessThan(0.5);
+        }
+        expect(set).toBe(12);
     });
 
     it('rolls over boost pads as if they were not there', () => {

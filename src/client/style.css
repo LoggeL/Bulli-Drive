@@ -1392,7 +1392,7 @@ canvas {
     position: fixed;
     left: max(2rem, env(safe-area-inset-left, 0px));
     bottom: max(2rem, env(safe-area-inset-bottom, 0px));
-    /* Seven hints: as wide as its content */
+    /* Eight hints: as wide as its content */
     width: max-content;
     max-width: calc(100vw - 14rem);
     padding: 0.75rem 1rem;
@@ -1471,8 +1471,23 @@ canvas {
     font-size: 1.7rem;
 }
 
+#speedo-gear {
+    position: absolute;
+    bottom: 21px;
+    font-family: var(--font-display);
+    font-size: 1.05rem;
+    line-height: 1;
+    color: var(--sunset-gold);
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
+    z-index: 1;
+}
+
+#speedo-value {
+    margin-top: -6px;
+}
+
 #speedo-turbo {
-    bottom: 13px;
+    bottom: 5px;
 }
 
 /* Touch controls: a single drive stick and two persistent actions. */
@@ -1565,6 +1580,18 @@ canvas {
     height: 60px;
     background: linear-gradient(145deg, rgba(61, 147, 172, 0.96), rgba(29, 91, 113, 0.94));
     border: 2px solid rgba(185, 231, 241, 0.78);
+}
+
+/* The camera's view: seldom used, so small, at the edge above the horn
+   (--camera-bottom, --camera-right: where the column of the layout ends
+   and its middle) */
+.control-btn.action.camera {
+    right: var(--camera-right, 9px);
+    bottom: var(--camera-bottom, 182px);
+    width: 44px;
+    height: 44px;
+    background: linear-gradient(145deg, rgba(70, 80, 88, 0.82), rgba(35, 40, 46, 0.8));
+    border: 2px solid rgba(255, 248, 231, 0.6);
 }
 
 .control-btn.action:disabled {
@@ -1697,6 +1724,8 @@ canvas {
         bottom: max(0.75rem, env(safe-area-inset-bottom, 0px));
         width: 150px;
         height: 142px;
+        --camera-bottom: 142px;
+        --camera-right: 4px;
     }
 
     .control-btn.action.shoot,
@@ -1758,6 +1787,8 @@ canvas {
         right: max(1.1rem, env(safe-area-inset-right, 0px));
         width: 84px;
         height: 208px;
+        --camera-bottom: 222px;
+        --camera-right: 4px;
     }
 
     .control-btn.action.shoot,
@@ -1813,6 +1844,8 @@ canvas {
     .action-buttons {
         width: 138px;
         height: 140px;
+        --camera-bottom: 141px;
+        --camera-right: 4px;
     }
 
     .control-btn.action.shoot,
@@ -2023,6 +2056,11 @@ canvas {
     opacity: 0.7;
 }
 
+/* Speed, gear and revs on phones, which have no room for the dial */
+#phone-gauge {
+    display: none;
+}
+
 #drift-indicator {
     order: 3;
     color: var(--sunset-gold);
@@ -2114,22 +2152,89 @@ canvas {
         width: 120px;
     }
 
-    /* Over the bright evening sky: full opacity, bold, a dark halo */
+    /* The instrument of the phone: gear, speed, revs, boost on one pane */
+    #drive-meter {
+        padding: 4px 8px 6px;
+        gap: 3px;
+        box-sizing: border-box;
+        background: rgba(18, 20, 22, 0.55);
+        border: 1px solid rgba(243, 235, 221, 0.2);
+        border-radius: 12px;
+    }
+
+    #phone-gauge {
+        display: grid;
+        grid-template-columns: auto 1fr auto;
+        align-items: baseline;
+        column-gap: 6px;
+        row-gap: 2px;
+        color: var(--cream);
+        line-height: 1;
+    }
+
+    #phone-gear {
+        min-width: 0.8em;
+        font-family: var(--font-display);
+        font-size: 1.05rem;
+        color: var(--sunset-gold);
+    }
+
+    #phone-speed {
+        font-family: var(--font-display);
+        font-size: 1.3rem;
+        text-align: right;
+        font-variant-numeric: tabular-nums;
+    }
+
+    #phone-unit {
+        font-family: var(--font-body);
+        font-size: 0.6rem;
+        font-weight: 700;
+        opacity: 0.8;
+    }
+
+    /* The red end begins at REV_RED_FROM (speedoScale.ts) */
+    #phone-revs {
+        grid-column: 1 / -1;
+        position: relative;
+        height: 4px;
+        border-radius: 2px;
+        overflow: hidden;
+        background: linear-gradient(90deg, rgba(255, 255, 255, 0.2) 83.6%, rgba(255, 90, 77, 0.6) 83.6%);
+    }
+
+    #phone-revs-fill {
+        position: absolute;
+        inset: 0;
+        background: rgba(255, 248, 231, 0.92);
+        transform: scaleX(0);
+        transform-origin: left center;
+    }
+
+    #phone-revs-fill.red {
+        background: #FF5A4D;
+    }
+
+    /* The bolt of the boost button names the bar. A drift lights the pane
+       instead of a word: messages of the activities come up right below it */
     #boost-meter-label,
     #drift-indicator {
-        font-size: 0.66rem;
-        font-weight: 700;
-        opacity: 1;
-        text-shadow: 0 0 3px rgba(0, 0, 0, 0.85), 0 1px 2px rgba(0, 0, 0, 0.9), 0 0 8px rgba(0, 0, 0, 0.45);
+        display: none;
+    }
+
+    #drive-meter {
+        transition: border-color 0.15s, box-shadow 0.15s;
+    }
+
+    #drive-meter.drifting {
+        border-color: var(--sunset-gold);
+        box-shadow: 0 0 10px rgba(255, 213, 79, 0.55);
     }
 
     #boost-meter {
+        height: 8px;
         background: rgba(0, 0, 0, 0.6);
         box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
-    }
-
-    #drift-indicator {
-        opacity: 0;
     }
 }
 
@@ -2958,6 +3063,13 @@ body:not(.room-race) .race-only,
 /* The boost bar is empty on the grid; the countdown takes its place */
 body.race-counting #drive-meter {
     visibility: hidden;
+}
+
+/* Landscape phones: a message of the race comes up in the same place */
+@media (max-height: 480px) and (pointer: coarse) {
+    body:has(#race-banner:not([hidden])) #drive-meter {
+        visibility: hidden;
+    }
 }
 
 #race-banner {

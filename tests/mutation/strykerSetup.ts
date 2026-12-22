@@ -52,7 +52,13 @@ const SKIPPED_TESTS = new Set([
     'traffic on the real maps > flows on bulli-bay for 240 s: in lane, apart, never jammed',
     'traffic on the real maps > flows on alpen-pass for 90 s: in lane, apart, never jammed',
     'traffic on the real maps > flows on stunt-forge for 60 s: in lane, apart, never jammed',
-    'traffic on the real maps > flows on logge-forge for 90 s: in lane, apart, never jammed'
+    'traffic on the real maps > flows on logge-forge for 90 s: in lane, apart, never jammed',
+    // Every turn of a map with every class (0.3-6 s); the corners of a small
+    // crossing in the same file cover the steering
+    'every turn of bulli-bay > is driven by every class without coming near anything',
+    'every turn of alpen-pass > is driven by every class without coming near anything',
+    'every turn of stunt-forge > is driven by every class without coming near anything',
+    'every turn of logge-forge > is driven by every class without coming near anything'
 ]);
 
 beforeEach(context => {

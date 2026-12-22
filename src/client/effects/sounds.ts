@@ -1,6 +1,6 @@
 import type { DiscoveryAlloy } from '../../shared/map/discoverySchema.js';
-import { SURFACE } from '../../shared/map/types.js';
 import { state } from '../state.js';
+import { CarSounds } from './carSounds.js';
 
 // Sound on or off (the menu's settings and its quick switch, docs/ui.md
 // 4.3): every sound goes through one master gain, which the setting mutes.
@@ -41,29 +41,24 @@ export function setSoundEnabled(on: boolean): void {
     if (master) master.gain.setTargetAtTime(on ? 1 : 0, master.context.currentTime, 0.03);
 }
 
-// Engine sound state
-let engineBuffer: AudioBuffer | null = null;
-let engineSource: AudioBufferSourceNode | null = null;
-let engineGain: GainNode | null = null;
-let engineLoaded = false;
+// The cars' own sounds (effects/carSounds.ts), from the first DRIVE on
+let cars: CarSounds | null = null;
 
+/** The cars' sounds, null before initSounds or without audio. */
+export function carSounds(): CarSounds | null {
+    return cars;
+}
 
-export async function initSounds() {
-    if (!state.audioCtx) return;
-
-    // Load engine sound
-    if (!engineLoaded) {
-        try {
-            const response = await fetch('/audio/engine.wav');
-            const arrayBuffer = await response.arrayBuffer();
-            engineBuffer = await state.audioCtx.decodeAudioData(arrayBuffer);
-            engineLoaded = true;
-            console.log('Engine sound loaded');
-        } catch (e) {
-            console.warn('Failed to load engine sound:', e);
-        }
+/** Sets the cars' sounds up in the page's audio context. */
+export function initSounds(): void {
+    if (cars || !state.audioCtx) return;
+    try {
+        cars = new CarSounds(state.audioCtx, soundOutput(state.audioCtx));
+        // No frames, no updates: a page in the background goes quiet
+        document.addEventListener('visibilitychange', () => { if (document.hidden) cars?.silence(); });
+    } catch (error) {
+        console.warn('No car sounds:', error);
     }
-
 }
 
 export function playHonkSound(pitch: number = 1.0): number {
@@ -146,67 +141,6 @@ export function playHonkSound(pitch: number = 1.0): number {
     return duration;
 }
 
-export function startEngineSound() {
-    if (!state.audioCtx || !engineBuffer || engineSource) return;
-    if (state.audioCtx.state === 'suspended') state.audioCtx.resume();
-    
-    engineSource = state.audioCtx.createBufferSource();
-    engineSource.buffer = engineBuffer;
-    engineSource.loop = true;
-    
-    engineGain = state.audioCtx.createGain();
-    engineGain.gain.value = 0;
-    
-    engineSource.connect(engineGain);
-    engineGain.connect(soundOutput(state.audioCtx));
-    
-    engineSource.start();
-}
-
-export function updateEngineSound(speed: number, isAccelerating: boolean, turboActive: boolean = false, airHeight: number = 0) {
-    if (!engineSource || !engineGain || !state.audioCtx) return;
-    
-    const absSpeed = Math.abs(speed);
-    
-    // Volume based on speed (0 when stopped, max 0.3 at full speed)
-    // Slightly louder during turbo
-    const baseVolume = Math.min(0.3, absSpeed * 0.4);
-    const targetVolume = turboActive ? Math.min(0.4, baseVolume * 1.3) : baseVolume;
-    
-    // Smooth volume transition
-    const currentTime = state.audioCtx.currentTime;
-    engineGain.gain.cancelScheduledValues(currentTime);
-    engineGain.gain.setValueAtTime(engineGain.gain.value, currentTime);
-    engineGain.gain.linearRampToValueAtTime(targetVolume, currentTime + 0.1);
-    
-    // Playback rate based on speed (0.8 idle to 1.5 at max speed)
-    // Turbo boost adds extra pitch
-    // In the air the wheels spin free: the engine revs up with the height
-    const baseRate = 0.8;
-    const speedBoost = absSpeed * 0.7;
-    const accelBoost = isAccelerating ? 0.1 : 0;
-    const turboBoost = turboActive ? 0.4 : 0;
-    const airBoost = Math.max(0, Math.min(0.8, airHeight * 0.05)); // Cap pitch increase from height
-
-    const targetRate = Math.min(2.5, baseRate + speedBoost + accelBoost + turboBoost + airBoost);
-    
-    engineSource.playbackRate.cancelScheduledValues(currentTime);
-    engineSource.playbackRate.setValueAtTime(engineSource.playbackRate.value, currentTime);
-    engineSource.playbackRate.linearRampToValueAtTime(targetRate, currentTime + 0.1);
-}
-
-export function stopEngineSound() {
-    if (engineSource) {
-        engineSource.stop();
-        engineSource.disconnect();
-        engineSource = null;
-    }
-    if (engineGain) {
-        engineGain.disconnect();
-        engineGain = null;
-    }
-}
-
 export function playCollectSound() {
     if (!state.audioCtx) return;
     if (state.audioCtx.state === 'suspended') state.audioCtx.resume();
@@ -276,27 +210,9 @@ export function playHitSound() {
     osc.stop(curTime + 0.25);
 }
 
+/** Something hit the car or was hit by it, intensity 0..1. */
 export function playCollisionSound(intensity: number) {
-    if (!state.audioCtx) return;
-    if (state.audioCtx.state === 'suspended') state.audioCtx.resume();
-
-    const curTime = state.audioCtx.currentTime;
-    const osc = state.audioCtx.createOscillator();
-    const gain = state.audioCtx.createGain();
-
-    osc.connect(gain);
-    gain.connect(soundOutput(state.audioCtx));
-
-    osc.type = 'sawtooth';
-    osc.frequency.setValueAtTime(100 + Math.random() * 50, curTime);
-    osc.frequency.exponentialRampToValueAtTime(40, curTime + 0.1);
-
-    const volume = Math.min(0.3, intensity * 0.5);
-    gain.gain.setValueAtTime(volume, curTime);
-    gain.gain.exponentialRampToValueAtTime(0.01, curTime + 0.2);
-
-    osc.start(curTime);
-    osc.stop(curTime + 0.2);
+    cars?.impact(intensity * 15);
 }
 
 const ALLOY_CHORDS: Record<DiscoveryAlloy, readonly number[]> = {
@@ -414,88 +330,4 @@ export function playDriftKickSound(tier: 1 | 2 | 3): void {
     gain.connect(out);
     osc.start(t);
     osc.stop(t + dur + 0.02);
-}
-
-// Continuous subtle tire-surface noise synth (snow crunch, ice hiss, gravel rustle, drift screech)
-let surfaceNoise: AudioBufferSourceNode | null = null;
-let surfaceFilter: BiquadFilterNode | null = null;
-let surfaceGain: GainNode | null = null;
-let surfaceCtx: AudioContext | null = null;
-
-function ensureSurfaceNodes(ctx: AudioContext): boolean {
-    if (surfaceNoise && surfaceFilter && surfaceGain && surfaceCtx === ctx) return true;
-    try {
-        const len = Math.max(1, Math.floor(ctx.sampleRate * 1.5));
-        const buf = ctx.createBuffer(1, len, ctx.sampleRate);
-        const data = buf.getChannelData(0);
-        // Deterministic LCG white noise so no unpredictable spikes
-        let seed = 0x51a7c3;
-        for (let i = 0; i < len; i++) {
-            seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-            data[i] = (seed / 0xffffffff) * 2 - 1;
-        }
-        const src = ctx.createBufferSource();
-        src.buffer = buf;
-        src.loop = true;
-        const filter = ctx.createBiquadFilter();
-        filter.type = 'bandpass';
-        filter.frequency.value = 900;
-        filter.Q.value = 1.2;
-        const gain = ctx.createGain();
-        gain.gain.value = 0;
-        src.connect(filter);
-        filter.connect(gain);
-        gain.connect(soundOutput(ctx));
-        src.start();
-        surfaceNoise = src;
-        surfaceFilter = filter;
-        surfaceGain = gain;
-        surfaceCtx = ctx;
-        return true;
-    } catch {
-        return false;
-    }
-}
-
-/** Updates continuous tire/surface audio feedback (snow crunch, ice glide, gravel, asphalt slip). */
-export function updateSurfaceSound(surface: number, speedMs: number, slipAngle: number, grounded: boolean): void {
-    const ctx = state.audioCtx;
-    if (!ctx || ctx.state !== 'running') return;
-    if (!ensureSurfaceNodes(ctx) || !surfaceFilter || !surfaceGain) return;
-
-    const now = ctx.currentTime;
-    const speed = Math.abs(speedMs);
-    if (!grounded || speed < 1.5 || surface < 0) {
-        surfaceGain.gain.setTargetAtTime(0, now, 0.05);
-        return;
-    }
-
-    const slip = Math.min(1, Math.abs(slipAngle) / 0.45);
-    const speedFactor = Math.min(1, speed / 32);
-    let freq = 950;
-    let q = 1.4;
-    let targetGain = 0;
-
-    if (surface === SURFACE.snow) {
-        freq = 520 + speedFactor * 480;
-        q = 0.85;
-        targetGain = (0.028 + slip * 0.04) * speedFactor;
-    } else if (surface === SURFACE.ice) {
-        freq = 2200 + speedFactor * 1400;
-        q = 3.2;
-        targetGain = (0.014 + slip * 0.045) * speedFactor;
-    } else if (surface === SURFACE.gravel || surface === SURFACE.dirt || surface === SURFACE.sand) {
-        freq = 700 + speedFactor * 550;
-        q = 0.9;
-        targetGain = (0.025 + slip * 0.035) * speedFactor;
-    } else if (slip > 0.2) {
-        // Paved tire squeal on hard drift
-        freq = 1550 + slip * 700;
-        q = 4.2;
-        targetGain = (slip - 0.2) * 0.055 * speedFactor;
-    }
-
-    surfaceFilter.frequency.setTargetAtTime(freq, now, 0.06);
-    surfaceFilter.Q.setTargetAtTime(q, now, 0.06);
-    surfaceGain.gain.setTargetAtTime(targetGain, now, 0.06);
 }

@@ -20,6 +20,11 @@ export function placeOnLane(car: SimCar, graph: LaneGraph, world: SimWorld, lane
         speed = Math.min(speed, Math.sqrt(graph.lanes[next].speed[0] ** 2 + 2 * DECEL * (l.length - l.s[k])));
         ways++;
     }
+    // and for the line at its end, whatever the light shows
+    if (l.control === 'stop' || l.control === 'signal') {
+        const toLine = l.stopAt - l.s[k] - car.params.colliderOffset - car.params.colliderRadius;
+        if (toLine > 0) speed = Math.min(speed, stopSpeed(toLine));
+    }
     if (ways === 0) speed = Math.min(speed, stopSpeed(l.length - l.s[k]));
     speed *= 0.9;
     s.vx = l.tx[k] * speed;

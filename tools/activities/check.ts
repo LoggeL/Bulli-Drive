@@ -16,6 +16,9 @@ import { roadWay } from './routes.js';
 const YAW_TOLERANCE = 25 * Math.PI / 180;
 // The middle of a gate from the middle of its road
 const GATE_OFFSET = 3;
+// Gates stand on the way to a junction, not on it: nobody can say from
+// there which road they mean, and the crossing traffic would hit the car
+const JUNCTION_ROOM = 12;
 // Room at a pickup: the sign's board is 3 m wide
 export const SIGN_ROOM = 1.8;
 export const PICKUP_ROOM = 1.4;
@@ -35,6 +38,8 @@ function checkGate(map: MapData, x: number, z: number, yaw: number): string | nu
     let turn = Math.abs(Math.atan2(Math.sin(yaw - Math.atan2(hit.tx, hit.tz)), Math.cos(yaw - Math.atan2(hit.tx, hit.tz))));
     if (turn > Math.PI / 2) turn = Math.PI - turn;
     if (turn > YAW_TOLERANCE) return `turned ${(turn * 180 / Math.PI).toFixed(0)} degrees from its road`;
+    const junction = map.net.nodes.find(node => node.ends.length > 2 && Math.hypot(node.x - x, node.z - z) < JUNCTION_ROOM);
+    if (junction) return `on the junction ${junction.id}`;
     return groundProblem(map, x, z);
 }
 

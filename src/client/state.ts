@@ -8,25 +8,6 @@ import type { ColliderInput } from '../shared/world/colliders.js';
 
 export type CoinVisual = THREE.Object3D & { coinId?: number };
 
-export interface ParticleState {
-    x: number;
-    y: number;
-    z: number;
-    vx: number;
-    vy: number;
-    vz: number;
-    life: number;
-    decay: number;
-    initialScale: number;
-    initialOpacity: number;
-    color: number;
-    grows?: boolean;
-    followTarget: THREE.Object3D | null;
-    localX: number;
-    localY: number;
-    localZ: number;
-}
-
 export type LocalBulli = Bulli & {
     powerups: Bulli['powerups'] & Record<string, { active: boolean; timer: number }>;
     vehicle: LocalVehicle;
@@ -75,7 +56,6 @@ export const state = {
     rank: 0,
     coins: [] as CoinVisual[],
     serverCoins: null as CoinData[] | null,
-    particles: [] as ParticleState[],
     // Frame timer of the game loop (main.ts animate); THREE.Clock is
     // deprecated since r183
     clock: new THREE.Timer(),

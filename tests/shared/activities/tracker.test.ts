@@ -162,6 +162,16 @@ describe('stunt jump', () => {
         }
     });
 
+    it('ends the flight where the body comes down, and spoils it by rolling over', () => {
+        // Onto the roof after 90 ticks, back on the wheels after 30 more
+        const d = driver({ activities: [JUMP] });
+        d.go(30, 0, 20);
+        d.go(90, 0, 20, s => { s.grounded = false; });
+        d.go(30, 0, 20, (s, e) => { s.roll = 3; e.scrape = 20; });
+        d.go(60, 0, 20, s => { s.grounded = true; s.roll = 0; });
+        expect(d.results()).toEqual([{ activity: JUMP, value: 30.3, stars: 0, clean: false }]);
+    });
+
     it('needs a take-off inside the box, heading its way, and more than a bump', () => {
         const beyond = driver({ activities: [JUMP] }, 0, 10);
         jump(beyond, 90);

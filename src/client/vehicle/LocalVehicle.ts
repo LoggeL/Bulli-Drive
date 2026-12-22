@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { BTN_HANDBRAKE, DT, SIM_TUNING } from '../../shared/sim/constants.js';
+import { DT, SIM_TUNING } from '../../shared/sim/constants.js';
 import { copyVehicleState, createVehicleState, type AssistProfile, type CarClassId, type DriftTier, type SimCar, type VehicleState } from '../../shared/sim/types.js';
 import { createSimCar, placeVehicle } from '../../shared/sim/vehicle.js';
 import { isCarClassId } from '../../shared/sim/vehicleClasses.js';
@@ -9,14 +9,14 @@ import { gameHooks } from '../game/hooks.js';
 import { FixedStepLoop } from '../game/loop.js';
 import { inputManager } from '../input/InputManager.js';
 import { state } from '../state.js';
-import { BodyMotion, type BodyMotionInput } from './bodyMotion.js';
+import { CarPose, driveLook, wrapAngle } from './carPose.js';
 import type { NetDriver } from '../net/netDriver.js';
 import { interpolatePose } from '../../shared/net/renderOffset.js';
 
 // The local car on the v2 physics (docs/phase-1a-design.md, 12.2/12.3): the
 // sim car, the fixed-step loop, the prev/curr pair for the render
-// interpolation and the pose, springs and adapter fields written onto the
-// Bulli model. Online a NetDriver ticks it (prediction against the server,
+// interpolation and the pose and adapter fields written onto the Bulli
+// model. Online a NetDriver ticks it (prediction against the server,
 // docs/phase-1b-design.md 8); offline and in the sandbox it steps itself.
 
 const POWERUP_KEYS = ['speed', 'size', 'shield', 'magnet', 'ghost'] as const;
@@ -26,10 +26,10 @@ const STUCK_TICKS = 60;
 // The model and adapter fields LocalVehicle drives (entities/Bulli.ts)
 export interface VehicleHost {
     group: THREE.Group;
-    // Wheels, brake lights and blinkers of the model (CarModel.setDriveState)
-    setDriveState?(speed: number, steerAngle: number, braking: boolean): void;
-    // Ground tilt, body height, pitch, roll and wheels (CarModel.setBodyPose)
-    setBodyPose?(motion: BodyMotion, scale: number): void;
+    // Lamps of the model (CarModel.setDriveState)
+    setDriveState?(speed: number, steerAngle: number, braking: boolean, reversing: boolean): void;
+    // Body and wheels in the sim's pose (CarModel.setPose)
+    setPose?(pose: CarPose): void;
     carType: string;
     powerups: Record<(typeof POWERUP_KEYS)[number], { active: boolean; timer: number }>;
     speed: number;
@@ -52,6 +52,10 @@ export interface FrameEvents {
     boostPadId: string;
     surface: number;
     reset: boolean;
+    // The gear a shift of this frame went into (0 = reverse), -1 = none
+    gearShift: number;
+    // The body scraping over the ground (m/s), 0 = not
+    scrape: number;
 }
 
 export function assistProfileForDevice(): AssistProfile {
@@ -72,7 +76,8 @@ export class LocalVehicle {
     private readonly cars: SimCar[] = [];
     readonly events: FrameEvents = {
         wallImpact: 0, wallX: 0, wallZ: 0, carImpact: 0, landedImpact: 0,
-        boostStarted: false, driftTier: 0, driftKick: 0, boostPadTriggered: false, boostPadId: '', surface: 0, reset: false
+        boostStarted: false, driftTier: 0, driftKick: 0, boostPadTriggered: false, boostPadId: '', surface: 0, reset: false,
+        gearShift: -1, scrape: 0
     };
     // Counters for the e2e hook
     ticks = 0;
@@ -89,12 +94,12 @@ export class LocalVehicle {
     // The hint came on during this frame
     hintChanged = false;
     // Interpolated pose of the last frame
-    readonly pose = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, ground: 0, scale: 1 };
-    // Body height, pitch, roll and wheels on screen (renderer only)
-    readonly body = new BodyMotion();
-    private readonly bodyInput: BodyMotionInput = {
-        x: 0, z: 0, yaw: 0, airHeight: 0, grounded: true, susp: 0, vy: 0, speed: 0, horizontalSpeed: 0, loadX: 0, yawRate: 0
-    };
+    readonly pose = { x: 0, y: 0, z: 0, yaw: 0, ground: 0, scale: 1 };
+    // The same with attitude and wheels, as the model shows it
+    readonly look: CarPose;
+    // Suspension travel before the last tick (car.wheels is the one after it)
+    private readonly prevTravel = [0, 0, 0, 0];
+    private readonly drive = { braking: false, reversing: false };
 
     readonly classId: CarClassId;
     // Assist profile; the tuning panel may switch it (then refreshCarParams)
@@ -112,6 +117,7 @@ export class LocalVehicle {
         this.classId = classId;
         this.profile = profile;
         this.world = world;
+        this.look = new CarPose(classId, this.car.base);
     }
 
     get autoGas(): boolean {
@@ -132,7 +138,7 @@ export class LocalVehicle {
 
     /** Height of the wheels over the ground on screen (m), 0 on the ground. */
     get airHeight(): number {
-        return this.body.airHeight;
+        return this.look.airHeight;
     }
 
     get slipAngle(): number {
@@ -146,11 +152,16 @@ export class LocalVehicle {
     place(x: number, z: number, yaw: number): void {
         placeVehicle(this.car.state, this.world, x, z, yaw);
         this.syncPrev();
-        this.body.reset();
+        this.look.reset();
     }
 
     private syncPrev(): void {
         copyVehicleState(this.prev, this.car.state);
+        this.syncTravel();
+    }
+
+    private syncTravel(): void {
+        for (let i = 0; i < 4; i++) this.prevTravel[i] = this.car.wheels[i].travel;
     }
 
     /** The state before the current tick after the prediction replayed it. */
@@ -167,7 +178,7 @@ export class LocalVehicle {
         out.x = prev.x + (curr.x - prev.x) * a;
         out.y = prev.y + (curr.y - prev.y) * a;
         out.z = prev.z + (curr.z - prev.z) * a;
-        out.yaw = prev.yaw + (curr.yaw - prev.yaw) * a;
+        out.yaw = prev.yaw + wrapAngle(curr.yaw - prev.yaw) * a;
         const offset = this.net?.offset;
         if (withOffset && offset) {
             out.x += offset.x; out.y += offset.y; out.z += offset.z; out.yaw += offset.yaw;
@@ -190,7 +201,7 @@ export class LocalVehicle {
             this.alpha = this.loop.advance(dt, lag => this.tick(host, now - lag * 1000));
             this.simMsTotal += performance.now() - start;
         }
-        this.applyPose(dt, host);
+        this.applyPose(host);
     }
 
     /** Online: the ticks due by now, then the inputs out. Also called from a timer between frames. */
@@ -209,6 +220,8 @@ export class LocalVehicle {
         ev.wallImpact = ev.carImpact = ev.landedImpact = ev.driftKick = 0;
         ev.boostStarted = ev.boostPadTriggered = ev.reset = false;
         ev.boostPadId = '';
+        ev.gearShift = -1;
+        ev.scrape = 0;
         this.hintChanged = false;
     }
 
@@ -229,7 +242,7 @@ export class LocalVehicle {
     // now: the time this tick simulates (performance.now() scale)
     private tick(host: VehicleHost, now: number): void {
         const car = this.car;
-        copyVehicleState(this.prev, car.state);
+        this.syncPrev();
 
         if (this.net) {
             // The prediction samples, stores and steps (with the contact set)
@@ -276,6 +289,8 @@ export class LocalVehicle {
             ev.boostPadId = tickEvents.boostPadId;
         }
         ev.surface = tickEvents.surface;
+        if (tickEvents.gearShift >= 0) ev.gearShift = tickEvents.gearShift;
+        ev.scrape = Math.max(ev.scrape, tickEvents.scrape);
         // Online a correction can bring a reset the player already saw a
         // few ticks later again (the server got the input late); a real
         // second one needs another full hold
@@ -289,7 +304,7 @@ export class LocalVehicle {
             this.resets++;
             // No interpolation across the move onto the road
             this.syncPrev();
-            this.body.reset();
+            this.look.reset();
         }
 
         const s = car.state;
@@ -310,58 +325,32 @@ export class LocalVehicle {
         if (this.resetHint && !hadHint) this.hintChanged = true;
     }
 
-    private applyPose(dt: number, host: VehicleHost): void {
-        const a = this.alpha;
+    private applyPose(host: VehicleHost): void {
         const prev = this.prev;
         const curr = this.car.state;
-        const pose = this.pose;
-        interpolatePose(prev, curr, a, pose);
         // A correction of the prediction fades out instead of jumping
-        const offset = this.net?.offset;
-        if (offset) {
-            pose.x += offset.x;
-            pose.y += offset.y;
-            pose.z += offset.z;
-            pose.yaw += offset.yaw;
-            pose.pitch += offset.pitch;
-            pose.roll += offset.roll;
+        const look = this.look;
+        look.fromTicks(prev, curr, this.alpha, this.net?.offset ?? null);
+        look.wheelsFromTicks(this.prevTravel, this.car.wheels, this.alpha, this.world);
+        const pose = this.pose;
+        pose.x = look.position.x;
+        pose.y = look.position.y;
+        pose.z = look.position.z;
+        pose.yaw = look.yaw;
+        pose.scale = look.scale;
+        pose.ground = look.ground;
+
+        if (host.setPose) {
+            host.setPose(look);
+        } else {
+            host.group.position.set(pose.x, pose.ground, pose.z);
+            host.group.rotation.set(0, pose.yaw, 0, 'YXZ');
+            host.group.scale.setScalar(pose.scale);
         }
-        pose.scale = prev.scale + (curr.scale - prev.scale) * a;
-        pose.ground = this.world.groundHeight(pose.x, pose.z);
 
-        const group = host.group;
-        group.position.set(pose.x, pose.ground, pose.z);
-        group.scale.setScalar(pose.scale);
-        group.rotation.order = 'YXZ';
-        group.rotation.y = pose.yaw;
-
-        // The body on its springs and in the air (vehicle/bodyMotion.ts)
         const u = this.forwardSpeed;
-        const grounded = curr.grounded;
-        const input = this.bodyInput;
-        input.x = pose.x;
-        input.z = pose.z;
-        input.yaw = pose.yaw;
-        input.grounded = grounded;
-        // Over the terrain: in the air, or standing on a ramp or a low collider
-        input.airHeight = pose.y - pose.ground;
-        input.susp = Math.min(0, pose.y - pose.ground);
-        input.pitch = pose.pitch;
-        input.roll = pose.roll;
-        input.vy = prev.vy + (curr.vy - prev.vy) * a;
-        input.speed = u;
-        input.horizontalSpeed = Math.hypot(curr.vx, curr.vz);
-        input.yawRate = curr.yawRate;
-        input.suspFreq = this.car.params.suspFreq;
-        input.suspTravel = this.car.params.suspTravel;
-        this.body.update(dt, input, this.world.groundHeight);
-        host.setBodyPose?.(this.body, pose.scale);
-
-        // Wheels roll with the road speed, the front pair steers; the brake
-        // lights come on while braking forwards (or with the handbrake)
-        const drive = this.car.input;
-        const braking = grounded && ((drive.brake > 20 && u > 0.5) || ((drive.buttons & BTN_HANDBRAKE) !== 0 && Math.abs(u) > 0.5));
-        host.setDriveState?.(u, curr.steerAngle, braking);
+        const drive = driveLook(u, this.car.input, curr.gear, curr.grounded, this.drive);
+        host.setDriveState?.(u, look.steer, drive.braking, drive.reversing);
 
         // Adapter: speeds in units per 1/60 s tick (section 12.3)
         host.speed = u / 60;
