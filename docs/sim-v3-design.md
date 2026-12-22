@@ -486,6 +486,8 @@ Beschrieben in [`docs/world-look.md`](world-look.md) („Licht, Himmel und Nachb
 
 **Kein Gummiband.** Vor dem Start gleicht das Feld drei Viertel des Klassenunterschieds aus (`CLASS_LEVELLING`), dazu kommt eine Tagesform von ±1,5 %. Danach ändert sich das Tempo nur noch langsam und zufällig (±1,5 bis ±4 %) und nie nach dem Abstand zu anderen.
 
+**Pläne.** Linie, Tempoprofil und Ausgleich rechnet `botPlans.ts` je Strecke, Stufe und Auto nur einmal, für ein Feld aus einem Spieler und Bots schon beim Serverstart (`prepareTracks`, rund 1 s). Rechnet jeder Bot im Tick des Countdowns selbst, stehen alle Rooms bis zu 14 ms still, bei vielen Starts zugleich über 90 ms.
+
 **Verkehr im Rennen.** Bots überholen auf der näheren freien Seite mit 3,3 m Abstand von Mitte zu Mitte und ziehen rechtzeitig heraus. Ist kein Platz, folgen sie und bremsen, statt aufzufahren. Wer mehr als 2 m neben seine Linie gerät, fährt in Kurven nach dem langsameren Plan der Straßenmitte.
 
 - **Kontaktgeister** sind kein Hindernis, wenn der Bot vorbei ist, bevor sie wieder fest werden (Start, Reset). Idle-, Lag- und Renngeister sieht er gar nicht.
