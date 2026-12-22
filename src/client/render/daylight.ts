@@ -38,10 +38,15 @@ export const DAYLIGHT = {
     // What the eye takes for white in the light of the sky once the sun has
     // set: a little blue, or bare ground is plain brown at dusk
     duskWhite: [0.84, 1, 1.28] as Rgb,
+    // The blue hour: with the sun below the horizon the light overhead has
+    // come a long way through the ozone layer, more than the model accounts
+    // for, which leaves that sky brown. Color of the sky there and how much
+    // of it (0..1) once the sun is `full` degrees high
+    blueHour: { color: [0.42, 0.9, 2.4] as Rgb, share: 0.85, from: 1, full: -4 },
     // The night: sky radiance overhead and at the horizon, the moon's light
-    nightZenith: [0.01, 0.019, 0.044] as Rgb,
-    nightHorizon: [0.036, 0.052, 0.085] as Rgb,
-    moon: 0.88,
+    nightZenith: [0.0107, 0.0203, 0.047] as Rgb,
+    nightHorizon: [0.0385, 0.0556, 0.091] as Rgb,
+    moon: 0.92,
     moonColor: [0.66, 0.79, 1] as Rgb,
     // Where the night takes over from the last light of the sun (degrees)
     nightFrom: -3,
@@ -207,9 +212,20 @@ export class LightStageBuilder {
         const scale = DAYLIGHT.sun * DAYLIGHT.sky * aperture.sky;
         const { data } = table;
         const { width, height } = SKY_TABLE;
+        const { blueHour } = DAYLIGHT;
+        const blue = blueHour.share * (1 - smooth(blueHour.full, blueHour.from, key.sunElevation));
+        const tint = blueHour.color.map(c => c / luminance(blueHour.color)) as Rgb;
+        // The same light in the color of the blue hour
+        const cool = (color: Rgb, share: number) => {
+            const light = luminance(color);
+            return color.map((c, i) => c + (light * tint[i] - c) * share) as Rgb;
+        };
         for (let n = 0; n < width * height; n++) {
-            // The night sky, darkest overhead
             const up = Math.floor(n / width) / (height - 1);
+            // Not in the glow low over the horizon (rows by the root of the elevation)
+            const share = blue * smooth(0.22, 0.7, up);
+            if (share > 0) cool([data[n * 4], data[n * 4 + 1], data[n * 4 + 2]], share).forEach((c, i) => { data[n * 4 + i] = c; });
+            // The night sky, darkest overhead
             const h = (1 - up) ** 2.2;
             for (let i = 0; i < 3; i++) {
                 const dark = DAYLIGHT.nightZenith[i] + (DAYLIGHT.nightHorizon[i] - DAYLIGHT.nightZenith[i]) * h;
@@ -217,7 +233,7 @@ export class LightStageBuilder {
             }
         }
         const nightLight = (i: number) => Math.PI * (DAYLIGHT.nightZenith[i] * 0.6 + DAYLIGHT.nightHorizon[i] * 0.4) * key.night;
-        const ambient = table.irradiance.map((e, i) => e * scale * (1 - key.night * 0.85) + nightLight(i)) as Rgb;
+        const ambient = cool(table.irradiance, blue * 0.5).map((e, i) => e * scale * (1 - key.night * 0.85) + nightLight(i)) as Rgb;
         table.irradiance = ambient;
 
         // Haze: the sky just above the horizon, a little bluer than there

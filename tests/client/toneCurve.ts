@@ -24,10 +24,14 @@ const curve = (x: number) =>
 
 /** 0..255 per channel. */
 export function onScreen(color: Vec): number[] {
-    const { exposure, contrast, saturation } = LOOK;
+    const { exposure, contrast, saturation, highlights } = LOOK;
     let v = mul(INSET, mul(TO_REC2020, color.map(c => c * exposure)));
     v = v.map(c => curve(Math.min(1, Math.max(0, (Math.log2(Math.max(c, 1e-10)) + 12.47393) / 16.5))));
     v = v.map(c => Math.max(c, 0) ** contrast);
+    v = v.map(c => {
+        const x = Math.min(1, Math.max(0, (c - highlights.from) / (highlights.to - highlights.from)));
+        return c + highlights.lift * x * x * (3 - 2 * x) * (1 - c);
+    });
     const luma = 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2];
     v = mul(OUTSET, v.map(c => luma + (c - luma) * saturation)).map(c => Math.max(0, c) ** 2.2);
     return mul(FROM_REC2020, v).map(c => {

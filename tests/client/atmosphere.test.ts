@@ -242,6 +242,21 @@ describe('the light of a map in the shaders', () => {
         }
     });
 
+    it('has its blue hour: overhead the sky turns from grey to blue after sunset, the glow in the west stays red', () => {
+        const model = new LightModel(MAP_REGISTRY['bulli-bay'].atmosphere);
+        for (const clock of [18.2, 18.3, 18.45]) {
+            const { table, key } = model.stage(clock).complete();
+            expect(key.sunElevation, `sun at ${clock}`).toBeLessThan(-1);
+            for (const azimuth of [0, 1.5, 3]) {
+                const [r, g, b] = sampleSkyTable(table, 50 * RAD, azimuth);
+                expect(b / r, `overhead at ${clock}`).toBeGreaterThan(1.8);
+                expect(b / g, `overhead at ${clock}`).toBeGreaterThan(1.3);
+            }
+            const west = sampleSkyTable(table, 1.5 * RAD, 0);
+            expect(west[0] / west[2], `west at ${clock}`).toBeGreaterThan(1.5);
+        }
+    });
+
     it('keeps the maps apart: desert dust is warmer than mountain air', () => {
         const fogOf = (id: 'alpen-pass' | 'stunt-forge') => {
             const { atmosphere: spec } = MAP_REGISTRY[id];

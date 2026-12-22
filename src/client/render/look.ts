@@ -15,10 +15,14 @@ import type { KeyLight, LightStage } from './daylight.js';
 // contrast and saturation, neutral white (docs/world-look.md).
 
 export const LOOK = {
-    exposure: 1.5,
-    // Tone curve on AgX (installGrade): contrast as a power, saturation
+    exposure: 1.4,
+    // Tone curve on AgX (installGrade): contrast as a power, saturation, and
+    // the highlights (from..to of the curve's 0..1) lifted by a share of what
+    // is left up to white: AgX squeezes them so much that sand, concrete and
+    // dry grass come out equally bright, and clouds grey
     contrast: 1.2,
-    saturation: 1.22,
+    highlights: { lift: 0.6, from: 0.45, to: 0.95 },
+    saturation: 1.14,
     // Haze takes the blue of the distance first and the red last, as clear air does
     hazeSpectrum: [0.72, 1, 1.45] as const
 };
@@ -178,6 +182,7 @@ export function installGrade(): boolean {
     }
     chunks.tonemapping_pars_fragment = chunks.tonemapping_pars_fragment.replace(look, /* glsl */`${GRADE_MARKER}
 	color = pow( max( color, vec3( 0.0 ) ), vec3( ${glslFloat(LOOK.contrast)} ) );
+	color += ${glslFloat(LOOK.highlights.lift)} * smoothstep( vec3( ${glslFloat(LOOK.highlights.from)} ), vec3( ${glslFloat(LOOK.highlights.to)} ), color ) * ( 1.0 - color );
 	color = mix( vec3( dot( color, vec3( 0.2126, 0.7152, 0.0722 ) ) ), color, ${glslFloat(LOOK.saturation)} );
 ${look}`);
     return true;
