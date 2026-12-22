@@ -76,7 +76,7 @@ describe('Bulli Bay as the client draws it', () => {
     });
 
     it('has the ground, the sea, the roads, the kit, the plants and the props', () => {
-        expect(world.group.children.map(child => child.name)).toEqual(['terrain', 'sea', 'roads', 'kit', 'plants', 'props']);
+        expect(world.group.children.map(child => child.name)).toEqual(['terrain', 'sea', 'roads', 'kit', 'ground-cover', 'plants', 'props']);
         // The Party's fence only in the Party
         const fence = world.group.getObjectByName('fence-party')!;
         expect(fence.visible).toBe(false);

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { mapFor } from '../../src/server/maps.js';
 import { heightAt, surfaceAt } from '../../src/shared/map/heightfield.js';
 import { nearestRoad } from '../../src/shared/map/roadNetwork.js';
@@ -11,6 +11,16 @@ import {
     createLevelArrays, fillLevelIndex, fillLevelVertices, horizonHeight, levelCentre, levelSpacing, levelSquare,
     MIN_HALF, RECENTRE_SPACINGS, type HeightFn, type LevelArrays, type TerrainGridConfig
 } from '../../src/client/world/terrainGrid.js';
+
+// The sea loads its foam picture; without a renderer there is none
+vi.mock('../../src/client/world/textures.js', async () => {
+    const { Texture } = await import('three');
+    return {
+        worldTexture: () => new Texture(),
+        cloneWorldTexture: (source: InstanceType<typeof Texture>) => source.clone(),
+        whenWorldTextureLoaded: () => Promise.resolve()
+    };
+});
 
 // The terrain rings of the client (src/client/world/terrainGrid.ts,
 // docs/phase-3-design.md E7, A32 and A59): the arrays the renderer uploads,
