@@ -7,13 +7,19 @@ import {
     bitsToMods, modsToBits, stateFlags, type CompactCar, type InputPacket, type Snapshot
 } from '../../../src/shared/net/codec.js';
 import {
-    POS_STEP, quantByte, quantHeight, quantLoad, quantPos, quantScale, quantSpeed, quantSteer, quantSusp, quantUnit,
+    POS_STEP, quantByte, quantHeight, quantPos, quantRpm, quantScale, quantSpeed, quantSteer, quantTiltRate, quantUnit,
     quantYaw, quantYawRate, unquantYaw
 } from '../../../src/shared/net/quant.js';
 import { mulberry32 } from '../../../src/shared/math/rng.js';
+import { createLongWorld, spawnCar } from '../sim/helpers.js';
+import { BTN_HANDBRAKE } from '../../../src/shared/sim/constants.js';
 import { createVehicleModifiers, createVehicleState, type VehicleInput, type VehicleState } from '../../../src/shared/sim/types.js';
+import { CAR_CLASS_IDS, createVehicleParams } from '../../../src/shared/sim/vehicleClasses.js';
+import { stepVehicle } from '../../../src/shared/sim/world.js';
 
-// Binary frames of protocol v2 (docs/phase-1b-design.md, 3.3, 3.4, 15.1).
+// Binary frames (docs/phase-1b-design.md, 3.3, 3.4, 15.1; docs/sim-v3-design.md, 2).
+
+const bulli = createVehicleParams('bulli');
 
 function input(steer: number, throttle: number, brake: number, buttons: number): VehicleInput {
     return { steer, throttle, brake, buttons };
@@ -62,6 +68,7 @@ function busyState(random: () => number): VehicleState {
     // Counters are integers in their ranges
     s.airTicks = 200; s.driftTicks = 4000; s.driftLowTicks = 7; s.wallTicks = 255;
     s.resetHold = 31; s.reverseHold = 8; s.ghostTicks = 180; s.ghostExit = 179; s.waterTicks = 42;
+    s.overTicks = 137;
     s.gear = 3; s.shiftTicks = 11; s.skid = 201;
     s.x = -1234.56789; s.z = 987.654321; s.yaw = 17.5;
     return s;
@@ -70,8 +77,7 @@ function busyState(random: () => number): VehicleState {
 function compactOf(slot: number, s: VehicleState, flags: number, last: VehicleInput): CompactCar {
     return {
         slot, flags, x: s.x, y: s.y, z: s.z, yaw: s.yaw, vx: s.vx, vy: s.vy, vz: s.vz, yawRate: s.yawRate,
-        steerAngle: s.steerAngle, input: last, scale: s.scale, susp: s.susp, boostMeter: s.boostMeter,
-        rearGrip: s.rearGrip, loadX: s.loadX, ghostTicks: s.ghostTicks,
+        steerAngle: s.steerAngle, input: last, scale: s.scale, boostMeter: s.boostMeter, ghostTicks: s.ghostTicks,
         pitch: s.pitch, roll: s.roll, pitchRate: s.pitchRate, rollRate: s.rollRate,
         rpm: s.rpm, gear: s.gear, skid: s.skid
     };
@@ -82,8 +88,7 @@ function randomCar(slot: number, random: () => number): CompactCar {
     s.x = (random() - 0.5) * 1000; s.z = (random() - 0.5) * 1000; s.y = random() * 30;
     s.yaw = (random() - 0.5) * 20; s.vx = (random() - 0.5) * 170; s.vy = (random() - 0.5) * 40; s.vz = (random() - 0.5) * 170;
     s.yawRate = (random() - 0.5) * 12; s.steerAngle = (random() - 0.5) * 1.2; s.scale = 1 + random() * 1.5;
-    s.susp = (random() - 0.5) * 0.6; s.boostMeter = random(); s.rearGrip = random();
-    s.loadX = (random() - 0.5) * 60; s.ghostTicks = Math.floor(random() * 255);
+    s.boostMeter = random(); s.ghostTicks = Math.floor(random() * 255);
     s.pitch = (random() - 0.5) * 6; s.roll = (random() - 0.5) * 6;
     s.pitchRate = (random() - 0.5) * 12; s.rollRate = (random() - 0.5) * 12;
     s.rpm = random() * 8000; s.gear = Math.floor(random() * 5); s.skid = Math.floor(random() * 256);
@@ -102,16 +107,13 @@ describe('snapshots', () => {
         const keys = Object.keys(createVehicleState()).sort();
         expect([...SELF_BLOCK_KEYS].sort()).toEqual(keys);
         expect(new Set(SELF_BLOCK_KEYS).size).toBe(SELF_BLOCK_KEYS.length);
-        // About 150 bytes (3.4) plus draft as f64 in v3 (phase-2-design 16.1)
-        // and the water counter as u8 in v4 (phase-3-design 7); v5 drops the
-        // flip angle and rate (f64) for the suspension (f64) and the jump
-        // cooldown and previous buttons (u8) (phase-1a-design 26). 32 per
-        // other car.
-        // Protocol v8 (sim-v3-design 2): pitch, roll, their rates, four wheel
-        // speeds and the engine speed as f64, gear, shift ticks and skid as u8
-        expect(SELF_BLOCK_BYTES).toBe(149 + 8 + 1 - 2 * 8 + 8 - 2 + 9 * 8 + 3);
-        // v8: two u16 angles, two i8 rates, rpm, gear and skid as u8
-        expect(COMPACT_BYTES).toBe(32 + 2 * 2 + 2 + 3);
+        // Slot, 21 numbers as f64 (pose 6, velocities 6, wheels 4, steering,
+        // engine speed, boost, scale, draft), 11 counters as u8, 2 as u16,
+        // booleans, flags u16, mods, input
+        expect(SELF_BLOCK_BYTES).toBe(1 + 21 * 8 + 11 + 2 * 2 + 1 + 2 + 1 + 4);
+        // The 32 bytes of v7 without suspension, rear grip and load, plus
+        // two u16 angles, two i8 rates, rpm, gear and skid as u8
+        expect(COMPACT_BYTES).toBe(32 - 3 + 2 * 2 + 2 + 3);
         expect(SNAPSHOT_HEADER_BYTES).toBe(16);
     });
 
@@ -152,13 +154,10 @@ describe('snapshots', () => {
                 expect(Math.abs(car.steerAngle - original.steerAngle)).toBeLessThanOrEqual(0.0025 + 1e-9);
                 expect(Math.abs(car.scale - original.scale)).toBeLessThanOrEqual(0.005 + 1e-9);
                 expect(Math.abs(car.boostMeter - original.boostMeter)).toBeLessThanOrEqual(0.5 / 255 + 1e-9);
-                expect(Math.abs(car.loadX - original.loadX)).toBeLessThanOrEqual(0.125 + 1e-9);
                 for (const key of ['pitch', 'roll'] as const) expect(Math.abs(car[key] - original[key])).toBeLessThanOrEqual(Math.PI / 65536 + 1e-9);
                 for (const key of ['pitchRate', 'rollRate'] as const) expect(Math.abs(car[key] - original[key])).toBeLessThanOrEqual(0.025 + 1e-9);
                 expect(Math.abs(car.rpm - original.rpm)).toBeLessThanOrEqual(20 + 1e-9);
                 expect([car.gear, car.skid]).toEqual([original.gear, original.skid]);
-                // Suspension: i8 in 5 mm
-                expect(Math.abs(car.susp - original.susp)).toBeLessThanOrEqual(0.0025 + 1e-9);
             });
         }
     });
@@ -211,7 +210,7 @@ describe('decodeRemoteState', () => {
         for (let i = 0; i < 50; i++) {
             const car = randomCar(i, random);
             car.flags |= (i % 2 ? CAR_GHOST_EXIT : 0);
-            const out = decodeRemoteState(car, busyState(random));
+            const out = decodeRemoteState(car, busyState(random), bulli);
             for (const [key, value] of Object.entries(out)) {
                 if (typeof value === 'number') expect(Number.isFinite(value), key).toBe(true);
             }
@@ -220,8 +219,55 @@ describe('decodeRemoteState', () => {
             expect(out.grounded).toBe(true);
             expect(out.airTicks).toBe(0);
             expect(out.ghostExit).toBe(i % 2);
-            expect(out.susp).toBe(car.susp);
+            expect(out.overTicks).toBe(0);
+            expect([out.pitch, out.roll, out.pitchRate, out.rollRate]).toEqual([car.pitch, car.roll, car.pitchRate, car.rollRate]);
         }
+    });
+
+    it('lets the prediction go on without a jerk: a second of driving on differs by centimetres', () => {
+        // The server's car and the client's copy of it from one record, both
+        // stepped with the same input
+        const world = createLongWorld();
+        for (const classId of CAR_CLASS_IDS) {
+            for (const [name, drive] of Object.entries({
+                straight: input(0, 255, 0, 0), corner: input(90, 160, 0, 0), braking: input(0, 0, 255, 0), handbrake: input(60, 0, 0, BTN_HANDBRAKE)
+            })) {
+                const server = spawnCar(world, 'a', classId, 0, 0, 0.4, 25);
+                Object.assign(server.input, drive);
+                for (let tick = 0; tick < 40; tick++) stepVehicle(server, world);
+                const record = decodeSnapshot(encodeSnapshot(snapshotWith([compactOf(1, server.state, stateFlags(server.state), drive)], null)))!.cars[0];
+                const client = spawnCar(world, 'a', classId, 0, 0, 0);
+                decodeRemoteState(record, client.state, client.params);
+                Object.assign(client.input, drive);
+                const speed = Math.hypot(server.state.vx, server.state.vz);
+                for (let tick = 0; tick < 30; tick++) {
+                    stepVehicle(server, world);
+                    stepVehicle(client, world);
+                    const label = `${classId} ${name} tick ${tick}`;
+                    const a = server.state, b = client.state;
+                    expect(Math.hypot(a.x - b.x, a.z - b.z), label).toBeLessThan(0.01 + tick * 0.006);
+                    expect(Math.abs(a.y - b.y), label).toBeLessThan(0.02);
+                    expect(Math.abs(Math.hypot(b.vx, b.vz) - Math.hypot(a.vx, a.vz)), label).toBeLessThan(0.02 * speed);
+                    expect(Math.abs(a.pitch - b.pitch) + Math.abs(a.roll - b.roll), label).toBeLessThan(0.02);
+                }
+            }
+        }
+    });
+
+    it('keeps a car reversing in reverse', () => {
+        const world = createLongWorld();
+        const server = spawnCar(world, 'a', 'bulli', 0, 0, 0);
+        server.input.brake = 255;
+        for (let tick = 0; tick < 60; tick++) stepVehicle(server, world);
+        const drive = input(0, 0, 255, 0);
+        const record = decodeSnapshot(encodeSnapshot(snapshotWith([compactOf(1, server.state, stateFlags(server.state), drive)], null)))!.cars[0];
+        const client = spawnCar(world, 'a', 'bulli', 0, 0, 0);
+        decodeRemoteState(record, client.state, client.params);
+        client.input.brake = 255;
+        const before = client.state.vz;
+        expect(before).toBeLessThan(-2);
+        for (let tick = 0; tick < 10; tick++) stepVehicle(client, world);
+        expect(client.state.vz).toBeLessThan(before);
     });
 });
 
@@ -239,11 +285,16 @@ describe('quantisation (3.4)', () => {
         expect(quantSpeed(-1000)).toBe(-32768);
         expect(quantYawRate(40)).toBe(32767);
         expect(quantYawRate(-40)).toBe(-32768);
-        // steer: i8 in 1/200 rad, symmetric ±127; load: i8 in 1/4
+        // steer: i8 in 1/200 rad, symmetric ±127; pitch and roll rate: i8 in
+        // 1/20 rad/s; engine speed: u8 in 40 1/min
         expect(quantSteer(2)).toBe(127);
         expect(quantSteer(-2)).toBe(-127);
-        expect(quantLoad(100)).toBe(127);
-        expect(quantLoad(-100)).toBe(-127);
+        expect(quantTiltRate(1)).toBe(20);
+        expect(quantTiltRate(9)).toBe(127);
+        expect(quantTiltRate(-9)).toBe(-127);
+        expect(quantRpm(4000)).toBe(100);
+        expect(quantRpm(20000)).toBe(255);
+        expect(quantRpm(-500)).toBe(0);
         // 0..1 in 1/255; scale 1..3.55 in 1/100; bytes 0..255
         expect(quantUnit(1.5)).toBe(255);
         expect(quantUnit(-0.5)).toBe(0);
@@ -254,7 +305,7 @@ describe('quantisation (3.4)', () => {
         expect(quantByte(300)).toBe(255);
         expect(quantByte(-3)).toBe(0);
         for (const bad of [NaN, Infinity, -Infinity]) {
-            for (const quant of [quantPos, quantHeight, quantSpeed, quantYawRate, quantSteer, quantLoad, quantUnit, quantScale, quantByte, quantYaw, quantSusp]) {
+            for (const quant of [quantPos, quantHeight, quantSpeed, quantYawRate, quantSteer, quantTiltRate, quantRpm, quantUnit, quantScale, quantByte, quantYaw]) {
                 expect(quant(bad), `${quant.name}(${bad})`).toBe(0);
             }
         }
@@ -272,14 +323,6 @@ describe('quantisation (3.4)', () => {
         expect(unquantYaw(32768)).toBeCloseTo(Math.PI, 12);
         expect(unquantYaw(32769)).toBeCloseTo(-Math.PI + 2 * Math.PI / 65536, 12);
         expect(unquantYaw(49152)).toBeCloseTo(-Math.PI / 2, 12);
-    });
-
-    it('keeps the suspension in 5 mm steps within ±0.635 m', () => {
-        expect(quantSusp(0)).toBe(0);
-        expect(quantSusp(0.1)).toBe(20);
-        expect(quantSusp(-0.25)).toBe(-50);
-        expect(quantSusp(1)).toBe(127);
-        expect(quantSusp(-1)).toBe(-127);
     });
 });
 
@@ -336,8 +379,8 @@ describe('car flags', () => {
         // Drafting only above 0.3 (the look of wind lines, phase-2-design 13)
         expect(flagsOf({ draft: 0.3 })).toBe(0);
         expect(flagsOf({ draft: 0.31 })).toBe(CAR_DRAFTING);
-        // The suspension is no flag
-        expect(flagsOf({ susp: -0.2 })).toBe(0);
+        // The attitude and the gear are no flags
+        expect(flagsOf({ roll: -0.2, overTicks: 20, gear: 3 })).toBe(0);
         expect(flagsOf({ grounded: true, boosting: true, driftTicks: 30, wasGhost: true, ghostExit: 9 }))
             .toBe(CAR_GROUNDED | CAR_BOOSTING | CAR_DRIFTING | CAR_WAS_GHOST | CAR_GHOST_EXIT);
     });
@@ -347,40 +390,48 @@ describe('decodeRemoteState derives what the record does not carry', () => {
     function record(flags: number, patch: Partial<CompactCar> = {}): CompactCar {
         return {
             slot: 3, flags, x: 1, y: 2, z: 3, yaw: 0, vx: 10, vy: 0, vz: 10, yawRate: 0.5, steerAngle: 0.1,
-            input: input(0, 0, 0, 2), scale: 1, susp: 0, boostMeter: 0.5, rearGrip: 0.7, loadX: 2, ghostTicks: 0,
+            input: input(0, 0, 0, 2), scale: 1, boostMeter: 0.5, ghostTicks: 0,
             pitch: 0, roll: 0, pitchRate: 0, rollRate: 0, rpm: 0, gear: 1, skid: 0,
             ...patch
         };
     }
 
-    it('slip angle from the velocity along and across the heading', () => {
-        // Heading +z at 10 m/s, sliding 10 m/s towards +x: β = atan2(10, 10)
-        expect(decodeRemoteState(record(CAR_GROUNDED), createVehicleState()).betaPrev).toBeCloseTo(Math.PI / 4, 12);
-        // Heading +x (yaw π/2) at 10 m/s, sliding towards +z: -π/4
-        expect(decodeRemoteState(record(CAR_GROUNDED, { yaw: Math.PI / 2, vx: 10, vz: 10 }), createVehicleState()).betaPrev)
-            .toBeCloseTo(-Math.PI / 4, 12);
-        // At 1 m/s or less along the heading there is no slip angle
-        expect(decodeRemoteState(record(CAR_GROUNDED, { vz: 1 }), createVehicleState()).betaPrev).toBe(0);
+    it('wheels that roll with the road, the rear ones locked by the handbrake', () => {
+        // Heading +x at 10 m/s: all four turn at v/r = 10 / 0.383
+        const ahead = { yaw: Math.PI / 2, vx: 10, vz: 0, yawRate: 0, steerAngle: 0 };
+        const rolling = decodeRemoteState(record(CAR_GROUNDED, ahead), createVehicleState(), bulli);
+        for (const w of [rolling.wFL, rolling.wFR, rolling.wRL, rolling.wRR]) expect(w).toBeCloseTo(10 / 0.383, 6);
+        // Turning left at 1 rad/s the right wheels are half a track (0.7865 m) further out
+        const turning = decodeRemoteState(record(CAR_GROUNDED, { ...ahead, yawRate: 1 }), createVehicleState(), bulli);
+        expect(turning.wRL).toBeCloseTo((10 - 0.7865) / 0.383, 6);
+        expect(turning.wRR).toBeCloseTo((10 + 0.7865) / 0.383, 6);
+        const held = decodeRemoteState(record(CAR_GROUNDED, { ...ahead, input: input(0, 0, 0, BTN_HANDBRAKE) }), createVehicleState(), bulli);
+        expect([held.wRL, held.wRR]).toEqual([0, 0]);
+        expect(held.wFL).toBeCloseTo(10 / 0.383, 6);
+        // Gear and engine speed come from the record, a broken gear is limited
+        const third = decodeRemoteState(record(CAR_GROUNDED, { ...ahead, gear: 3, rpm: 2400 }), createVehicleState(), bulli);
+        expect([third.gear, third.rpm, third.shiftTicks]).toEqual([3, 2400, 0]);
+        expect(decodeRemoteState(record(CAR_GROUNDED, { gear: 200 }), createVehicleState(), bulli).gear).toBe(4);
     });
 
-    it('air, boost, drift and ghost from the flags, the suspension from the record', () => {
-        const flying = decodeRemoteState(record(CAR_BOOSTING | CAR_DRIFTING | CAR_WAS_GHOST, { susp: 0.05 }), createVehicleState());
+    it('air, boost, drift and ghost from the flags, the attitude from the record', () => {
+        const flying = decodeRemoteState(record(CAR_BOOSTING | CAR_DRIFTING | CAR_WAS_GHOST, { pitch: 0.05, roll: -2.5, rollRate: 3 }), createVehicleState(), bulli);
         expect(flying.grounded).toBe(false);
         expect(flying.airTicks).toBe(0);
         expect(flying.boosting).toBe(true);
         expect(flying.driftTicks).toBe(1);
         expect(flying.wasGhost).toBe(true);
         expect(flying.ghostExit).toBe(0);
-        expect(flying.susp).toBe(0.05);
+        expect([flying.pitch, flying.roll, flying.pitchRate, flying.rollRate]).toEqual([0.05, -2.5, 0, 3]);
         // The slipstream is not in the record: a stale value is cleared, even
         // with the drafting flag set (it is for the looks only)
-        const plain = decodeRemoteState(record(CAR_GROUNDED | CAR_DRAFTING), { ...createVehicleState(), draft: 0.8 });
+        const plain = decodeRemoteState(record(CAR_GROUNDED | CAR_DRAFTING), { ...createVehicleState(), draft: 0.8 }, bulli);
         expect(plain.draft).toBe(0);
         expect(plain.boosting).toBe(false);
         expect(plain.driftTicks).toBe(0);
         expect(plain.wasGhost).toBe(false);
-        expect({ x: plain.x, y: plain.y, z: plain.z, yawRate: plain.yawRate, steerAngle: plain.steerAngle, loadX: plain.loadX, rearGrip: plain.rearGrip, boostMeter: plain.boostMeter, scale: plain.scale })
-            .toEqual({ x: 1, y: 2, z: 3, yawRate: 0.5, steerAngle: 0.1, loadX: 2, rearGrip: 0.7, boostMeter: 0.5, scale: 1 });
+        expect({ x: plain.x, y: plain.y, z: plain.z, yawRate: plain.yawRate, steerAngle: plain.steerAngle, boostMeter: plain.boostMeter, scale: plain.scale })
+            .toEqual({ x: 1, y: 2, z: 3, yawRate: 0.5, steerAngle: 0.1, boostMeter: 0.5, scale: 1 });
     });
 });
 
@@ -409,16 +460,14 @@ describe('snapshot header edge cases', () => {
         expect(decodeInputPacket(good)).toBeNull();
     });
 
-    it('carries rear grip, suspension and ghost ticks of the other cars', () => {
-        const car = { ...randomCar(4, mulberry32(2)), rearGrip: 0.3, susp: -0.213, ghostTicks: 77, flags: 0 };
+    it('carries a car on its roof, its boost and its ghost ticks', () => {
+        const car = { ...randomCar(4, mulberry32(2)), boostMeter: 1, roll: Math.PI, pitch: -1.2, ghostTicks: 77, flags: 0 };
         const back = decodeSnapshot(encodeSnapshot(snapshotWith([car], null)))!.cars[0];
-        expect(Math.abs(back.rearGrip - 0.3)).toBeLessThanOrEqual(0.5 / 255);
-        // -0.213 m is -42.6 steps of 5 mm: -43 steps, -0.215 m
-        expect(back.susp).toBeCloseTo(-0.215, 12);
+        // Half a turn in 65536 steps
+        expect(Math.abs(Math.abs(back.roll) - Math.PI)).toBeLessThan(1e-4);
+        expect(back.pitch).toBeCloseTo(-1.2, 4);
         expect(back.ghostTicks).toBe(77);
-        // Full grip comes back as exactly 1
-        const full = decodeSnapshot(encodeSnapshot(snapshotWith([{ ...car, rearGrip: 1, boostMeter: 1 }], null)))!.cars[0];
-        expect(full.rearGrip).toBe(1);
-        expect(full.boostMeter).toBe(1);
+        // A full meter comes back as exactly 1
+        expect(back.boostMeter).toBe(1);
     });
 });

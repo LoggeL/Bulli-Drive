@@ -235,11 +235,13 @@ function renderDummies(dt: number, alpha: number): void {
             x, z, yaw,
             airHeight: p.y + (s.y - p.y) * alpha - ground,
             grounded: s.grounded,
-            susp: p.susp + (s.susp - p.susp) * alpha,
+            susp: Math.min(0, p.y + (s.y - p.y) * alpha - ground),
+            pitch: p.pitch + (s.pitch - p.pitch) * alpha,
+            roll: p.roll + (s.roll - p.roll) * alpha,
             vy: s.vy,
             speed: u,
             horizontalSpeed: Math.hypot(s.vx, s.vz),
-            loadX: s.loadX,
+            loadX: 0,
             yawRate: s.yawRate
         }, world.groundHeight);
         dummy.model.setBodyPose(dummy.body, scale);

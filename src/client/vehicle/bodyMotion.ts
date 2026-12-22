@@ -59,6 +59,10 @@ export interface BodyMotionInput {
     pitchGain?: number;
     suspFreq?: number;
     suspTravel?: number;
+    // Attitude of the sim's rigid body (sim v3): replaces the springs and
+    // the flight path below where it is given
+    pitch?: number;
+    roll?: number;
 }
 
 function clamp(value: number, min: number, max: number): number {
@@ -134,12 +138,17 @@ export class BodyMotion {
             this.worldPitch += (clamp(path, -MAX_AIR_PITCH, MAX_AIR_PITCH) - this.worldPitch) * damp(AIR_PITCH_RATE, dt);
             this.worldRoll -= this.worldRoll * damp(AIR_ROLL_RATE, dt);
         }
+        if (input.pitch !== undefined && input.roll !== undefined) {
+            this.worldPitch = input.pitch;
+            this.worldRoll = input.roll;
+            this.springPitch = this.springRoll = 0;
+        }
         this.bodyPitch = this.worldPitch - this.groundPitch + this.springPitch;
         this.bodyRoll = this.worldRoll - this.groundRoll + this.springRoll;
 
         const T = SIM_TUNING;
-        const freq = input.suspFreq ?? T.SUSP_FREQ;
-        const maxTravel = input.suspTravel ?? T.SUSP_TRAVEL;
+        const freq = input.suspFreq ?? 1.5;
+        const maxTravel = input.suspTravel ?? 0.2;
         const k = (2 * Math.PI * freq) ** 2;
         const travel = clamp(input.susp, -maxTravel, T.GRAVITY / k) * SUSP_VISUAL;
         this.airHeight = Math.max(0, input.airHeight);

@@ -249,7 +249,8 @@ describe('sandbox dummies', () => {
         expect(forwardSpeed(player.state)).toBeLessThan(20);
         resetDummy(dummy, spec, world);
         expect(dummy.state).toStrictEqual({
-            ...createVehicleState(), x: spec.x, z: spec.z, yaw: spec.yaw, y: 0
+            // The engine idles
+            ...createVehicleState(), x: spec.x, z: spec.z, yaw: spec.yaw, y: 0, rpm: 800
         });
     });
 

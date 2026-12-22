@@ -153,7 +153,7 @@ export function updateRemoteCars(dt: number, now: number, alpha: number): void {
         let steer = pose.car?.steerAngle ?? 0;
         let scale = pose.car?.scale ?? 1;
         let speed = pose.speed;
-        let susp = pose.susp, vy = pose.vy;
+        let pitch = pose.pitch, roll = pose.roll, vy = pose.vy;
         let grounded = ((pose.car?.flags ?? CAR_GROUNDED) & CAR_GROUNDED) !== 0;
         let vx = pose.car?.vx ?? 0, vz = pose.car?.vz ?? 0;
         if (predicted && view.blend > 0) {
@@ -170,8 +170,9 @@ export function updateRemoteCars(dt: number, now: number, alpha: number): void {
             steer = b.steerAngle;
             scale = b.scale;
             speed = b.vx * Math.sin(b.yaw) + b.vz * Math.cos(b.yaw);
-            const ps = a.susp + (b.susp - a.susp) * alpha, pvy = a.vy + (b.vy - a.vy) * alpha;
-            susp += (ps - susp) * w;
+            const pvy = a.vy + (b.vy - a.vy) * alpha;
+            pitch += wrapAngle(b.pitch + o.pitch - pitch) * w;
+            roll += wrapAngle(b.roll + o.roll - roll) * w;
             vy += (pvy - vy) * w;
             if (w >= 0.5) {
                 grounded = b.grounded;
@@ -191,7 +192,9 @@ export function updateRemoteCars(dt: number, now: number, alpha: number): void {
         bodyInput.yaw = yaw;
         bodyInput.airHeight = y - ground;
         bodyInput.grounded = grounded;
-        bodyInput.susp = susp;
+        bodyInput.susp = Math.min(0, y - ground);
+        bodyInput.pitch = pitch;
+        bodyInput.roll = roll;
         bodyInput.vy = vy;
         bodyInput.speed = speed;
         bodyInput.horizontalSpeed = Math.hypot(vx, vz);

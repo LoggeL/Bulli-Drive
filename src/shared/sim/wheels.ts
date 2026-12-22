@@ -1,8 +1,11 @@
 // Where a car's wheels are (docs/sim-v3-design.md, 2.3): from a pose and the
 // ground alone, so the client places the wheels of remote cars, which it does
-// not simulate, with the same geometry as the sim. Pure and allocation-free.
+// not simulate, with the same geometry as the sim (suspension.ts). Pure and
+// allocation-free.
 
 import type { SimWorld } from '../world/colliders.js';
+import { ground, groundAt } from './ground.js';
+import { FACING_MIN } from './suspension.js';
 import { WHEEL_COUNT, type VehicleParams, type VehicleState, type WheelContact } from './types.js';
 
 export type WheelPose = Pick<VehicleState, 'x' | 'y' | 'z' | 'yaw' | 'pitch' | 'roll'>;
@@ -30,10 +33,13 @@ export function probeWheels(pose: WheelPose, p: VehicleParams, scale: number, wo
         const y = pose.y + fy * along + ly * side;
         const z = pose.z + fz * along + lz * side;
         const wheel = out[i];
-        // Travel along the body's up axis; upside down the wheels just hang
-        const gap = uy > 0.2 ? (world.groundHeight(x, z) - y) / uy : -max;
-        const travel = gap > max ? max : gap < -max ? -max : gap;
-        wheel.contact = gap >= -max && uy > 0.2;
+        // Travel along the body's up axis to the tangent plane of the
+        // ground; upside down the wheels just hang
+        groundAt(world, null, x, z);
+        const facing = uy - ground[1] * ux - ground[2] * uz;
+        const wanted = facing > FACING_MIN ? (ground[0] - y) / facing : -Infinity;
+        const travel = wanted > max ? max : wanted < -max ? -max : wanted;
+        wheel.contact = wanted >= -max;
         wheel.travel = travel;
         wheel.x = x + ux * travel;
         wheel.y = y + uy * travel;

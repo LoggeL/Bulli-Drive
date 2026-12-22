@@ -3,15 +3,31 @@
 // axis-aligned and turned boxes and capsules (phase 3, E8), the world
 // border is four planes. Contacts are pushed
 // out and answered with an impulse against an infinitely heavy wall, so a
-// grazing hit slides along instead of bouncing back.
+// grazing hit slides along instead of bouncing back. The impulse acts on
+// the rigid body at the height of the bumper, so a hit turns and rocks the
+// car; it is horizontal, so no wall throws a car up.
 
 import { insideRamp, rampSurfaceNear, type Collider, type SimWorld } from '../world/colliders.js';
-import { SIM_TUNING as T } from './constants.js';
+import { DT, SIM_TUNING as T } from './constants.js';
+import { NEAR_MAX, loadBody, pointV, pointVelocity, syncAxes, tiltBody, turnByImpulse, turned, undersideY } from './rig.js';
 import type { SimCar, VehicleParams, VehicleState } from './types.js';
 
 const WORLD_ITERATIONS = 2;
 const PUSH_EPSILON = 0.001;
 const QUERY_MARGIN = 0.5;
+// A car this far below the top of a low collider still counts as above it:
+// its springs are compressed while it stands or lands there
+export const TOP_TOLERANCE = 0.3;
+// Most a wall moves a driving car per iteration (m): more than it can come
+// closer in a substep, so a car deep in a collider leaves it over some ticks
+const PUSH_MAX = 0.6;
+// A car dropping off the top of a low collider still overlaps it with its
+// tail and leaves by itself: only nudged (m per substep), not shoved
+const LEAVE_PUSH = 0.005;
+const LEAVE_SPEED = 0.5;
+// A car this much farther from a ramp than it can drive in the tick does not
+// get onto it, even when walls and cars shove it (m)
+const RAMP_REACH = 8;
 // A ramp's edge walls (rampEdgeColliders) stop a car that comes at the
 // ramp from outside, below its surface. They let through a car on the ramp
 // (centre over its footprint), one moving away from the ramp (taking off at
@@ -38,10 +54,12 @@ function passesRampWall(s: VehicleState, collider: Collider, index: number, worl
     return s.y >= rampSurfaceNear(world, index, s.x, s.z) - RAMP_WALL_STEP;
 }
 
-// True when the car does not collide with this collider at its height
-function passes(s: VehicleState, collider: Collider, world: SimWorld): boolean {
-    if (s.y >= collider.base + collider.top) return true;
-    if (collider.ramp === undefined) return false;
+// True when the car, its underside at y, does not collide with this
+// collider at its height
+function passes(s: VehicleState, y: number, collider: Collider, world: SimWorld): boolean {
+    const top = collider.base + collider.top;
+    if (y >= top) return true;
+    if (collider.ramp === undefined) return y >= top - TOP_TOLERANCE && collider.kind !== 'segment';
     return passesRampWall(s, collider, collider.ramp, world);
 }
 
@@ -177,19 +195,75 @@ function queryCar(s: VehicleState, p: VehicleParams, world: SimWorld): number {
     return world.grid.query(s.x - extent, s.z - extent, s.x + extent, s.z + extent, world.queryBuffer);
 }
 
-// Impulse of a wall contact at lever (rcx, rcz) from the centre of mass
-// with normal n pointing out of the wall
+function rampWithin(world: SimWorld, s: VehicleState, reach: number): boolean {
+    for (let i = 0; i < world.ramps.length; i++) {
+        const r = world.ramps[i];
+        const most = reach + (r.length + r.width) / 2;
+        // (written so that a broken position counts as near)
+        if (!(Math.abs(s.x - r.x) > most || Math.abs(s.z - r.z) > most)) return true;
+    }
+    return false;
+}
+
+/**
+ * The colliders the car can reach in this tick, once per tick, and the low
+ * ones it is above: its wheels and its body stand on their tops (ground.ts).
+ */
+export function gatherNear(car: SimCar, world: SimWorld): void {
+    const s = car.state, p = car.params, rig = car.rig;
+    rig.rampNear = rampWithin(world, s, (Math.abs(s.vx) + Math.abs(s.vz)) * DT + (p.bodyLength + p.bodyHeight) * s.scale + RAMP_REACH);
+    rig.nearCount = -1;
+    rig.topCount = 0;
+    if (world.colliders.length === 0) {
+        rig.nearCount = 0;
+        rig.nearX = s.x; rig.nearZ = s.z; rig.nearReach = Infinity;
+        return;
+    }
+    const speed = Math.abs(s.vx) + Math.abs(s.vz);
+    const reach = speed * DT + 1;
+    const extent = p.colliderOffset + p.colliderRadius + QUERY_MARGIN + reach;
+    const count = world.grid.query(s.x - extent, s.z - extent, s.x + extent, s.z + extent, rig.near);
+    // Too crowded for the list: every step asks the grid itself
+    if (count < NEAR_MAX) {
+        rig.nearCount = count;
+        rig.nearX = s.x; rig.nearZ = s.z; rig.nearReach = reach;
+    }
+    if (car.mods.ghost || s.ghostExit > 0) return;
+    const y = undersideY(s, p.cgHeight);
+    for (let k = 0; k < count && rig.topCount < rig.tops.length; k++) {
+        const collider = world.colliders[rig.near[k]];
+        // Rails and fences (segments) are too thin to stand on
+        if (collider.ramp !== undefined || collider.top === Infinity || collider.kind === 'segment') continue;
+        if (y >= collider.base + collider.top - TOP_TOLERANCE) rig.tops[rig.topCount++] = rig.near[k];
+    }
+}
+
+// The colliders to test: the car's list of this tick, else a grid query
+let found: Int32Array;
+function candidates(s: VehicleState, p: VehicleParams, world: SimWorld, car: SimCar | null): number {
+    if (car) {
+        const rig = car.rig;
+        if (rig.nearCount >= 0 && Math.abs(s.x - rig.nearX) <= rig.nearReach && Math.abs(s.z - rig.nearZ) <= rig.nearReach) {
+            found = rig.near;
+            return rig.nearCount;
+        }
+    }
+    found = world.queryBuffer;
+    return queryCar(s, p, world);
+}
+
+// Impulse of a wall contact at lever (rcx, rcz) from the car's centre with
+// normal n pointing out of the wall
 function applyWallImpulse(car: SimCar, rcx: number, rcz: number, nx: number, nz: number): void {
-    const s = car.state, p = car.params;
-    const m = p.mass;
-    const I = m * p.yawRadius * p.yawRadius;
-    // v_p = v + ω × r_c with ω × r = (ω·r_z, -ω·r_x)
-    const vpx = s.vx + s.yawRate * rcz;
-    const vpz = s.vz - s.yawRate * rcx;
+    const s = car.state, p = car.params, rig = car.rig;
+    syncAxes(rig, s);
+    loadBody(rig, p, s);
+    const ry = T.BUMPER_HEIGHT - p.cgHeight;
+    pointVelocity(rig, s, rcx, ry, rcz);
+    const vpx = pointV[0], vpz = pointV[2];
     const vn = vpx * nx + vpz * nz;
     if (vn >= 0) return;
-    const rn = rcz * nx - rcx * nz;
-    const K = 1 / m + rn * rn / I;
+    const K = rig.invMass + turnByImpulse(rig, nx, 0, nz, rcx, ry, rcz);
     const bounce = Math.min(p.restitutionWall * -vn, T.WALL_BOUNCE_MAX);
     const jn = (-vn + bounce) / K;
     let jx = jn * nx, jz = jn * nz;
@@ -197,18 +271,17 @@ function applyWallImpulse(car: SimCar, rcx: number, rcz: number, nx: number, nz:
     const vt = Math.sqrt(tx * tx + tz * tz);
     if (vt > 1e-9) {
         tx /= vt; tz /= vt;
-        const rt = rcz * tx - rcx * tz;
-        const Kt = 1 / m + rt * rt / I;
+        const Kt = rig.invMass + turnByImpulse(rig, tx, 0, tz, rcx, ry, rcz);
         const jt = -Math.min(vt / Kt, T.WALL_FRICTION * jn);
         jx += jt * tx; jz += jt * tz;
     }
-    s.vx += jx / m;
-    s.vz += jz / m;
-    let dw = (rcz * jx - rcx * jz) / I;
-    if (dw > T.WALL_DOMEGA_MAX) dw = T.WALL_DOMEGA_MAX;
-    else if (dw < -T.WALL_DOMEGA_MAX) dw = -T.WALL_DOMEGA_MAX;
+    s.vx += jx * rig.invMass;
+    s.vz += jz * rig.invMass;
+    turnByImpulse(rig, jx, 0, jz, rcx, ry, rcz);
+    const dw = turned[1] > T.WALL_DOMEGA_MAX ? T.WALL_DOMEGA_MAX : turned[1] < -T.WALL_DOMEGA_MAX ? -T.WALL_DOMEGA_MAX : turned[1];
     const yawRate = s.yawRate + dw;
-    s.yawRate = yawRate > T.R_MAX ? T.R_MAX : yawRate < -T.R_MAX ? -T.R_MAX : yawRate;
+    s.yawRate = yawRate > T.CONTACT_SPIN_MAX ? T.CONTACT_SPIN_MAX : yawRate < -T.CONTACT_SPIN_MAX ? -T.CONTACT_SPIN_MAX : yawRate;
+    tiltBody(rig, s, turned[0], turned[2], T.CONTACT_TILT_MAX);
     if (-vn > car.events.wallImpact) {
         car.events.wallImpact = -vn;
         car.events.wallX = s.x + rcx;
@@ -220,17 +293,23 @@ function applyWallImpulse(car: SimCar, rcx: number, rcz: number, nx: number, nz:
 // over, in index order. With a car, contacts also get the impulse answer;
 // without one (reset), only the position is corrected.
 function resolveColliders(s: VehicleState, p: VehicleParams, world: SimWorld, car: SimCar | null): void {
+    const count = candidates(s, p, world, car);
+    if (count === 0) return;
+    const near = found;
     const fx = Math.sin(s.yaw), fz = Math.cos(s.yaw);
-    const count = queryCar(s, p, world);
+    const y = undersideY(s, p.cgHeight);
     for (let k = 0; k < count; k++) {
-        const collider = world.colliders[world.queryBuffer[k]];
-        if (passes(s, collider, world)) continue;
+        const collider = world.colliders[near[k]];
         const pen = carVsCollider(s, p, fx, fz, collider);
         if (pen <= 0) continue;
         const nx = hitNx, nz = hitNz;
-        s.x += nx * (pen + PUSH_EPSILON);
-        s.z += nz * (pen + PUSH_EPSILON);
+        if (passes(s, y, collider, world)) continue;
+        let push = car && pen > PUSH_MAX ? PUSH_MAX : pen + PUSH_EPSILON;
+        if (car && car.rig.airborne && collider.top !== Infinity && push > LEAVE_PUSH && s.vx * nx + s.vz * nz > LEAVE_SPEED) push = LEAVE_PUSH;
+        s.x += nx * push;
+        s.z += nz * push;
         if (car) {
+            car.rig.shoved = true;
             car.state.wallTicks = 0;
             const lever = hitSide * p.colliderOffset;
             applyWallImpulse(car, lever * fx - nx * p.colliderRadius, lever * fz - nz * p.colliderRadius, nx, nz);
@@ -242,8 +321,10 @@ function resolveColliders(s: VehicleState, p: VehicleParams, world: SimWorld, ca
 // circles stay inside of
 function resolveBorder(car: SimCar, world: SimWorld): void {
     const s = car.state, p = car.params;
-    const fx = Math.sin(s.yaw), fz = Math.cos(s.yaw);
     const r = p.colliderRadius, border = world.border;
+    const extent = p.colliderOffset + r;
+    if (s.x + extent <= border.maxX && s.x - extent >= border.minX && s.z + extent <= border.maxZ && s.z - extent >= border.minZ) return;
+    const fx = Math.sin(s.yaw), fz = Math.cos(s.yaw);
     for (let side = 1; side >= -1; side -= 2) {
         for (let plane = 0; plane < 4; plane++) {
             const lever = side * p.colliderOffset;
@@ -257,40 +338,20 @@ function resolveBorder(car: SimCar, world: SimWorld): void {
             s.x += nx * pen;
             s.z += nz * pen;
             s.wallTicks = 0;
+            car.rig.shoved = true;
             applyWallImpulse(car, lever * fx - nx * r, lever * fz - nz * r, nx, nz);
         }
     }
 }
 
-// Top of the highest low collider (finite top, not a ramp wall, not a rail) the car
-// stands on or comes down onto: one its circles overlap and whose top the
-// underside was at or above when the tick started (section 7.3). The car
-// lands on it instead of being pushed out sideways by the full depth.
-// -Infinity when there is none. A Party ghost stands on nothing.
-export function supportHeight(car: SimCar, world: SimWorld): number {
-    const s = car.state, p = car.params;
-    if (car.mods.ghost || s.ghostExit > 0) return -Infinity;
-    const fx = Math.sin(s.yaw), fz = Math.cos(s.yaw);
-    const count = queryCar(s, p, world);
-    let best = -Infinity;
-    for (let k = 0; k < count; k++) {
-        const collider = world.colliders[world.queryBuffer[k]];
-        // Rails and fences (segments) are too thin to stand on
-        if (collider.ramp !== undefined || collider.top === Infinity || collider.kind === 'segment') continue;
-        const top = collider.base + collider.top;
-        if (top > s.y || top <= best) continue;
-        if (carVsCollider(s, p, fx, fz, collider) > 0) best = top;
-    }
-    return best;
-}
-
 // True when the car overlaps a static collider it cannot pass over
 export function overlapsColliders(s: VehicleState, p: VehicleParams, world: SimWorld): boolean {
     const fx = Math.sin(s.yaw), fz = Math.cos(s.yaw);
+    const y = undersideY(s, p.cgHeight);
     const count = queryCar(s, p, world);
     for (let k = 0; k < count; k++) {
         const collider = world.colliders[world.queryBuffer[k]];
-        if (passes(s, collider, world)) continue;
+        if (passes(s, y, collider, world)) continue;
         if (carVsCollider(s, p, fx, fz, collider) > 0) return true;
     }
     return false;

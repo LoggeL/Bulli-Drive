@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { overlapsColliders, pushOutOfColliders, resolveWorld, supportHeight } from '../../../src/shared/sim/collision.js';
+import { gatherNear, overlapsColliders, pushOutOfColliders, resolveWorld } from '../../../src/shared/sim/collision.js';
+import { ground, groundAt } from '../../../src/shared/sim/ground.js';
 import { createFlatWorld, spawnCar } from '../../../src/shared/sim/scenarios.js';
 
 // Car against the static world (docs/phase-1a-design.md, 7.3), by hand
@@ -116,28 +117,38 @@ describe('standing on low colliders', () => {
             { kind: 'box', x: 1, z: 0, hw: 1, hd: 1, top: 1.02, ramp: 0 }
         ]);
         const car = spawnCar(world, 'a', 'bulli', 0, 0, 0);
-        car.state.y = 1.05;
-        expect(supportHeight(car, world)).toBe(1);
-        // Below the top: it does not stand on it (the wall pushes instead)
-        car.state.y = 0.8;
-        expect(supportHeight(car, world)).toBe(0.6);
-        car.state.y = 0.5;
-        expect(supportHeight(car, world)).toBe(-Infinity);
+        // The ground a wheel at (0, z) finds, for a car at this height
+        const under = (y: number, z = 0) => {
+            car.state.y = y;
+            gatherNear(car, world);
+            groundAt(world, car.rig, 0, z);
+            return ground[0];
+        };
+        expect(under(1.05)).toBe(1);
+        // With the springs compressed it still stands on it (up to 0.3 m)
+        expect(under(0.75)).toBe(1);
+        // Further below the top the wall pushes instead
+        expect(under(0.65)).toBe(0);
+        expect(under(0.65, 2)).toBe(0.6);
+        expect(under(0.25, 2)).toBe(0);
+        // Beside the box is the road
+        expect(under(1.05, 3.2)).toBe(0);
         // A ghost stands on nothing
-        car.state.y = 1.05;
         car.mods.ghost = true;
-        expect(supportHeight(car, world)).toBe(-Infinity);
+        expect(under(1.05)).toBe(0);
         car.mods.ghost = false;
         car.state.ghostExit = 3;
-        expect(supportHeight(car, world)).toBe(-Infinity);
+        expect(under(1.05)).toBe(0);
     });
 
-    it('passes over a low collider it is above', () => {
+    it('passes over a low collider it is above, or stands on with its springs compressed', () => {
         const world = createFlatWorld([{ kind: 'box', x: 0, z: 0, hw: 3, hd: 3, top: 1 }]);
         const car = spawnCar(world, 'a', 'bulli', 0, 0, 0);
         car.state.y = 1;
         expect(overlapsColliders(car.state, car.params, world)).toBe(false);
-        car.state.y = 0.99;
+        car.state.y = 0.71;
+        expect(overlapsColliders(car.state, car.params, world)).toBe(false);
+        car.state.y = 0.69;
         expect(overlapsColliders(car.state, car.params, world)).toBe(true);
     });
 });
