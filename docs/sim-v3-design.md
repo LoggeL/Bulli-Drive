@@ -702,7 +702,7 @@ Die Häuser des Bausatzes haben nur eine Schauseite. An Lücken, Ecken und über
 
 | Größte Werte in Downtown, 12 Blicke | vorher | jetzt | Grenze |
 | --- | --- | --- | --- |
-| Desktop | 143 Draw Calls, 867k Dreiecke | 146, 935k | 300, 1,2 Mio. |
+| Desktop | 143 Draw Calls, 867k Dreiecke | 146, 937k | 300, 1,2 Mio. |
 | Handy | 101, 348k | 101, 361k | 150, 500k |
 
 ### 5.13 Logge Forge: der Osten
@@ -719,6 +719,6 @@ Der Südosten war eine einzige Industriefläche: flacher, nackter Boden mit 26 P
 
 Der Sudsblaster-Steinbruch ist kein graues Rechteck mehr, sondern hat eine Abbauwand im Norden und Osten.
 
-**Probe.** `tests/shared/map/forgeEast.test.ts` fährt fünf Linien und den Sprung mit allen Fahrzeugklassen und der echten Physik: ankommen, auf den Rädern bleiben, nichts treffen. Größte Werte in 20 Blicken: Desktop 167 Draw Calls und 606k Dreiecke, Handy 102 und 190k.
+**Probe.** `tests/shared/map/forgeEast.test.ts` fährt fünf Linien und den Sprung mit allen Fahrzeugklassen und der echten Physik: ankommen, auf den Rädern bleiben, nichts treffen. Größte Werte in 22 Blicken: Desktop 167 Draw Calls und 629k Dreiecke, Handy 102 und 229k.
 
 **Für spätere Änderungen.** Geländeformen dürfen die Mittellinie einer Straße nicht berühren, sonst ändert sich deren Höhenprofil und damit Rennzeiten und Sprungweiten. Auf Kies und Erde darf eine 2-m-Zelle höchstens 3 cm verwunden sein (`validate.ts`), deshalb liegen die Kuppen parallel zum Raster und die Terrassen auf Fels.
