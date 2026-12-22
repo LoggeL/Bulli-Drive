@@ -1,6 +1,6 @@
 # Welt-Look: realistisch, ruhig-naturgetreu (Grafik-Schritt G1)
 
-**Stand:** 2026-09-25 · Phase 3 M4 (Bulli Bay). Der Abschnitt „Bulli Bay“ beschreibt die heutige Welt; die Abschnitte danach sind das Protokoll des Grafik-Schritts G1 (2026-09-23, Branch `gfx/g1-realistic`) und beschreiben die alte Stadt. Licht, Nebel, Grade, Himmel, Palmen, Bäume, Brunnen, Straßenmöbel und die Texturen gelten weiter, Gebäude, Straßen und Gelände nicht mehr.
+**Stand:** 2026-12-22 · sim v3 (Bulli Bay mapVersion 5). Der Abschnitt „Bulli Bay“ beschreibt die heutige Welt; die Abschnitte danach sind das Protokoll des Grafik-Schritts G1 (2026-09-23, Branch `gfx/g1-realistic`) und beschreiben die alte Stadt. Licht, Nebel, Grade, Himmel, Palmen, Bäume, Brunnen, Straßenmöbel und die Texturen gelten weiter, Gebäude, Straßen und Gelände nicht mehr.
 
 ## Bulli Bay (Phase 3, M4)
 
@@ -23,18 +23,18 @@ Seit M4 zeichnet der Client die kuratierte Karte (Details und Abweichungen: [`do
 
 | Ansicht | Calls (Schatten) | Dreiecke |
 |---|---|---|
-| Main Street (street) | 143 (39) | 1 009 k |
-| Fahrt (drive) | 151 (40) | 1 005 k |
-| Plaza | 91 (26) | 776 k |
-| Promenade | 101 (33) | 873 k |
-| Hafen (harbor) | 111 (30) | 611 k |
-| Arena mit 8 Autos | 104 (35) | 377 k |
-| Ridge-Kehre (ridge) | 52 (16) | 529 k |
-| Aussichtspunkt (lookout) | 102 (9) | 653 k |
-| Überblick (overview) | 107 (10) | 634 k |
-| Rennstart mit Feld (race-start) | 182 (69) | 1 123 k |
-| Mobil hoch (Tier low) | 99 (28) | 406 k |
-| Mobil quer (Tier low) | 126 (28) | 483 k |
+| Main Street (street) | 139 (35) | 826 k |
+| Fahrt (drive) | 142 (38) | 873 k |
+| Plaza | 104 (19) | 593 k |
+| Promenade | 111 (29) | 680 k |
+| Hafen (harbor) | 95 (23) | 598 k |
+| Arena mit 8 Autos | 107 (33) | 317 k |
+| Ridge-Kehre (ridge) | 73 (21) | 546 k |
+| Aussichtspunkt (lookout) | 89 (15) | 760 k |
+| Überblick (overview) | 89 (6) | 392 k |
+| Rennstart mit Feld (race-start) | 156 (60) | 872 k |
+| Mobil hoch (Tier low) | 87 (24) | 268 k |
+| Mobil quer (Tier low) | 111 (23) | 373 k |
 
 Der Render-Test (`tests/e2e-render/phone-tier.spec.ts`) prüft das Handy-Budget an vier festen Punkten und mit sieben fremden Autos, dazu die Farbabstände der Böden. Mehr zu Boden, Pflanzen und Meer: [`docs/sim-v3-design.md`](sim-v3-design.md) 5.6.
 

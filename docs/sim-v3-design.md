@@ -229,7 +229,7 @@ Wilde Pflanzen wachsen nicht auf Beton, Asphalt und Schotter. Palmen im Gehweg s
 
 #### Hinweise für die Integration
 
-- **Optik des Bodens.** Betonzellen außerhalb der Straßen (Böschungen des Kanals) zeichnet der Client als braune Erde, Schotter (Steinbruch) sehr dunkel. Beides liegt in `src/client/world`.
+- **Optik des Bodens.** Erledigt in 5.6: Betonzellen neben der Straße zeichnet der Client als Kanalböschung, Schotter hell und staubig.
 - **Physik.** Kuppen und Sprünge sind für 9,81 m/s² geplant und mit der bisherigen Physik (15) gefahren. Nach dem Wechsel `tests/shared/sim/mapCrests.test.ts` und die Schwellen der Aktivitäten neu bestimmen.
 - **Coyote Trail.** Die schnelle Kurve bergab ist jetzt weiter (Radius 144 statt 101 m). Der Käfer kam vorher in 11 von 16 Fahrten ab, jetzt in keiner, der Bulli noch in 2 von 16.
 - **Bestenlisten.** Fünf Strecken haben eine neue `trackVersion`, ihre alten Geister gelten nicht mehr. Nur Downtown Loop ist unverändert.
@@ -322,3 +322,39 @@ Auf einem Handy ist das nicht gemessen.
 **Anzeigen.** Auf dem Handy ersetzt ein Feld mit Gang, km/h, Drehzahl und Boost die alte Boost-Leiste. Ein Drift lässt dort den Rahmen leuchten, weil direkt darunter die Karten der Aktivitäten erscheinen.
 
 **Ansehen.** `npm run build && npx tsx scripts/carview.ts --out=<ordner> --port=<port>`, mit `--only=drive*` für Anfahren, Vollbremsung, Drift, Sprung und Überschlag in der echten Sim und mit `--traffic --only=traffic*` für Fahrten im Verkehr. `--fake` speist erfundene Werte für einzelne Lagen ein und gehört nicht zum Spiel.
+
+### 5.6 Boden, Straßen, Pflanzen, Meer
+
+**Aufbau.** Alles liegt in `src/client/world` und folgt aus den Kartendaten, keine Koordinate steht fest im Code. Eine geänderte Karte braucht also keine Nacharbeit.
+
+| Datei | Aufgabe |
+| --- | --- |
+| `groundLayers.ts`, `groundMask.ts` | vier RGBA-Ebenen je Rasterpunkt, beim Aufbau berechnet: Oberflächen, Abstand zu Straßen und Wegen, freie Fläche, Feuchte, Baumkronen, Stadtboden, Wildnis, befestigte Böschungen |
+| `groundGlsl.ts` | gemeinsame Funktionen für Bodenfarbe, Grün und Bewuchs. Gelände, Gras, Büsche und Straßenrand rufen dieselben auf, deshalb passt ein Büschel zu seinem Boden |
+| `terrain.ts`, `terrainGrid.ts` | Ringe um die Kamera in 32 Sektoren, gezeichnet werden die sichtbaren |
+| `roadGlsl.ts`, `roads.ts`, `chunkedMesh.ts` | Beläge und Markierungen; ein Draw Call je Belag, der Index nennt nur die Chunks im Blick. Leitplanken und Zäune nutzen dasselbe |
+| `groundCover.ts`, `coverGlsl.ts` | Gras, Blumen, Büsche und Steine um die Kamera, im Vertex-Shader gesetzt: kein Speicher je Pflanze, kein Upload. Das eigene Auto drückt Gras nieder |
+| `treeSpecies.ts`, `treeModels.ts`, `trees.ts` | sieben Baumarten in Hainen, nah als Modell, fern als zur Laufzeit gebackenes Bild aus acht Richtungen, dazwischen Überblendung |
+| `sea.ts`, `seaGlsl.ts` | Wellen aus mehreren Richtungen, Brandung, Schaum um Pfähle |
+| `tools/textures/landscape.py` | zeichnet die sieben neuen WebP-Texturen |
+
+**Baum-Collider** kommen weiter aus `src/shared/map/plants.ts`. Position und Größe sind unverändert, nur die Art wählt der Client.
+
+**Budget auf dem Handy** (Tier low, quer, mit Schatten; vorher ist der Stand ea83e71 ohne diesen Teil, je 13 Verkehrsautos):
+
+| Ansicht | vorher | nachher |
+| --- | --- | --- |
+| Main Street | 153 Calls, 482 k Dreiecke | 114, 382 k |
+| Pier, Blick in die Stadt | 166, 559 k | 118, 427 k |
+| Main Street mit sieben weiteren Autos | 176, 497 k | 136, 397 k |
+
+Fahrten entlang der Straßen ohne Verkehr: Bulli Bay höchstens 107 Calls und 392 k Dreiecke (90 Ansichten), Logge Forge 116 und 245 k (68 Ansichten).
+
+**Bildzeit auf dem Desktop** (M5 Pro, 1600 × 900, kürzestes von 40 Bildern): Bulli Bay 3,2-4,4 ms statt 3,1-4,7 ms, Alpen Pass 3,2-4,3 statt 3,3-4,7 ms, Stunt Forge 3,1-4,1 statt 3,5-5,9 ms, Logge Forge 3,1-4,7 statt 2,8-4,2 ms. Einzelne Ansichten im Gelände kosten bis zu 0,8 ms mehr, weit überblickende sind bis zu 2,6 ms schneller. Auf einem echten Handy ist nichts gemessen.
+
+**Hinweise für die Integration**
+
+- **Zweite Kamera.** Wer die Welt aus einer anderen Kamera zeichnet (Spiegelung, Umgebungsbild, Schattenkaskaden), muss vorher `MapWorld.update(camera)` für sie aufrufen. Gelände, Straßen und Pflanzen enthalten nur, was die letzte Kamera sieht.
+- **Schatten.** Gelände und Straßen werfen keine Schatten. Bäume, Palmen, Leitplanken und Kit-Zellen legen nur nahe oder gröbere Teile in die Schattenkarte (`onBeforeShadow`). Ein eigener Schatten-Pass muss diese Aufrufe erhalten.
+- **Licht.** Die Farben sind als Albedo gewählt (Asphalt 0,08-0,15, trockenes Gras 0,2-0,3) und nicht gegen den warmen Dunst angehoben.
+- **Lücke in der Karte.** Bei `canal-leap` (x -324 bis -294, z 234 bis 238) steht in der gebackenen Oberfläche Gras und etwas Fels in der Kanalböschung. Der Client zeichnet dort Bewuchs, weil die Physik dort auf Gras rechnet. Zu beheben im Bake.
