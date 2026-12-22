@@ -131,7 +131,7 @@ export function setupLighting(scene: THREE.Scene, renderer: THREE.WebGLRenderer)
         scene.add(hemi);
     }
     night = new NightLights(scene, tier);
-    shadows = new KeyShadows(scene, tier, renderer.shadowMap.enabled, carGroups);
+    shadows = new KeyShadows(scene, tier, renderer.shadowMap.enabled, carGroups, () => renderer.state.setScissorTest(false));
     renderer.domElement.addEventListener('webglcontextrestored', () => shadows?.invalidate());
     const { onAfterRender } = scene;
     scene.onAfterRender = (...args) => {
