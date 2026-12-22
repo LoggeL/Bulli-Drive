@@ -262,6 +262,8 @@ interface Hit { notes: readonly (readonly [number, number, number])[]; blow: num
 const HITS = {
     // Suspension and tyres taking a bump, the body landing
     thump: { notes: [[58, 0.07, 1.6], [96, 0.05, 1], [170, 0.03, 0.5], [420, 0.012, 0.2]], blow: 0.006, noise: 0.5, seconds: 0.4, bits: 0 },
+    // A tyre onto or off a kerb: the slap of the rubber, then the axle
+    kerb: { notes: [[74, 0.06, 1.5], [148, 0.035, 1], [330, 0.014, 0.6], [760, 0.006, 0.35]], blow: 0.0035, noise: 0.7, seconds: 0.3, bits: 0 },
     // A light knock against the body
     knock: { notes: [[140, 0.045, 1.2], [232, 0.05, 0.9], [517, 0.03, 0.6], [1180, 0.015, 0.4]], blow: 0.004, noise: 0.8, seconds: 0.35, bits: 4 },
     // Sheet metal giving way

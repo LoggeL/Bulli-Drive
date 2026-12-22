@@ -71,6 +71,27 @@ describe('the events of the own car', () => {
     });
 });
 
+describe('a kerb', () => {
+    it('thumps once per axle at 60 km/h, but not for every wheel', () => {
+        const vehicle = car();
+        const frame = (blow: number) => {
+            vehicle.events.kerb = blow;
+            playCarEvents(vehicle);
+            updateCarAudio(1 / 60);
+        };
+        // Left and right wheel of the front axle right after each other, the rear axle 0.15 s later
+        for (const blow of [3, 0, 3, 0, 0, 0, 0, 0, 0, 3]) frame(blow);
+        expect(calls).toEqual(['kerb', 'kerb']);
+    });
+
+    it('is silent when a wheel just rolls up', () => {
+        const vehicle = car();
+        vehicle.events.kerb = 0.1;
+        playCarEvents(vehicle);
+        expect(calls).toEqual([]);
+    });
+});
+
 describe('the own car per frame', () => {
     const drive = (vehicle: InstanceType<typeof LocalVehicle>) => {
         state.bulli = { vehicle, carType: 'bulli', powerups: { speed: { active: false } } } as never;

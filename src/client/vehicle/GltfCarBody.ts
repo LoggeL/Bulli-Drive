@@ -29,7 +29,7 @@ export const MODEL_SCALE: Record<string, number> = { bulli: 1.15, pickup: 1.15, 
  * the wheel. Pressed up farther the tyre gives instead (archTravel). And
  * how far the wheel moves in under the fender on the way.
  */
-const ARCH_ROOM: Record<string, number> = { bulli: 0.22, pickup: 0.22, jeep: 0.22, sport: 0.12, beetle: 0.1 };
+export const ARCH_ROOM: Record<string, number> = { bulli: 0.22, pickup: 0.22, jeep: 0.22, sport: 0.12, beetle: 0.1 };
 const TUCK: Record<string, number> = { sport: 0.35, beetle: 0.5 };
 
 /** The travel drawn for a travel t: all of it over most of the arch's room, then easing towards its end. */

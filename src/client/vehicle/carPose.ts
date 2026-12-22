@@ -15,9 +15,11 @@ import type { SimWorld } from '../../shared/world/colliders.js';
 // - the model's place on the pose: the sim's point lies under the centre of
 //   gravity, the model's origin near the middle of its axles,
 // - the wheels of the model, which stand a little apart from the sim's.
+// The one thing the sim does not know is the kerb: vehicle/kerbRide.ts lifts
+// the finished pose onto the drawn sidewalk (raise, wheelLift, kerb).
 
 /** The part of the car's parameters that places its wheels. */
-export type WheelGeometry = Pick<VehicleParams, 'wheelbase' | 'cgFront' | 'trackWidth' | 'wheelRadius' | 'suspTravel'>;
+export type WheelGeometry = Pick<VehicleParams, 'wheelbase' | 'cgFront' | 'trackWidth' | 'wheelRadius' | 'suspTravel' | 'suspFreq'>;
 
 type Attitude = Pick<VehicleState, 'yaw' | 'pitch' | 'roll'>;
 type Placed = Pick<VehicleState, 'x' | 'y' | 'z' | 'yaw' | 'pitch' | 'roll' | 'scale'>;
@@ -169,8 +171,12 @@ export class CarPose {
     ground = 0;
     groundPitch = 0;
     groundRoll = 0;
-    /** Height of the car over the ground (m), 0 while a wheel touches it */
+    /** Height of the car over the sim's ground (m), 0 while a wheel touches it */
     airHeight = 0;
+    /** What is drawn under the car lies this much over the sim's ground (m, vehicle/kerbRide.ts); part of ground */
+    kerb = 0;
+    /** What each drawn wheel moves on its springs because of it (m, world), on top of travel */
+    readonly wheelLift = [0, 0, 0, 0];
     /** Travel (m, world) and contact of the sim's wheels, FL FR RL RR */
     readonly travel = [0, 0, 0, 0];
     readonly contact = [true, true, true, true];
@@ -231,6 +237,14 @@ export class CarPose {
     blend(other: CarPose, weight: number): void {
         this.position.lerp(other.position, weight);
         this.orientation.slerp(other.orientation, weight);
+        this.readAngles();
+    }
+
+    /** Lifts the car by y (m) and turns it a little about its own axes (rad, pitch + = nose down, roll + = left side up). */
+    raise(y: number, pitch: number, roll: number): void {
+        this.position.y += y;
+        if (pitch === 0 && roll === 0) return;
+        this.orientation.multiply(_to.set(pitch / 2, 0, roll / 2, 1).normalize());
         this.readAngles();
     }
 

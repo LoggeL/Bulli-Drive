@@ -28,6 +28,9 @@ import { currentSimWorld } from './simWorldClient.js';
 // Wall hits harder than these (m/s) play a sound / throw sparks (section 7.3)
 const WALL_SPARKS_FROM = 4;
 const CAR_SPARKS_FROM = 3;
+// A kerb nudges the camera (m), at most once in this time (s)
+const KERB_SHAKE = 0.016;
+const KERB_SHAKE_PAUSE_S = 0.4;
 
 const pad = createPadState();
 let touchUiQuery: MediaQueryList | null = null;
@@ -99,7 +102,7 @@ export function driveLocalCar(car: Bulli, dt: number): void {
     state.inputs.steer = axes.steer;
 
     car.handleActions();
-    playEventEffects(vehicle);
+    playEventEffects(vehicle, dt);
     updateOwnEffects(car, vehicle, dt);
     vehicle.endFrame();
 }
@@ -209,7 +212,9 @@ function updateOwnEffects(car: Bulli, vehicle: LocalVehicle, dt: number): void {
     }
 }
 
-function playEventEffects(vehicle: LocalVehicle): void {
+let sinceKerbShake = Infinity;
+
+function playEventEffects(vehicle: LocalVehicle, dt: number): void {
     const ev = vehicle.events;
     const s = vehicle.car.state;
     const fx = Math.sin(s.yaw), fz = Math.cos(s.yaw);
@@ -219,6 +224,11 @@ function playEventEffects(vehicle: LocalVehicle): void {
     const blow = Math.max(ev.wallImpact, ev.carImpact);
     if (blow > 2) kickActiveChaseCamera(Math.min(0.14, blow * 0.009));
     if (ev.landedImpact > 3) kickActiveChaseCamera(Math.min(0.14, ev.landedImpact * 0.012));
+    sinceKerbShake += dt;
+    if (ev.kerb > 0.5 && sinceKerbShake > KERB_SHAKE_PAUSE_S) {
+        kickActiveChaseCamera(KERB_SHAKE * Math.min(1, ev.kerb / 3));
+        sinceKerbShake = 0;
+    }
     if (ev.boostStarted) {
         kickActiveChaseCamera(0.06, 2.5);
     }

@@ -7,6 +7,7 @@ import { CarModel, randomCarType, type CarType } from '../vehicle/CarModel.js';
 import { Nametag } from '../vehicle/Nametag.js';
 import type { CarPose } from '../vehicle/carPose.js';
 import type { LocalVehicle } from '../vehicle/LocalVehicle.js';
+import type { SimWorld } from '../../shared/world/colliders.js';
 import { driveLocalCar } from '../vehicle/v2Driver.js';
 import { partyRulesActive } from '../ui/roomMenu.js';
 
@@ -70,6 +71,11 @@ export class Bulli {
     // models are loaded, so this always asks the model
     get shieldMesh(): THREE.Mesh | undefined {
         return this.model.shieldMesh;
+    }
+
+    /** Raises the pose onto the kerbs as they are drawn, before setPose (CarModel.rideKerbs). */
+    rideKerbs(pose: CarPose, world: SimWorld, dt: number, distance = 0): number {
+        return this.model.rideKerbs(pose, world, dt, distance);
     }
 
     /** Body and wheels in the sim's pose of this frame (vehicle/carPose.ts). */

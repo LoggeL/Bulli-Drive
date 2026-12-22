@@ -25,10 +25,10 @@ function createHost(): VehicleHost {
     };
 }
 
-function drive() {
+function drive(over: Partial<VehicleHost> = {}) {
     const vehicle = new LocalVehicle('local', 'bulli', 'standard', createFlatWorld());
     vehicle.place(0, 0, 0);
-    const host = createHost();
+    const host = Object.assign(createHost(), over);
     let now = 0;
     const tick = (count = 1, each?: () => void) => {
         for (let i = 0; i < count; i++) {
@@ -57,6 +57,36 @@ describe('the drive keys', () => {
         for (const [key, drive] of Object.entries(expected)) expect(driveKeyFor(key), key).toBe(drive);
         // Shoot and honk are actions, not drive keys; the rest does nothing
         for (const key of ['e', 'f', 'q', 'Q', 'Enter', 'Escape', 'x', 'Tab']) expect(driveKeyFor(key), key).toBeUndefined();
+    });
+});
+
+describe('the pose of the frame', () => {
+    it('goes over the drawn kerbs before the model gets it, and tells of the hardest until the frame is over', () => {
+        const blows = [0, 2.5, 1];
+        const order: string[] = [];
+        const { vehicle, tick } = drive({
+            rideKerbs: (look, world, dt) => {
+                expect(look).toBe(vehicle.look);
+                expect(world).toBe(vehicle.world);
+                expect(dt).toBe(DT);
+                look.raise(0.15, 0, 0);
+                order.push('kerbs');
+                return blows.shift() ?? 0;
+            },
+            setPose: look => { order.push(`pose ${look.position.y.toFixed(2)}`); }
+        });
+        tick();
+        expect(order).toEqual(['kerbs', 'pose 0.15']);
+        expect(vehicle.events.kerb).toBe(0);
+        tick();
+        expect(vehicle.events.kerb).toBe(2.5);
+        // Only on the screen: the sim's car stays on its ground, frame after frame
+        expect(vehicle.car.state.y).toBeCloseTo(0, 3);
+        tick();
+        expect(vehicle.events.kerb).toBe(1);
+        vehicle.endFrame();
+        expect(vehicle.events.kerb).toBe(0);
+        expect(order.at(-1)).toBe('pose 0.15');
     });
 });
 

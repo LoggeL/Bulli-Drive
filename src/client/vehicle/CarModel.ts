@@ -4,9 +4,12 @@ import { models, whenModelsReady } from '../assets/gameModels.js';
 import { carPaintColor } from '../assets/carMaterials.js';
 import { lightingTier } from '../render/lighting.js';
 import { VEHICLE_CLASSES } from '../../shared/sim/vehicleClasses.js';
+import type { SimWorld } from '../../shared/world/colliders.js';
+import { drawnRoads } from '../world/drawnRoads.js';
 import { CarLamps } from './carLamps.js';
 import { ackermann, modelOffset, travelAt, WheelMotion, type CarPose, type WheelGeometry } from './carPose.js';
-import { drawnAxles, GltfCarBody, PHONE_REMOTE_LOD_DISTANCES, type DrawnAxles, type GltfCarBodyOptions } from './GltfCarBody.js';
+import { KERB_SIGHT, KerbRide, kerbShare, type DrawnWheels } from './kerbRide.js';
+import { ARCH_ROOM, drawnAxles, GltfCarBody, PHONE_REMOTE_LOD_DISTANCES, type DrawnAxles, type GltfCarBodyOptions } from './GltfCarBody.js';
 
 // Three.js model of one car: the body (the packed GLB model where one exists,
 // see GltfCarBody; otherwise a procedural body), shield bubble, ghost and AFK
@@ -83,6 +86,10 @@ const PROCEDURAL_FOOTPRINT: Record<CarType, [number, number]> = {
     beetle: [2.4, 3.5],
     jeep: [3.0, 4.2]
 };
+// Of the room in the arch the wheels use on a kerb: beyond it the tyre
+// visibly gives (GltfCarBody archTravel) and sinks into the pavement
+const ARCH_FIRM = 0.8;
+
 // Where the camera on the hood sits (left, up, ahead of the model's origin,
 // m): over the hood before the windscreen, on the vans, which have none,
 // right before the glass
@@ -226,6 +233,9 @@ export class CarModel {
     private readonly _hanging = [false, false, false, false];
     private readonly _wheelSpeed = [0, 0, 0, 0];
     private _posed = false;
+    // On the kerbs, and the wheels as that sees them (_axles, about their middle)
+    private readonly _kerbs = new KerbRide();
+    private _kerbWheels: DrawnWheels | null = null;
     // Where the model's origin is in the world, and how it is turned (setPose)
     private readonly _place = new THREE.Vector3();
     private readonly _turn = new THREE.Quaternion();
@@ -318,6 +328,23 @@ export class CarModel {
     }
 
     /**
+     * Raises the pose of this frame onto the road as it is drawn (kerbs,
+     * vehicle/kerbRide.ts), before setPose. distance: to the camera (m).
+     * Returns how hard a wheel took a step (m/s), 0 = none.
+     */
+    rideKerbs(pose: CarPose, world: SimWorld, dt: number, distance = 0): number {
+        const roads = drawnRoads();
+        const share = roads ? kerbShare(distance, KERB_SIGHT[lightingTier()]) : 0;
+        if (!roads || share <= 0) {
+            this._kerbs.rest(pose);
+            return 0;
+        }
+        const { x, z, mid } = this._axles;
+        this._kerbWheels ??= { x, z: z.map(at => at - mid), radius: this.wheelRadius, room: ARCH_ROOM[this.carType] * ARCH_FIRM };
+        return this._kerbs.update(pose, this._kerbWheels, roads, world, dt, distance, share);
+    }
+
+    /**
      * The car's pose of this frame (vehicle/carPose.ts): the group on the
      * ground under it, the body in the sim's attitude with the middle of
      * its axles over the sim's, every wheel at its own travel and speed.
@@ -332,7 +359,7 @@ export class CarModel {
         body.quaternion.copy(_toGroup).multiply(pose.orientation);
         body.position.set(0, 0, modelOffset(this._geometry, this._axles.mid)).applyQuaternion(body.quaternion);
         body.position.add(_origin.copy(pose.position).sub(group.position).applyQuaternion(_toGroup).divideScalar(scale));
-        this.airHeight = pose.airHeight;
+        this.airHeight = Math.max(0, pose.airHeight - pose.kerb);
         this._scale = scale;
         this._turn.copy(pose.orientation);
         this._place.set(0, 0, modelOffset(this._geometry, this._axles.mid)).multiplyScalar(scale).applyQuaternion(this._turn).add(pose.position);
@@ -341,7 +368,7 @@ export class CarModel {
         // The tyre drawn rolls over the ground as fast as the sim's
         const spin = g.wheelRadius / this.wheelRadius;
         for (let i = 0; i < 4; i++) {
-            this._travel[i] = travelAt(pose.travel, g, axles.x[i], axles.z[i] - axles.mid) / scale;
+            this._travel[i] = (travelAt(pose.travel, g, axles.x[i], axles.z[i] - axles.mid) + pose.wheelLift[i]) / scale;
             this._hanging[i] = !pose.contact[i];
             this._wheelSpeed[i] = pose.wheelSpeed[i] * spin;
         }
@@ -589,6 +616,7 @@ export class CarModel {
         const body = new GltfCarBody(this.carType, this.colorCode, options);
         this.gltf = body;
         this._axles = body.axles;
+        this._kerbWheels = null;
         if (this._surfboard) body.setSurfboard(true);
         this.bodyGroup.add(body.root);
         this._body = [body.root];
@@ -640,6 +668,7 @@ export class CarModel {
         // Built right side first (addWheels), the axles left side first
         const at = PROCEDURAL_WHEEL.map(i => this.wheels[i]);
         this._axles = drawnAxles(at.map(w => w.position.x), at.map(w => w.position.z), PROCEDURAL_WHEELBASE[this.carType]);
+        this._kerbWheels = null;
         this._body = this.bodyGroup.children.filter(child => !before.has(child));
         for (const object of this._body) this.own(object);
         this.addShield(null);
