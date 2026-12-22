@@ -106,27 +106,41 @@ Je Karte dreimal 20 simulierte Minuten mit 13 Autos und verschiedenen Startwerte
 | `src/shared/activities/` | Schema, Punkte und Sterne (`rules.ts`), Auswertung je Auto und Tick (`tracker.ts`), Kombo (`combo.ts`), Fahrer-Level und Freischaltungen (`progress.ts`) |
 | `src/shared/maps/<map>/activities.json` | Orte und Schwellen je Karte. Nicht im `worldHash`, denn sie haben keine Kollision |
 | `src/server/activities/RoomRecords.ts` | Beste Ergebnisse des Raums |
-| `src/client/activities/` | Schilder, Radar, Einblendungen, Codex-Seite, Speicher |
+| `src/client/activities/` | Schilder, Radar, Einblendungen, Wegweiser (`target.ts`), Codex-Seite, Speicher |
 | `tools/activities/`, `scripts/activities-calibrate.ts` | Prüfung der Orte, Probefahrten, Schwellen |
 
 **Bestückung.** Je Aktivität drei Sterne. Ein Test prüft, dass jeder Ort auf befahrbarem, trockenem Boden liegt, erreichbar ist, mindestens 12 m Abstand zu einer Kreuzung hat und dass keine Straße mehr als 300 m ohne Aktivität hat.
 
 | Karte | Blitzer | Tempozonen | Driftzonen | Sprünge | Zeitfahrten | Werbetafeln | Radkappen |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Bulli Bay | 15 | 10 | 10 | 11 | 12 | 23 | 36 |
+| Bulli Bay | 17 | 10 | 10 | 11 | 12 | 30 | 41 |
 | Alpenpass | 8 | 5 | 7 | 2 | 5 | 11 | 13 |
 | Stunt-Forge | 5 | 2 | 4 | 5 | 2 | 8 | 12 |
 | Logge-Forge | 10 | 6 | 6 | 12 | 5 | 16 | 22 |
 
-**Neu auf Bulli Bay.** Die Orte aus 5.3 sind bestückt: Blitzer auf der Landebahn und der County Road, Tempozonen Mission Channel, Skyline Drive und Backridge Trail, Driftzonen Skyline Grade, Rattlesnake und Quarry Haul, Sprünge an `canal-leap`, `quarry-kicker` und `dune-leap`. Zeitfahrten führen über Flugplatz-Rattlesnake, County Road-Hafen, Küste, Knoll Cut, Backridge und einmal um die ganze Karte. Tafeln und Radkappen liegen unter anderem im Steinbruch, am Leuchtturm, im Rattlesnake Canyon, zwischen den Hangars und im Kanal unter dem Sprung.
+**Neu auf Bulli Bay.** Die Orte aus 5.3 sind bestückt: Blitzer auf der Landebahn und der County Road, Tempozonen Mission Channel, Skyline Drive und Backridge Trail, Driftzonen Skyline Grade, Rattlesnake und Quarry Haul, Sprünge an `canal-leap`, `quarry-kicker` und `dune-leap`. Zeitfahrten führen über Flugplatz-Rattlesnake, County Road-Hafen, Küste, Knoll Cut, Backridge und einmal um die ganze Karte. Tafeln und Radkappen liegen unter anderem im Steinbruch, am Leuchtturm, im Rattlesnake Canyon, zwischen den Hangars und im Kanal unter dem Sprung. Gegen Leerlauf stehen Blitzer in der Mission Street und auf der County Road (Farm Straight), Tafeln am East Ranch Trail, am Backridge Trail und in den Wohnstraßen am Hang. Ziellos gefahren sind damit 5 % der Zeit Strecken von über 30 s ohne Ereignis (vorher 14 %), die längste dauert 64 s (vorher 114 s).
 
-**Sterne.** `scripts/activities-calibrate.ts` fährt jede Aktivität mit allen fünf Klassen ohne Boost. Ein und zwei Sterne richten sich nach dem zweitlangsamsten Auto, drei nach dem besten. Mit einem anderen Auto braucht man dafür meist den Boost. Die Anteile stehen in `tools/activities/calibrate.ts`. Ein Sprung über eine Lücke nennt mit `clear` die kürzeste Weite, die hinüberreicht (`canal-leap` 31 m), darunter gibt es keinen Stern.
+**Sterne.** `scripts/activities-calibrate.ts` fährt jede Aktivität mit allen fünf Klassen ohne Boost. Ein und zwei Sterne richten sich nach dem zweitlangsamsten Auto, drei nach dem besten. Mit einem anderen Auto braucht man dafür meist den Boost. Die Anteile stehen in `tools/activities/calibrate.ts`. Ein Sprung über eine Lücke nennt mit `clear` die kürzeste Weite, die hinüberreicht (`canal-leap` 31 m), darunter gibt es keinen Stern. In Driftzonen ist der erste Stern in Zehnern gesetzt und niedrig angelegt (18 % der Probefahrt). Die Driftwerte im Repo rechnen mit 15 % weniger Punkten, als die Probefahrt heute erreicht, wegen der geplanten Dämpfung beim Gegenlenken.
 
 **Regeln.** Alles startet beim Durchfahren, ohne Taste. Blitzer und Zonen gelten in beiden Richtungen, außer mit `oneWay` (Rampe oder Boost-Pad im Weg). In der Driftzone geht die laufende Kette bei Wandkontakt verloren, das schon Gutgeschriebene bleibt. Ein Sprung zählt nur mit sauberer Landung. Der Flug endet, sobald ein Rad oder die Karosserie aufsetzt, ein Überschlag am Boden verdirbt die Landung und löscht die Kombo. Knapp vorbei ist ein Abstand unter 1,2 m zwischen den Karosserien, auch bei Verkehrsautos (`src/shared/traffic/nearMiss.ts`). Die Kombo verbindet Drift, Sprung, knappes Vorbeifahren, Windschatten und Topspeed und zahlt 2,5 s nach der letzten Aktion aus, ein Unfall löscht sie.
 
+**Zeitfahrten.** Es läuft höchstens eine. Solange sie läuft, zünden fremde Starttore nicht, das eigene Starttor beginnt sie neu. Sie endet
+
+- 10 s nach der Zeit für den ersten Stern,
+- wenn das Auto 80 m weiter vom nächsten Tor weg ist als schon einmal,
+- wenn es dem Tor 20 s lang nicht näher kommt.
+
+Eine Straße darf zwischen zwei Toren höchstens 60 m vom nächsten Tor wegführen, das prüft `tools/activities/check.ts` (heute höchstens 47 m). Anzeige, Schilder und Radar lesen den Lauf aus `ActivityTracker.run`, der Server wertet mit derselben Klasse. Übersprungene Ticks zählt der Client mit, damit seine Uhr zu der des Servers passt.
+
+**Driftzonen verlassen.** Neben der Fahrbahn gehören 6 m noch zur Zone. Wer weiter hinausrutscht, hat 4 s für den Rückweg („Back to the road“), Punkte gibt es dort nicht. Danach oder ab 25 m weiter draußen ist der Versuch vorbei. Reichen die Punkte, bleibt der erste Stern, mehr gibt es nur bis zum Ziel. Tempozonen warten nicht.
+
+**Meldungen.** Endet ein Versuch ohne Ergebnis, nennt eine kurze Karte den Grund: „Left the zone“, „Left the route“, „Time's up“ oder „Ended by the reset“. Eine Zeitfahrt, die vor dem ersten Tor endet, verschwindet ohne Karte, denn sie wurde meist nur gestreift. Wer eine Driftzone ohne Drift durchfährt und dort noch keinen Stern hat, liest „Slide through the bends to score“.
+
+**Wegweiser.** Ziele hinter dem Auto (ab 100°) zählen dreifach und 160 m für das Wenden dazu. Ein Test prüft alle Startplätze in Free Roam auf allen Karten: Der erste Wegweiser zeigt nie nach hinten. Unter 22 km/h bleibt das Ziel stehen, damit es beim Wenden nicht springt.
+
 **Freischaltungen.** Sechs weitere Lackfarben (Level 2, 4, 6, 8, 10, 13) und das Surfbrett auf dem Dach (Level 3, im Codex abnehmbar). Die acht bisherigen Farben bleiben frei. Das Surfbrett sehen auch die anderen: `setPaint`, `MemberInfo` und `playerUpdated` tragen das optionale Feld `surfboard`, der Binär-Snapshot ist unverändert. Der Client meldet es in jedem Raum neu.
 
-**Raum-Rekorde.** Der Server wertet seine eigenen Autozustände aus, ein Client kann kein Ergebnis einsenden. Neue Rekorde gehen als ein Ereignis `activityRecord` an alle, wer dazukommt, erhält die Liste im `roomState` (`activityRecords`, nur wenn es welche gibt). Beides ist im Protokoll v8 additiv. Bots und Autos mit `CAR_TRAFFIC` zählen nie. Kosten: 1,5 µs je Tick bei 8 Autos.
+**Raum-Rekorde.** Der Server wertet seine eigenen Autozustände aus, ein Client kann kein Ergebnis einsenden. Neue Rekorde gehen als ein Ereignis `activityRecord` an alle, wer dazukommt, erhält die Liste im `roomState` (`activityRecords`, nur wenn es welche gibt). Beides ist im Protokoll v8 additiv. Bots und Autos mit `CAR_TRAFFIC` zählen nie. Kosten: 1,5 µs je Tick bei 8 Autos. „Room record“ erscheint für ein eigenes Ergebnis nur, wenn ein weiterer Spieler im Raum ist oder der Rekord eines anderen fällt.
 
 **Darstellung.** Schilder, Tafeln, Radkappen und Bodenlinien brauchen zusammen höchstens 4 Draw Calls und 4 700 Dreiecke auf dem Handy, 5 Draw Calls auf dem Desktop. Ferne Schilder wachsen im Shader, damit sie lesbar bleiben. Verdeckt ein Stamm oder eine Laterne das Schild, rückt es bis zu 12 m an der Straße entlang (`markerLayout.ts`).
 
@@ -137,7 +151,7 @@ Je Karte dreimal 20 simulierte Minuten mit 13 Autos und verschiedenen Startwerte
 1. `npx tsx scripts/activities-calibrate.ts` fährt jede Aktivität mit jedem Auto und zeigt Vorschläge, `--write` trägt sie ein (alle Karten rund 3 Minuten, `--only=driftZone` nur eine Art).
 2. `npx vitest run tests/tools/activities.test.ts tests/client/activities` prüft die Orte auf der neuen Karte.
 
-Die Schwellen im Repo stammen aus der Vierrad-Physik (5.4).
+Die Schwellen im Repo stammen aus der Vierrad-Physik (5.4). Nach der Änderung der Dämpfung die Driftzonen neu setzen (`--only=driftZone --write`), die Werte sollten sich dann kaum ändern.
 
 **Grenzen.**
 
@@ -145,6 +159,9 @@ Die Schwellen im Repo stammen aus der Vierrad-Physik (5.4).
 - `canal-leap`: Der Auslauf ist seit 5.8 frei, wer mit Stern landet und voll bremst, steht vor der ersten Wand. Wer mit 82-98 km/h zu kurz springt, kann sich an der Südböschung noch überschlagen (Zahlen in 5.8).
 - `quarry-kicker`: Wer von `quarry-haul` zu schnell in die Rutsche einbiegt, rutscht mit Bulli und Pickup seitlich ab.
 - `dune-leap`: Der gerade Anlauf ist nur 55 m lang, mehr als etwa 80 km/h sind ohne Boost nicht zu erreichen.
+- Driftzonen, erster bewusster Versuch ohne Übung (nachgebildeter Fahrer mit Handbremse): In Quarry Haul, Summit Switchback und Skyline Grade bringt nur etwa jeder zweite einen Stern, in den übrigen Zonen auf Bulli Bay drei von vier und mehr. Meist ist das Auto zu schnell für die erste Kehre.
+- Die Grand Tour startet nicht, solange man dem Race to the Summit folgt, denn ihr Starttor liegt auf dessen Strecke.
+- Der Koppelzaun am East Ranch Trail hat keine Kollision. Die Tafeln stehen dahinter auf der Weide.
 - Rekorde gelten, solange der Raum besteht.
 - Blitzer, Tempozone und Zeitfahrt rechnen auf Client und Server getrennt. Nach einer Korrektur der Vorhersage können Anzeige und Rekord um eine Stelle abweichen.
 
@@ -360,6 +377,36 @@ Fahrten entlang der Straßen ohne Verkehr: Bulli Bay höchstens 107 Calls und 39
 - **Schatten.** Gelände und Straßen werfen keine Schatten. Bäume, Palmen, Leitplanken und Kit-Zellen legen nur nahe oder gröbere Teile in die Schattenkarte (`onBeforeShadow`). Ein eigener Schatten-Pass muss diese Aufrufe erhalten.
 - **Licht.** Die Farben sind als Albedo gewählt (Asphalt 0,08-0,15, trockenes Gras 0,2-0,3) und nicht gegen den warmen Dunst angehoben.
 - **Lücke in der Karte.** Behoben: Die Kanalböschung bei `canal-leap` ist in der gebackenen Oberfläche jetzt Beton.
+
+### 5.7 Licht, Himmel, Nachbearbeitung
+
+Beschrieben in [`docs/world-look.md`](world-look.md) („Licht, Himmel und Nachbearbeitung“), hier Aufbau und Hinweise.
+
+**Prinzip.** Uhrzeit und Luft der Karte sind die einzigen Eingaben. Daraus folgen Sonne, Himmel, Umgebungslicht, Dunst, Belichtung und Lampen, es gibt keine Farbwerte je Karte.
+
+| Datei | Aufgabe |
+| --- | --- |
+| `src/shared/map/daylight.ts` | Uhr aus dem Server-Tick, Sonnenbahn |
+| `render/atmosphere.ts`, `daylight.ts` | Himmel als Tabelle, Belichtung, Dämmerung, blaue Stunde, Mond |
+| `render/sky.ts`, `skyShader.ts`, `environment.ts` | Himmelskuppel mit Wolken, Umgebungsbild in vorberechneten Stufen |
+| `render/look.ts` | gemeinsame Uniforms, Dunst, Tonkurve |
+| `render/shadows.ts` | nahe und ferne Schattenkarte in einer Textur |
+| `render/nightLights.ts`, `kitGlass.ts` | Laternen, Scheinwerfer, Fenster, Schaufenster |
+| `render/post/` | Umgebungsverdeckung, Bloom, Bewegungsunschärfe, Tonkurve; nur Desktop |
+| `assets/carMaterials.ts` | Lack, Chrom, Glas, Lampen der Autos |
+
+**Uhr.** Im Free Roam dauert ein Tag 24 Minuten und ist für alle gleich, weil er am Tick des Raums hängt. Rennen, Party und Menü haben die feste Stunde der Karte.
+
+**Stufen.** Desktop mit allem, Handy ohne Nachbearbeitung und ohne ferne Schattenkarte, Software ohne Lampen und Wolken. „Graphics“ im Einstellungsmenü: Auto, High, Medium (Handy-Stufe), Low ([`docs/ui.md`](ui.md) 7).
+
+**Hinweise für die Integration**
+
+- **Uniforms.** `WORLD_UNIFORMS` ist erweitert, nichts ist umbenannt: `uLamps`, `uNight`, `uShade`, `uSkyLight`, `uSkyShare`, `uGlowDir`, `uFogSpread`. Material, das nicht über `patchWorldMaterial` läuft, bekommt `uSkyShare` nicht und wird in der Dämmerung dunkler als sein Nachbar.
+- **Reihenfolge.** `installGrade`, `patchNightLights` und die Schatten ändern Shader-Bausteine von three. Sie müssen laufen, bevor das erste Material kompiliert wird (`setupLighting`).
+- **Ferne Schatten.** `KeyShadows` findet die Stadt an den Meshnamen `kit-` und `kit-0:`. Es ist der Schatten-Pass von three, `onBeforeShadow` und `onAfterShadow` laufen in beiden Karten. Bäume werfen Schatten bis `SHADOW_REACH` (145 m).
+- **Zweite Kamera.** Dieser Teil zeichnet die Welt aus keiner zweiten Kamera, das Umgebungsbild entsteht allein aus dem Himmel.
+- **Leuchtende Farben.** Emission nur so hell wie nötig: Die Tonkurve bleicht reine, helle Farben, aus Rot wird erst Orange, dann Rosa. Additive Effekte mischen im HDR-Ziel lineares Licht (`#ifdef TONE_MAPPING`, `activePost()`).
+- **Nachtfarben.** Bei Mondlicht verlieren dunkle Flächen Farbe. `BULLI_NIGHT_COLOR` (0 bis 1) sagt, wie viel ein Material behält; Autos behalten drei Viertel.
 
 ### 5.8 Rennen und Bots
 

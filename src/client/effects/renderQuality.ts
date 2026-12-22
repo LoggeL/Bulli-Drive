@@ -1,5 +1,5 @@
 import type { WebGLRenderer } from 'three';
-import { highGraphics, isSafeMode } from '../render/safeMode.js';
+import { highGraphics, isSafeMode, mediumGraphics } from '../render/safeMode.js';
 
 const MIN_PIXEL_RATIO = 0.75;
 const MAX_PIXEL_RATIO = 2;
@@ -48,8 +48,10 @@ export function detectRenderTier(renderer?: WebGLRenderer): RenderTier {
     if (isSafeMode()) return 'software';
     // High picked in the menu: the desktop look on any device (docs/ui.md 7)
     if (highGraphics()) return 'desktop';
+    // Medium: the phones' look, without post-processing
+    if (mediumGraphics()) return 'mobile';
     if (renderer && isSoftwareRendererName(glRendererName(renderer.getContext()))) return 'software';
-    const coarse = typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
+    const coarse = typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
     return coarse ? 'mobile' : 'desktop';
 }
 
@@ -80,16 +82,23 @@ export function glRendererName(gl: WebGLRenderingContext | WebGL2RenderingContex
     return String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER) ?? '');
 }
 
+/** Whether a page gets post-processing (render/post): the desktop tier, unless ?post=0 (or ?post=1 on other tiers). */
+export function wantsPost(tier: RenderTier, search = typeof window === 'undefined' ? '' : window.location.search): boolean {
+    const forced = new URLSearchParams(search).get('post');
+    return forced === '1' || (forced !== '0' && tier === 'desktop');
+}
+
 /**
- * Multisampling for the page's renderer, decided before it exists (its
- * canvas fixes it): not on a CPU rasterizer, where it costs a third of every
- * frame (SwiftShader, measured with the map world; docs/phase-3-design.md
- * A64). A throwaway context tells the rasterizer.
+ * Multisampling for the page's canvas, decided before the renderer exists
+ * (its context fixes it): not on a CPU rasterizer, where it costs a third of
+ * every frame (SwiftShader, measured with the map world;
+ * docs/phase-3-design.md A64), and not with post-processing, whose scene
+ * target has its own samples (render/post). A throwaway context tells the
+ * rasterizer.
  */
 export function wantsAntialias(): boolean {
     if (typeof document === 'undefined') return true;
-    // High picked in the menu: MSAA whatever the device (docs/ui.md 7)
-    if (highGraphics()) return true;
+    if (wantsPost(detectRenderTier())) return false;
     const canvas = document.createElement('canvas');
     const gl = canvas.getContext('webgl2') ?? canvas.getContext('webgl');
     if (!gl) return true;

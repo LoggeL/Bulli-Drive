@@ -38,7 +38,8 @@ describe('drawLampGlow', () => {
         expect(seen.map(glow => Math.sign(glow.x))).toEqual([1, -1]);
         for (const { color, alpha, z } of seen) {
             expect(color[0]).toBeGreaterThan(color[1] * 5);
-            expect(alpha).toBeGreaterThan(0.5);
+            // Clearly seen, yet the paint behind it too
+            expect(alpha).toBeGreaterThan(0.3);
             // In front of the lamp, towards the camera
             expect(z).toBeLessThan(-2.05);
             expect(z).toBeGreaterThan(-2.3);

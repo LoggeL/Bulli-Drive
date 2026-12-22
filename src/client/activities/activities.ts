@@ -1,6 +1,8 @@
 import { COMBO_GAP_TICKS, ComboTracker } from '../../shared/activities/combo.js';
 import type { ActivityDef } from '../../shared/activities/schema.js';
-import { ActivityTracker, compileActivities, type ActivityAttempt, type ActivityResult } from '../../shared/activities/tracker.js';
+import {
+    ActivityTracker, compileActivities, type AbortReason, type ActivityAttempt, type ActivityResult
+} from '../../shared/activities/tracker.js';
 import { heightAt } from '../../shared/map/heightfield.js';
 import type { MapData } from '../../shared/map/mapData.js';
 import { DEFAULT_MAP_ID, isMapId } from '../../shared/map/registry.js';
@@ -13,15 +15,15 @@ import { playCollectSound, playDiscoveryChime } from '../effects/sounds.js';
 import { gameHooks } from '../game/hooks.js';
 import { lightingTier } from '../render/lighting.js';
 import { state } from '../state.js';
+import type { RemotePlayer } from '../types.js';
 import { setRadarLayer } from '../ui/minimap.js';
 import type { LocalVehicle } from '../vehicle/LocalVehicle.js';
-import { ActivityHud } from './hud.js';
+import { ActivityHud, passedBy } from './hud.js';
 import { ActivityMarkers, type MarkerCar } from './markers.js';
-import { activityRadarLayer, radarGoal } from './radar.js';
-import {
-    activitySession, activitySessionChanged, nearestStart, onActivitySession, paintPicker, trackActivity
-} from './session.js';
+import { activityRadarLayer } from './radar.js';
+import { activitySession, activitySessionChanged, onActivitySession, paintPicker, trackActivity } from './session.js';
 import { activityStore, type Gain } from './store.js';
+import { nextTarget } from './target.js';
 
 // The open world activities on the client (docs/sim-v3-design.md, 4): runs
 // the shared rules on the own predicted car after every tick, enters what
@@ -29,11 +31,10 @@ import { activityStore, type Gain } from './store.js';
 // calls (map mounted, room entered, record announced) and the two hooks of
 // game/hooks.ts; outside Free Roam all of it is off.
 
-// How often the next goal is looked for (s), and how far away it may be (m)
+// How often the next goal is looked for (s)
 const TARGET_S = 0.4;
-const TARGET_REACH = 320;
-// A drift zone or a trap passed by without trying is not worth a card
-const PASSED_BY = 0.15;
+// Slower than this (m/s) a car may be turning round: the goal stays the same
+const TURNING_SPEED = 6;
 
 const NO_POSITION = { x: 0, z: 0 };
 
@@ -43,6 +44,12 @@ let markers: ActivityMarkers | null = null;
 let tracker: ActivityTracker | null = null;
 let driving = false;
 let targetWait = 0;
+// What the line under the radar points to
+let aim: ActivityDef | null = null;
+// The room's clock at the last tick, -1: none
+let lastTick = -1;
+// The attempt on screen
+let displayed: ActivityAttempt | null = null;
 const markerCar: MarkerCar = { x: 0, y: 0, z: 0, vx: 0, vz: 0 };
 
 // The cars around the own one, players and traffic
@@ -67,15 +74,22 @@ function announceLevel({ levelUp, unlocks }: Gain): void {
     if (levelUp !== null) hud?.levelUp(levelUp, unlocks);
 }
 
-function onResult({ activity, value, stars, clean }: ActivityResult): void {
-    const gain = activityStore.enter(activitySession.mapId, { activity, value, stars, clean });
-    if (stars > 0 || (activity.kind !== 'driftZone' || value >= activity.stars[0] * PASSED_BY)) {
-        hud?.result(activity, value, stars, clean, gain);
-    }
+function onResult(result: ActivityResult): void {
+    const { activity, value, stars } = result;
+    const gain = activityStore.enter(activitySession.mapId, result);
+    // Someone who has a star here and just drives through needs no card
+    if (stars > 0 || !gain.before?.stars || !passedBy(activity, value)) hud?.result(result, gain);
     if (stars === 3 && gain.better) playDiscoveryChime('coastal');
     else if (stars > 0) playCollectSound();
     if (activitySession.tracked === activity.id && stars > 0) trackActivity(null);
     announceLevel(gain);
+}
+
+// Tells why an attempt is over, if it was on screen. A run whose first gate
+// is still ahead was driven into by chance and goes as quietly as it came
+function onAborted(attempt: ActivityAttempt, reason: AbortReason): void {
+    if (attempt !== displayed || (attempt.activity.kind === 'timeRun' && attempt.gate === 1)) return;
+    hud?.ended(attempt, reason);
 }
 
 function onPickup(kind: 'sign' | 'collectible', id: string): void {
@@ -107,13 +121,17 @@ function tick(vehicle: LocalVehicle): void {
     const on = isDriving(vehicle);
     if (on !== driving) {
         driving = on;
+        lastTick = -1;
+        aim = null;
         tracker.interrupt();
         combo.clear();
         if (!on) hud?.clear();
     }
     if (!on) return;
     const { car } = vehicle;
-    tracker.step(car.state, car.events);
+    const now = vehicle.net?.prediction?.tick ?? -1;
+    tracker.step(car.state, car.events, now >= 0 && lastTick >= 0 ? now - lastTick : 1);
+    lastTick = now;
     gatherOthers(vehicle);
     combo.step(car, others);
 }
@@ -130,43 +148,30 @@ function gatherOthers({ net }: LocalVehicle): void {
     }
 }
 
-/** The nearest unfinished activity ahead, the tracked one from anywhere. */
-function findTarget(x: number, z: number, yaw: number): Parameters<ActivityHud['target']>[0] {
-    const { mapId, data, tracked } = activitySession;
-    let best: ActivityDef | null = null;
-    let bestScore = TARGET_REACH, distance = 0, turn = 0, stars = 0;
-    for (const activity of data.activities) {
-        const won = activityStore.best(mapId, activity)?.stars ?? 0;
-        const own = activity.id === tracked;
-        if (won === 3 && !own) continue;
-        const start = nearestStart(activity, x, z);
-        const dx = start.x - x, dz = start.z - z;
-        const d = Math.hypot(dx, dz);
-        const angle = Math.atan2(dx, dz) - yaw;
-        const rel = Math.atan2(Math.sin(angle), Math.cos(angle));
-        // Behind the car it counts as further away than it is
-        const score = own ? -1 : d * (Math.abs(rel) > Math.PI / 2 ? 2 : 1);
-        if (score >= bestScore) continue;
-        best = activity;
-        bestScore = score;
-        distance = d;
-        turn = rel;
-        stars = won;
-        if (own) break;
-    }
-    return best && { activity: best, stars, distance, turn };
-}
+// The time run the signs show, to notice when the tracker's changes
+let drawnRun: string | null = null;
+let drawnGate = 0;
 
 function syncMarkers(): void {
     const { mapId, data, tracked } = activitySession;
-    const stars = new Map(data.activities.map(activity => [activity.id, activityStore.best(mapId, activity)?.stars ?? 0]));
-    const run = tracker?.attempts.find(attempt => attempt.running && attempt.activity.kind === 'timeRun');
+    const stars = new Map(data.activities.map(activity => [activity.id, starsAt(activity)]));
+    const run = tracker?.run ?? null;
+    drawnRun = run?.activity.id ?? null;
+    drawnGate = run?.gate ?? 0;
     markers?.sync({
         stars: id => stars.get(id) ?? 0, taken: id => activityStore.isTaken(mapId, id), tracked,
         run: run ? { id: run.activity.id, gate: run.gate } : null
     });
-    radarGoal.on = !!run;
-    if (run?.activity.kind === 'timeRun') Object.assign(radarGoal, { x: run.activity.gates[run.gate].x, z: run.activity.gates[run.gate].z });
+}
+
+function starsAt(activity: ActivityDef): number {
+    return activityStore.best(activitySession.mapId, activity)?.stars ?? 0;
+}
+
+/** Where the time run under way goes on, for the radar. */
+function nextGate(): { x: number; z: number } | null {
+    const run = tracker?.run;
+    return run?.activity.kind === 'timeRun' ? run.activity.gates[run.gate] : null;
 }
 
 // Another car starts without the board
@@ -188,9 +193,13 @@ function announceSurfboard(): void {
     tellBoard(paint, on);
 }
 
+const isRunning = (attempt: ActivityAttempt): boolean => attempt.running;
+
 function frame(dt: number): void {
     syncSurfboard();
-    if (!tracker || !activitySession.on || !markers) return;
+    if (!tracker || !activitySession.on) return;
+    const { run } = tracker;
+    if ((run?.activity.id ?? null) !== drawnRun || (run?.gate ?? 0) !== drawnGate) syncMarkers();
     const car = state.bulli?.vehicle?.car.state ?? null;
     if (car) {
         markerCar.x = car.x;
@@ -200,20 +209,20 @@ function frame(dt: number): void {
         markerCar.vz = car.vz;
     }
     const eye = state.camera?.position ?? NO_POSITION;
-    markers.update(dt, eye, driving ? markerCar : null);
+    markers?.update(dt, eye, driving ? markerCar : null);
     if (!driving || !car || !hud) return;
 
     // Of several at once the one with the clock
-    let attempt: ActivityAttempt | null = null;
-    for (const entry of tracker.attempts) {
-        if (entry.running && (!attempt || entry.activity.kind === 'timeRun')) attempt = entry;
-    }
-    hud.attempt(attempt, performance.now());
-    hud.comboFrame(combo, attempt?.activity.kind === 'driftZone', COMBO_GAP_TICKS);
+    displayed = run ?? tracker.attempts.find(isRunning) ?? null;
+    hud.attempt(displayed, performance.now());
+    hud.comboFrame(combo, displayed?.activity.kind === 'driftZone', COMBO_GAP_TICKS);
     targetWait -= dt;
     if (targetWait <= 0) {
         targetWait = TARGET_S;
-        hud.target(findTarget(car.x, car.z, car.yaw));
+        const turning = aim && Math.hypot(car.vx, car.vz) < TURNING_SPEED && starsAt(aim) < 3 ? aim.id : null;
+        const target = nextTarget(activitySession.data.activities, starsAt, activitySession.tracked ?? turning, car.x, car.z, car.yaw);
+        aim = target?.activity ?? null;
+        hud.target(target);
     }
 }
 
@@ -229,12 +238,12 @@ export function mountActivities(next: MapData): void {
         result: onResult,
         sign: sign => onPickup('sign', sign.id),
         collectible: piece => onPickup('collectible', piece.id),
-        started: attempt => { if (attempt.activity.kind === 'timeRun') syncMarkers(); },
-        gate: attempt => { if (attempt.activity.kind === 'timeRun') syncMarkers(); },
-        aborted: attempt => { if (attempt.activity.kind === 'timeRun') syncMarkers(); }
+        aborted: onAborted
     });
     combo.clear();
     driving = false;
+    displayed = null;
+    aim = null;
     Object.assign(activitySession, {
         mapId: isMapId(next.mapId) ? next.mapId : DEFAULT_MAP_ID, data: activities, on: false, records: new Map(), tracked: null
     });
@@ -257,12 +266,18 @@ export function enterActivityRoom(kind: RoomKind, records: readonly ActivityReco
     activitySessionChanged();
 }
 
+const isPlayer = (other: RemotePlayer): boolean => !other.traffic;
+
 /** Somebody has the room's best result now. */
 export function onActivityRecord(playerId: string, { activity, value, stars, name }: ActivityRecord): void {
     const record = { activity, value, stars, name };
+    const before = activitySession.records.get(activity);
     activitySession.records.set(activity, record);
     const def = activitySession.data.activities.find(entry => entry.id === activity);
-    if (def && !state.inMenu) hud?.record(record, def, playerId === state.myId);
+    const own = playerId === state.myId;
+    // Alone in the room every first result would be one
+    const news = !own || (before !== undefined && before.name !== state.myName) || Object.values(state.remotePlayers).some(isPlayer);
+    if (def && news && !state.inMenu) hud?.record(record, def, own);
     activitySessionChanged();
 }
 
@@ -273,7 +288,7 @@ export function initActivities(paint: { current(): PaintId | null; pick(paint: P
     tellBoard = surfboard;
     gameHooks.afterTick.push(tick);
     gameHooks.frame.push(frame);
-    setRadarLayer(activityRadarLayer(() => state.bulli?.group.position ?? NO_POSITION));
+    setRadarLayer(activityRadarLayer(() => state.bulli?.group.position ?? NO_POSITION, nextGate));
     onActivitySession(syncMarkers);
     activityStore.onChange(syncMarkers);
 }

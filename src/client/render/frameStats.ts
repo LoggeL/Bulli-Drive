@@ -29,18 +29,24 @@ function patchShadowMap(renderer: THREE.WebGLRenderer): void {
         const calls = renderer.info.render.calls;
         const triangles = renderer.info.render.triangles;
         render(lights, scene, camera);
-        frameStats.shadowCalls = renderer.info.render.calls - calls;
-        frameStats.shadowTriangles = renderer.info.render.triangles - triangles;
+        // The post-processing passes come through here as well, without lights
+        frameStats.shadowCalls += renderer.info.render.calls - calls;
+        frameStats.shadowTriangles += renderer.info.render.triangles - triangles;
     };
 }
 
-/** Renders one frame with counters that include the shadow pass. */
-export function renderFrame(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera): void {
+/**
+ * Renders one frame with counters that include the shadow pass and, where
+ * `draw` runs more than the scene itself, the post-processing passes.
+ */
+export function renderFrame(
+    renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, draw = () => renderer.render(scene, camera)
+): void {
     patchShadowMap(renderer);
     // A restored context comes with a fresh info object (autoReset on again)
     renderer.info.autoReset = false;
     renderer.info.reset();
     frameStats.shadowCalls = 0;
     frameStats.shadowTriangles = 0;
-    renderer.render(scene, camera);
+    draw();
 }

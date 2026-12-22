@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { state } from './state.js';
-import { focusLightingOn, lightingTier, whenSkyReady } from './render/lighting.js';
+import { focusLightingOn, lightingTier, setTimeOfDay, timeOfDay, whenSkyReady } from './render/lighting.js';
 import { textureStats, whenWorldTexturesLoaded } from './world/textures.js';
 import { frameStats } from './render/frameStats.js';
 import { models } from './assets/gameModels.js';
@@ -513,6 +513,7 @@ function patchRenderForCameraOverride(): void {
     renderPatched = true;
     const renderer = state.renderer;
     const render = renderer.render.bind(renderer);
+    let gameDrawn = false;
     renderer.render = (scene, camera) => {
         const pose = cameraOverride;
         if (pose && camera === state.camera) {
@@ -538,7 +539,12 @@ function patchRenderForCameraOverride(): void {
             refreshCarLods(state.camera);
         }
         render(scene, camera);
-        if (meanColorWaiters.length && camera === state.camera && renderer.getRenderTarget() === null) {
+        // With post-processing the scene goes into a target and the last pass
+        // onto the canvas (render/post/pipeline.ts)
+        if (camera === state.camera) gameDrawn = true;
+        if (gameDrawn && renderer.getRenderTarget() === null) gameDrawn = false;
+        else return;
+        if (meanColorWaiters.length) {
             const rgb = drawnMeanColor(renderer);
             for (const resolve of meanColorWaiters.splice(0)) resolve(rgb);
         }
@@ -730,6 +736,9 @@ export function installE2EHook(): void {
             await whenPalmImpostorsReady();
             return worldInfo();
         },
+        // Holds the time of day (0..24, shared/map/daylight.ts); null: the room's
+        setTimeOfDay,
+        timeOfDay,
         // Palms farther than `meters` from the camera become impostors (null:
         // the tier's distance), to look at the impostors up close
         setPalmImpostorDistance(meters: number | null): void {

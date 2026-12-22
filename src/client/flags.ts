@@ -51,6 +51,15 @@ export function isLoadDebugEnabled(search: string): boolean {
     return new URLSearchParams(search).getAll('debug').flatMap(value => value.split(',')).includes('load');
 }
 
+// ?time=18.5 holds the time of day at that hour of the sundial (0..24: 6
+// sunrise, 12 noon, 18 sunset; shared/map/daylight.ts), for screenshots and
+// for looking at a map in one light. Looks only.
+export function heldTimeOfDay(search: string): number | null {
+    const value = queryFlag('time', search);
+    const hour = Number(value);
+    return value !== null && value !== '' && Number.isFinite(hour) && hour >= 0 && hour < 24 ? hour : null;
+}
+
 export const SANDBOX = isSandbox(pageSearch());
 export const LOAD_DEBUG = isLoadDebugEnabled(pageSearch());
 export const TUNE_REQUESTED = isTuneRequested(pageSearch());

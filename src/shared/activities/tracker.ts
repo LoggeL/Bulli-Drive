@@ -10,9 +10,11 @@ import type { StepEvents, VehicleState } from '../sim/types.js';
 import { crossGate } from '../race/gates.js';
 import type { GateDef } from '../race/types.js';
 import {
-    chainFactor, COLLECT_REACH, CORRIDOR_SLACK, DRIFT_CHAIN_GAP_TICKS, driftPoints, FLIGHT_MIN_TICKS,
-    LANDING_SLIP_MAX, LANDING_TICKS, onGround, overturned, PICKUP_HEIGHT, roundResult, RUN_GRACE_TICKS, RUN_SPEED_MIN,
-    RUN_STRAY, SIGN_REACH, slipAngle, starsFor, TELEPORT_STEP, WALL_BREAK, type Stars
+    chainFactor, COLLECT_REACH, CORRIDOR_SLACK, DRIFT_CHAIN_GAP_TICKS, DRIFT_OUTSIDE_FAR, DRIFT_OUTSIDE_TICKS,
+    driftPoints, FLIGHT_MIN_TICKS,
+    LANDING_SLIP_MAX, LANDING_TICKS, onGround, overturned, PICKUP_HEIGHT, roundResult, RUN_AWAY, RUN_GRACE_TICKS,
+    RUN_LATE_TICKS, RUN_QUIET_TICKS, RUN_SPEED_MIN, SIGN_REACH, slipAngle, starsFor, TELEPORT_STEP, unfinishedDrift,
+    WALL_BREAK, type Stars
 } from './rules.js';
 import type {
     ActivityDef, CollectibleDef, DriftZoneDef, MapActivities, SmashSignDef, SpeedTrapDef, SpeedZoneDef, StuntJumpDef,
@@ -27,7 +29,7 @@ interface Reach { x: number; z: number; r2: number }
 interface CompiledTrap { def: SpeedTrapDef; reach: Reach; gate: GateDef; back: GateDef }
 interface CompiledZone { def: SpeedZoneDef | DriftZoneDef; reach: Reach; line: ZoneLine; limitTicks: number }
 interface CompiledJump { def: StuntJumpDef; reach: Reach; sin: number; cos: number }
-interface CompiledRun { def: TimeRunDef; reach: Reach; gates: GateDef[]; stray2: Float64Array; limitTicks: number; loop: boolean }
+interface CompiledRun { def: TimeRunDef; reach: Reach; gates: GateDef[]; limitTicks: number; loop: boolean }
 interface CompiledPickup<T> { def: T; x: number; y: number; z: number }
 
 export interface CompiledActivities {
@@ -82,15 +84,10 @@ export function compileActivities(map: MapActivities, groundAt: (x: number, z: n
                 break;
             case 'timeRun': {
                 const gates = def.gates.map(g => gateDef(g));
-                // How far from gate i a car may be on the way to it
-                const stray2 = new Float64Array(gates.length);
-                for (let i = 1; i < gates.length; i++) {
-                    stray2[i] = (Math.hypot(gates[i].x - gates[i - 1].x, gates[i].z - gates[i - 1].z) + RUN_STRAY) ** 2;
-                }
                 const last = gates[gates.length - 1];
                 runs.push({
-                    def, gates, stray2, loop: Math.hypot(last.x - gates[0].x, last.z - gates[0].z) < LOOP_ENDS, reach: reachOf([[gates[0].x, gates[0].z]], gates[0].width / 2),
-                    limitTicks: Math.ceil(def.stars[0] * 2 * SIM_HZ) + RUN_GRACE_TICKS
+                    def, gates, loop: Math.hypot(last.x - gates[0].x, last.z - gates[0].z) < LOOP_ENDS, reach: reachOf([[gates[0].x, gates[0].z]], gates[0].width / 2),
+                    limitTicks: Math.ceil(def.stars[0] * SIM_HZ) + RUN_LATE_TICKS
                 });
                 break;
             }
@@ -112,6 +109,8 @@ export interface ActivityResult {
     stars: Stars;
     /** A jump that ended in a crash earns no stars */
     clean: boolean;
+    /** Why a drift zone ended early, when its points still earned the first star */
+    ended?: AbortReason;
 }
 
 export type AbortReason = 'left' | 'timeout' | 'reset';
@@ -129,6 +128,8 @@ export interface ActivityAttempt {
     chain: number;
     /** Next gate of a time run */
     gate: number;
+    /** Drift zone: how long the car is off the road already, 0 on it */
+    outside: number;
 }
 
 export interface ActivityListener {
@@ -152,16 +153,25 @@ interface Attempt extends ActivityAttempt {
     position: ZonePosition;
     chainTicks: number;
     gapTicks: number;
+    /** Time run: the least distance (m) to the next gate so far, and the ticks since then */
+    nearest: number;
+    quietTicks: number;
 }
 
 function createAttempt(activity: ActivityDef): Attempt {
     return {
-        activity, running: false, ticks: 0, progress: 0, value: 0, chain: 0, gate: 0, startAt: 0, back: false,
-        position: { segment: 0, s: 0, distance: 0 }, chainTicks: 0, gapTicks: 0
+        activity, running: false, ticks: 0, progress: 0, value: 0, chain: 0, gate: 0, outside: 0, startAt: 0, back: false,
+        position: { segment: 0, s: 0, distance: 0 }, chainTicks: 0, gapTicks: 0,
+        nearest: Infinity, quietTicks: 0
     };
 }
 
 const KMH = 3.6;
+
+/** Drift points so far, the running chain included. */
+function driftTotal(attempt: Readonly<Pick<Attempt, 'value' | 'chain' | 'chainTicks'>>): number {
+    return attempt.value + attempt.chain * chainFactor(attempt.chainTicks);
+}
 
 export class ActivityTracker {
     /** One per zone and time run, running or not. */
@@ -170,6 +180,8 @@ export class ActivityTracker {
     private readonly listener: ActivityListener;
     private readonly zoneAttempts: Attempt[];
     private readonly runAttempts: Attempt[];
+    // The time run under way (-1: none), at most one
+    private runIndex = -1;
     private readonly takenSigns: Uint8Array;
     private readonly takenCollectibles: Uint8Array;
 
@@ -198,6 +210,11 @@ export class ActivityTracker {
         this.takenCollectibles = new Uint8Array(map.collectibles.length);
     }
 
+    /** The time run under way: the one that display, signs and radar show. */
+    get run(): ActivityAttempt | null {
+        return this.runIndex < 0 ? null : this.runAttempts[this.runIndex];
+    }
+
     /** A sign or collectible this player already has is not reported again. */
     markTaken(isTaken: (id: string) => boolean): void {
         this.map.signs.forEach((sign, i) => { this.takenSigns[i] = isTaken(sign.def.id) ? 1 : 0; });
@@ -210,11 +227,15 @@ export class ActivityTracker {
         this.flightJump = this.landingJump = -1;
         this.landingTicks = 0;
         for (const attempt of this.zoneAttempts) if (attempt.running) this.abort(attempt, 'reset');
-        for (const attempt of this.runAttempts) if (attempt.running) this.abort(attempt, 'reset');
+        if (this.runIndex >= 0) this.abortRun('reset');
     }
 
-    /** Once per sim tick, with the car's state and events after it. */
-    step(state: Readonly<VehicleState>, events: Readonly<StepEvents>): void {
+    /**
+     * Once per sim tick, with the car's state and events after it. `ticks`:
+     * how far the room's clock went since the last call, more than one when
+     * the client had to skip some, so both sides time the same.
+     */
+    step(state: Readonly<VehicleState>, events: Readonly<StepEvents>, ticks = 1): void {
         const x = state.x, z = state.z;
         const dx = x - this.lastX, dz = z - this.lastZ;
         if (events.reset || (this.primed && dx * dx + dz * dz > TELEPORT_STEP * TELEPORT_STEP)) this.interrupt();
@@ -226,8 +247,8 @@ export class ActivityTracker {
             return;
         }
         this.stepTraps(state);
-        this.stepZones(state, events);
-        this.stepRuns(state);
+        this.stepZones(state, events, ticks);
+        this.stepRuns(state, ticks);
         this.stepFlight(state, events);
         this.stepPickups(state);
         this.lastX = x;
@@ -252,6 +273,7 @@ export class ActivityTracker {
         attempt.value = 0;
         attempt.chain = 0;
         attempt.gate = 1;
+        attempt.outside = 0;
         attempt.startAt = t;
         attempt.back = back;
         attempt.chainTicks = 0;
@@ -279,11 +301,11 @@ export class ActivityTracker {
 
     // ---- Speed and drift zones ----
 
-    private stepZones(state: Readonly<VehicleState>, events: Readonly<StepEvents>): void {
+    private stepZones(state: Readonly<VehicleState>, events: Readonly<StepEvents>, ticks: number): void {
         const zones = this.map.zones;
         for (let i = 0; i < zones.length; i++) {
             const attempt = this.zoneAttempts[i];
-            if (attempt.running) this.stepZone(zones[i], attempt, state, events);
+            if (attempt.running) this.stepZone(zones[i], attempt, state, events, ticks);
             else if (this.near(zones[i].reach, state)) this.enterZone(zones[i], attempt, state);
         }
     }
@@ -298,30 +320,45 @@ export class ActivityTracker {
         this.begin(attempt, t, back);
     }
 
-    private stepZone(zone: CompiledZone, attempt: Attempt, state: Readonly<VehicleState>, events: Readonly<StepEvents>): void {
+    private stepZone(zone: CompiledZone, attempt: Attempt, state: Readonly<VehicleState>, events: Readonly<StepEvents>, ticks: number): void {
         const { line } = zone;
         const x0 = this.lastX, z0 = this.lastZ;
-        attempt.ticks++;
+        attempt.ticks += ticks;
         followZone(line, state.x, state.z, attempt.position);
         attempt.progress = attempt.back ? 1 - attempt.position.s / line.length : attempt.position.s / line.length;
         const drift = zone.def.kind === 'driftZone';
+        const beyond = attempt.position.distance - line.halfWidth - CORRIDOR_SLACK;
+        attempt.outside = beyond > 0 ? attempt.outside + ticks : 0;
         if (drift) this.stepDrift(attempt, state, events);
 
         const done = crossGate(attempt.back ? line.startBack : line.end, x0, z0, state.x, state.z);
         // Half way at least: the two ends of a hairpin can lie side by side
         if (done >= 0 && attempt.progress > 0.5) {
             attempt.running = false;
-            if (drift) this.report(zone.def, attempt.value + attempt.chain * chainFactor(attempt.chainTicks));
+            if (drift) this.report(zone.def, driftTotal(attempt));
             else this.report(zone.def, line.length / this.seconds(attempt, done) * KMH);
             return;
         }
         if (!drift) {
-            const seconds = attempt.ticks / SIM_HZ;
-            attempt.value = attempt.progress * line.length / seconds * KMH;
+            attempt.value = attempt.progress * line.length / Math.max(1, attempt.ticks) * SIM_HZ * KMH;
         }
-        const turned = crossGate(attempt.back ? line.end : line.startBack, x0, z0, state.x, state.z) >= 0;
-        if (turned || attempt.position.distance > line.halfWidth + CORRIDOR_SLACK) this.abort(attempt, 'left');
-        else if (attempt.ticks > zone.limitTicks) this.abort(attempt, 'timeout');
+        // Out over the line it came in: only near it, for the same reason
+        const turned = attempt.progress < 0.5 && crossGate(attempt.back ? line.end : line.startBack, x0, z0, state.x, state.z) >= 0;
+        const gone = beyond > (drift ? DRIFT_OUTSIDE_FAR : 0) || attempt.outside > DRIFT_OUTSIDE_TICKS;
+        if (turned || gone) this.endZone(attempt, 'left');
+        else if (attempt.ticks > zone.limitTicks) this.endZone(attempt, 'timeout');
+    }
+
+    // Short of the finish: a good slide is worth its first star all the same
+    private endZone(attempt: Attempt, reason: AbortReason): void {
+        const { activity } = attempt;
+        const value = activity.kind === 'driftZone' ? unfinishedDrift(driftTotal(attempt), activity.stars) : 0;
+        if (value === 0) {
+            this.abort(attempt, reason);
+            return;
+        }
+        attempt.running = false;
+        this.listener.result({ activity, value, stars: starsFor(activity.kind, value, activity.stars), clean: true, ended: reason });
     }
 
     // Points collect in the chain while the car slides; a pause banks them,
@@ -333,7 +370,7 @@ export class ActivityTracker {
             attempt.chainTicks = attempt.gapTicks = 0;
             return;
         }
-        const points = driftPoints(state);
+        const points = attempt.outside > 0 ? 0 : driftPoints(state);
         if (points > 0) {
             attempt.chain += points;
             attempt.chainTicks++;
@@ -352,41 +389,75 @@ export class ActivityTracker {
 
     // ---- Time runs ----
 
-    private stepRuns(state: Readonly<VehicleState>): void {
-        const runs = this.map.runs;
+    // One at a time: while the car follows a run, it drives through the
+    // starts of the others as if they were not there
+    private stepRuns(state: Readonly<VehicleState>, ticks: number): void {
+        const { runs } = this.map;
+        const before = this.runIndex;
+        if (before >= 0) {
+            this.stepRun(runs[before], this.runAttempts[before], state, ticks);
+            if (this.runIndex >= 0) {
+                this.restartRun(runs[before], this.runAttempts[before], state);
+                return;
+            }
+        }
         for (let i = 0; i < runs.length; i++) {
-            const run = runs[i], attempt = this.runAttempts[i];
-            if (attempt.running && this.stepRun(run, attempt, state)) continue;
-            if (!this.near(run.reach, state)) continue;
-            // Through the start again: the clock starts over, but not for the
-            // car that comes round to finish its lap
-            if (attempt.running && run.loop && attempt.gate === run.gates.length - 1) continue;
-            const t = crossGate(run.gates[0], this.lastX, this.lastZ, state.x, state.z);
-            if (t >= 0) this.begin(attempt, t, false);
+            // Not the one that ended right now: the finish of a lap is no new start
+            if (i !== before && this.startRun(i, state)) return;
         }
     }
 
-    /** True when the run ended in this tick. */
-    private stepRun(run: CompiledRun, attempt: Attempt, state: Readonly<VehicleState>): boolean {
+    private startRun(index: number, state: Readonly<VehicleState>): boolean {
+        const run = this.map.runs[index];
+        if (!this.near(run.reach, state)) return false;
+        const t = crossGate(run.gates[0], this.lastX, this.lastZ, state.x, state.z);
+        if (t < 0) return false;
+        const attempt = this.runAttempts[index];
+        attempt.nearest = Infinity;
+        attempt.quietTicks = 0;
+        this.runIndex = index;
+        this.begin(attempt, t, false);
+        return true;
+    }
+
+    // Through its own start again: the clock starts over, but not for the
+    // car that comes round to finish its lap
+    private restartRun(run: CompiledRun, attempt: Attempt, state: Readonly<VehicleState>): void {
+        if (!run.loop || attempt.gate < run.gates.length - 1) this.startRun(this.runIndex, state);
+    }
+
+    private stepRun(run: CompiledRun, attempt: Attempt, state: Readonly<VehicleState>, ticks: number): void {
         const gate = run.gates[attempt.gate];
-        attempt.ticks++;
+        attempt.ticks += ticks;
         attempt.value = this.seconds(attempt, 1);
         const t = crossGate(gate, this.lastX, this.lastZ, state.x, state.z);
         if (t >= 0) {
             attempt.gate++;
             attempt.progress = attempt.gate / run.gates.length;
+            attempt.nearest = Infinity;
+            attempt.quietTicks = 0;
             if (attempt.gate < run.gates.length) {
                 this.listener.gate?.(attempt);
-                return false;
+                return;
             }
             attempt.running = false;
+            this.runIndex = -1;
             this.report(run.def, this.seconds(attempt, t));
-            return true;
+            return;
         }
-        const dx = state.x - gate.x, dz = state.z - gate.z;
-        if (dx * dx + dz * dz > run.stray2[attempt.gate]) this.abort(attempt, 'left');
-        else if (attempt.ticks > run.limitTicks) this.abort(attempt, 'timeout');
-        return !attempt.running;
+        const distance = Math.hypot(state.x - gate.x, state.z - gate.z);
+        if (distance < attempt.nearest) {
+            attempt.nearest = distance;
+            attempt.quietTicks = 0;
+        } else attempt.quietTicks += ticks;
+        if (distance > attempt.nearest + RUN_AWAY || attempt.quietTicks > RUN_QUIET_TICKS) this.abortRun('left');
+        else if (attempt.ticks > run.limitTicks) this.abortRun('timeout');
+    }
+
+    private abortRun(reason: AbortReason): void {
+        const attempt = this.runAttempts[this.runIndex];
+        this.runIndex = -1;
+        this.abort(attempt, reason);
     }
 
     // ---- Jumps ----

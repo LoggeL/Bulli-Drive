@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { FurnitureKind } from '../../shared/map/furniture.js';
+import type { Furniture, FurnitureKind } from '../../shared/map/furniture.js';
 import { tube } from './batch.js';
 import { FINISH, PropBatch } from './furniture.js';
 
@@ -73,7 +73,14 @@ function lampGeometry(P: PropBatch, low: boolean): void {
 // One three-aspect signal head facing -z, centered at (x, y, z)
 function signalHead(P: PropBatch, x: number, y: number, z: number, low: boolean, backplate: boolean): void {
     P.box(0.34, 0.98, 0.26, x, y, z, FINISH.signalBody);
-    if (backplate) P.box(0.62, 1.2, 0.025, x, y, z + 0.14, FINISH.blackPlastic);
+    if (backplate) {
+        // Louvred plate with the reflective yellow rim of newer signals: from
+        // both sides it reads as a signal, not as a black hole in the sky
+        P.box(0.62, 1.2, 0.025, x, y, z + 0.14, FINISH.signalPlate);
+        for (const [w, h, dx, dy] of [[0.62, 0.05, 0, 0.575], [0.62, 0.05, 0, -0.575], [0.05, 1.1, 0.285, 0], [0.05, 1.1, -0.285, 0]] as const) {
+            P.box(w, h, 0.034, x + dx, y + dy, z + 0.14, FINISH.signalRim);
+        }
+    }
     const lenses = [FINISH.lensRed, FINISH.lensYellow, FINISH.lensGreen];
     for (let i = 0; i < 3; i++) {
         const ly = y + 0.31 - i * 0.31;
@@ -195,7 +202,14 @@ function farGeometry(P: PropBatch, kind: FurnitureKind): void {
     } else if (kind === 'signal') {
         P.box(0.26, 7.4, 0.26, 0, 3.7, 0, FINISH.galvanized);
         P.box(7.0, 0.2, 0.2, 3.6, 6.2, 0, FINISH.galvanized);
-        for (const x of [3.6, 6.4]) P.box(0.34, 0.98, 0.26, x, 5.55, 0, FINISH.signalBody);
+        const lenses = [FINISH.lensRed, FINISH.lensYellow, FINISH.lensGreen];
+        for (const x of [3.6, 6.4]) {
+            P.box(0.34, 0.98, 0.26, x, 5.55, 0, FINISH.signalBody);
+            // The light that is on is what one looks for from afar
+            for (let i = 0; i < 3; i++) {
+                P.add(new THREE.PlaneGeometry(0.24, 0.24).rotateY(Math.PI).translate(x, 5.86 - i * 0.31, -0.14), lenses[i]);
+            }
+        }
     } else if (kind === 'hydrant') {
         P.box(0.26, 0.7, 0.26, 0, 0.35, 0, FINISH.hydrant);
     } else if (kind === 'trashCan') {
@@ -204,6 +218,17 @@ function farGeometry(P: PropBatch, kind: FurnitureKind): void {
         P.box(2.0, 0.08, 0.45, 0, 0.44, 0, FINISH.wood);
         P.box(2.0, 0.36, 0.06, 0, 0.7, -0.26, FINISH.wood);
     }
+}
+
+// Where the light comes from, in object space: the globe at the end of the
+// swan neck, the cobra head on the signal's davit arm
+const LANTERNS: Partial<Record<FurnitureKind, { x: number; y: number }>> = { lamp: { x: 1.05, y: 4.78 }, signal: { x: 2.68, y: 7.6 } };
+
+/** The lantern of a street light or signal pole standing at height `ground`; null for the rest. */
+export function lanternOf(piece: Furniture, ground: number): { x: number; y: number; z: number; height: number } | null {
+    const lantern = LANTERNS[piece.kind];
+    // Local +x is (uz, -ux)
+    return lantern ? { x: piece.x + lantern.x * piece.uz, y: ground + lantern.y, z: piece.z - lantern.x * piece.ux, height: lantern.y } : null;
 }
 
 /**

@@ -9,8 +9,9 @@ import type { MapData } from '../../src/shared/map/mapData.js';
 import { nearestRoad } from '../../src/shared/map/roadNetwork.js';
 import { insideBoostPad, insideRamp } from '../../src/shared/world/colliders.js';
 import { clearance } from '../../src/shared/activities/clearance.js';
+import { RUN_DETOUR } from '../../src/shared/activities/rules.js';
 import { groundProblem, wayToRoad } from './ground.js';
-import { roadWay } from './routes.js';
+import { roadWay, type Way } from './routes.js';
 
 // A gate or trap stands across a road: turned from it by at most this
 const YAW_TOLERANCE = 25 * Math.PI / 180;
@@ -60,6 +61,17 @@ function checkPath(map: MapData, path: readonly (readonly [number, number])[], b
     return null;
 }
 
+/** The farthest (m) the way leads away from the gate at its end, from where it was closest so far. */
+function detour(way: Way, gate: { x: number; z: number }): number {
+    let nearest = Infinity, away = 0;
+    for (const [x, z] of way) {
+        const distance = Math.hypot(x - gate.x, z - gate.z);
+        nearest = Math.min(nearest, distance);
+        away = Math.max(away, distance - nearest);
+    }
+    return away;
+}
+
 function checkActivity(map: MapData, activity: ActivityDef): string | null {
     switch (activity.kind) {
         case 'speedTrap': return checkGate(map, activity.x, activity.z, activity.yaw);
@@ -80,6 +92,8 @@ function checkActivity(map: MapData, activity: ActivityDef): string | null {
                 if (!way) return `no road from gate ${i} to gate ${i + 1}`;
                 const blocked = checkPath(map, way, false);
                 if (blocked) return `on the way to gate ${i + 1}: ${blocked}`;
+                const away = detour(way, gate);
+                if (away > RUN_DETOUR) return `the road leads ${away.toFixed(0)} m away from gate ${i + 1}: it needs one more on the way`;
             }
             return null;
         }

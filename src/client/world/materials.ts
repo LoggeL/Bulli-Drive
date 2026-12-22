@@ -51,6 +51,8 @@ interface PatchOptions {
     rough?: string;
     // Code after normal_fragment_maps (normal, view space)
     normal?: string;
+    // Code after the lights, before the ambient occlusion (reflectedLight)
+    light?: string;
     // Extra declarations and uniforms
     decl?: string;
     uniforms?: Record<string, THREE.IUniform>;
@@ -118,7 +120,14 @@ const SURFACE_COLOR = /* glsl */`
 		float lit = phase < 16.0 ? 2.0 : ( phase < 19.5 ? 1.0 : 0.0 );
 		signalLit = 1.0 - step( 0.5, abs( lamp - lit ) );
 		// A dark lens is tinted glass, a lit one glows
-		diffuseColor.rgb *= mix( 0.12, 1.0, signalLit );
+		diffuseColor.rgb *= mix( 0.06, 1.0, signalLit );
+	}`;
+// Signals and lamps hang where the chase camera flies: what comes that close
+// thins out instead of blocking the view (their shadows stay)
+const SURFACE_CLEAR = /* glsl */`
+	{
+		float clearance = smoothstep( 3.2, 6.5, length( vViewPosition ) );
+		if ( clearance < 1.0 && clearance <= fract( 52.9829189 * fract( dot( gl_FragCoord.xy, vec2( 0.06711056, 0.00583715 ) ) ) ) ) discard;
 	}`;
 const SURFACE_ROUGH = /* glsl */`
 	{
@@ -126,7 +135,9 @@ const SURFACE_ROUGH = /* glsl */`
 		roughnessFactor = clamp( vSurface.x * ( 0.8 + 0.4 * n ), 0.04, 1.0 );
 	}`;
 const SURFACE_METAL = 'metalnessFactor = vSurface.y;';
-const SURFACE_EMISSIVE = 'totalEmissiveRadiance += diffuseColor.rgb * vSurface.z * signalLit;';
+// Lanterns come on at dusk (uLamps); the signals are dimmed a little at night,
+// as real ones are
+const SURFACE_EMISSIVE = 'totalEmissiveRadiance += diffuseColor.rgb * vSurface.z * signalLit * mix( 1.0, vSurface.w > 0.5 ? 0.75 : 13.0, uLamps );';
 
 // Foliage cards (PatchOptions.cardMask). z of vCardUv: a random number per
 // instance, so the far crowns do not all share one outline.
@@ -226,6 +237,8 @@ export function patchWorldMaterial<T extends THREE.Material>(material: T, option
 #define BULLI_HAS_SUN_DIR
 uniform vec3 uSunDir;
 uniform vec3 uSunColor;
+uniform vec3 uSkyLight;
+uniform float uLamps;
 uniform sampler2D uNoise;
 uniform float uTime;
 varying vec3 vWPos;
@@ -235,12 +248,13 @@ ${options.decl ?? ''}`);
         f = f.replace('#include <envmap_common_pars_fragment>', /* glsl */`#include <envmap_common_pars_fragment>
 #ifdef USE_ENVMAP
 uniform float bulliEnvMapIntensity;
-#define envMapIntensity bulliEnvMapIntensity
+uniform float uSkyShare;
+#define envMapIntensity max( bulliEnvMapIntensity, uSkyShare )
 #endif`);
         const colorBlocks: string[] = [];
         if (options.macro) colorBlocks.push(MACRO(options.macro, options.macroScale ?? 60));
         if (options.baseAO) colorBlocks.push(`diffuseColor.rgb *= mix( ${options.baseAO.toFixed(2)}, 1.0, smoothstep( 0.1, 1.4, vWPos.y ) );`);
-        if (options.surface) colorBlocks.push(SURFACE_COLOR);
+        if (options.surface) colorBlocks.push(SURFACE_CLEAR, SURFACE_COLOR);
         if (options.color) colorBlocks.push(options.color);
         const colorFragment = options.tintMask
             ? /* glsl */`
@@ -256,6 +270,7 @@ uniform float bulliEnvMapIntensity;
         f = f.replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n' + rough);
         f = f.replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n' + metal);
         f = f.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n' + emissive);
+        if (options.light) f = f.replace('#include <aomap_fragment>', options.light + '\n\t#include <aomap_fragment>');
         if (options.normal) f = f.replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' + options.normal);
         if (options.cardMask) {
             f = f.replace('#include <normal_fragment_begin>', CARD_NORMAL);
