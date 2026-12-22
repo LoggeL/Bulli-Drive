@@ -5,14 +5,17 @@
 // tangent, the reset puts cars onto it and the minimap draws it.
 
 import { SIM_TUNING } from '../sim/constants.js';
-import { isPaved } from '../map/types.js';
-import type { VehicleParams } from '../sim/types.js';
-import { surfaceGrip } from '../sim/vehicle.js';
+import { isPaved, SURFACE } from '../map/types.js';
+import { bendSpeed, brakeLimit, driveLimit, fullThrottleGear, lateralLimit, type LimitParams } from '../sim/limits.js';
 import { roundCorners, samplePath, type Polyline } from './geometry.js';
 import {
     CREST_FLIGHT_TIME, CREST_LIFT_MARGIN, CREST_MAX_TURN, CREST_WINDOW, LINE_BRAKE_MARGIN, LINE_GRIP_MARGIN, LINE_STEP
 } from './rules.js';
 import type { TrackDef } from './types.js';
+
+// The backward pass counts on at least this much braking (m/s²): on the
+// limit of a bend, or on ice down a hill, the formula would give none
+const MIN_DECEL = 0.5;
 
 export function buildRacingLine(track: TrackDef): Polyline {
     const path = roundCorners(track.centerline, track.kind === 'circuit', track.lineOptions.radius);
@@ -32,39 +35,69 @@ export function racingLine(track: TrackDef): Polyline {
 }
 
 /**
- * Target speed at every point of the line for one car class:
- * v = min(vtop, sqrt(μ_eff · g / |κ|)) with μ_eff = 0.85 · gripFront times
- * the grip of the surface under the point (when the line's surfaces are
- * known, docs/phase-3-design.md, 8.1; on unpaved ones times unpavedGrip,
- * a bot's own margin). With the terrain heights under the line, a crest
- * the car would leave the ground over while the line turns during the
- * flight is taken below lift-off (crestLimits). Then a backward pass so
- * the car can brake down to every later point with 0.8 · brakeDecel. A
- * closed line wraps (two passes round).
+ * Target speed at every point of the line for one car class
+ * (docs/sim-v3-design.md, 5.8): the speed at which the bend asks for
+ * LINE_GRIP_MARGIN of the grip the car holds in a steady bend on the
+ * surface under the point (sim/limits.ts; on unpaved ones times
+ * unpavedGrip, a bot's own margin), at most vtop. With the terrain heights
+ * under the line, a crest the car would leave the ground over while the
+ * line turns during the flight is taken below lift-off (crestLimits). Then
+ * a backward pass so the car can brake down to every later point with
+ * LINE_BRAKE_MARGIN of what brakes, tyres, air and slope give there, less
+ * what the bend already takes of the tyres. A closed line wraps (two
+ * passes round).
  */
-export function speedProfile(line: Polyline, params: VehicleParams, surfaces: Uint8Array | null = null, unpavedGrip = 1,
+export function speedProfile(line: Polyline, params: LimitParams, surfaces: Uint8Array | null = null, unpavedGrip = 1,
     heights: Float64Array | null = null): Float64Array {
     const pts = line.points;
     const n = pts.length;
     const v = new Float64Array(n);
-    const lateral = LINE_GRIP_MARGIN * params.gripFront * SIM_TUNING.G_TIRE;
+    const surface = (i: number) => surfaces ? surfaces[i] : SURFACE.asphalt;
     for (let i = 0; i < n; i++) {
-        const k = Math.abs(pts[i].curvature);
-        const grip = surfaces ? lateral * surfaceGrip(surfaces[i], params) * (isPaved(surfaces[i]) ? 1 : unpavedGrip) : lateral;
-        v[i] = k > 0 ? Math.min(params.topSpeed, Math.sqrt(grip / k)) : params.topSpeed;
+        v[i] = bendSpeed(params, surface(i), pts[i].curvature, LINE_GRIP_MARGIN * (isPaved(surface(i)) ? 1 : unpavedGrip));
     }
     if (heights) crestLimits(line, heights, v);
-    const decel2 = 2 * LINE_BRAKE_MARGIN * params.brakeDecel;
     const gap = (i: number) => (i + 1 < n ? pts[i + 1].s : line.length) - pts[i].s;
     const rounds = line.closed ? 2 : 1;
     for (let round = 0; round < rounds; round++) {
         for (let i = n - 2 + (line.closed ? 1 : 0); i >= 0; i--) {
-            const next = v[(i + 1) % n];
-            const reachable = Math.sqrt(next * next + decel2 * gap(i));
+            const j = (i + 1) % n;
+            const next = v[j];
+            if (next >= v[i]) continue;
+            const ds = gap(i);
+            const grade = heights ? (heights[j] - heights[i]) / ds : 0;
+            const side = next * next * Math.abs(pts[i].curvature) / lateralLimit(params, surface(i), next);
+            const decel = Math.max(MIN_DECEL, LINE_BRAKE_MARGIN * brakeLimit(params, surface(i), next, grade) * Math.sqrt(Math.max(0, 1 - side * side)));
+            const reachable = Math.sqrt(next * next + 2 * decel * ds);
             if (reachable < v[i]) v[i] = reachable;
         }
     }
     return v;
+}
+
+/**
+ * How long a car takes for the line at `scale` of a speed profile (s): a
+ * sprint from standing, a circuit one flying lap. Full throttle up to the
+ * profile, which already holds the braking.
+ */
+export function profileTime(line: Polyline, params: LimitParams, profile: Float64Array, scale = 1,
+    surfaces: Uint8Array | null = null, heights: Float64Array | null = null): number {
+    const pts = line.points;
+    const n = pts.length;
+    let v = 0, gear = 1, time = 0;
+    for (let round = line.closed ? 0 : 1; round < 2; round++) {
+        time = 0;
+        for (let i = 0; i < (line.closed ? n : n - 1); i++) {
+            const j = (i + 1) % n;
+            const ds = (j > 0 ? pts[j].s : line.length) - pts[i].s;
+            gear = fullThrottleGear(params, v, gear);
+            const a = driveLimit(params, surfaces ? surfaces[i] : SURFACE.asphalt, v, heights ? (heights[j] - heights[i]) / ds : 0, gear);
+            const next = Math.max(1, Math.min(profile[j] * scale, Math.sqrt(Math.max(0, v * v + 2 * a * ds))));
+            time += 2 * ds / (v + next);
+            v = next;
+        }
+    }
+    return time;
 }
 
 /**

@@ -30,11 +30,6 @@ export const GHOST_EXIT_TICKS = 180;
 export const SIM_TUNING = {
     // Gravity on the body, everywhere (m/s²)
     GRAVITY: 9.81,
-    // The same number for the quasi-static speed estimates outside the sim
-    // (race/racingLine.ts, map/drivability.ts); the sim itself never reads it
-    G_SLOPE: 9.81,
-    G_TIRE: 9.81,
-    DRIVE_EXP: 1.1,
     // Suspension (docs/sim-v3-design.md, 5): damping of the wheel moving up
     // and down as shares of the class's damping ratio, start of the bump
     // rubber as a share of the travel, its stiffness against the spring's

@@ -15,6 +15,7 @@ import { overlapsColliders } from '../src/shared/sim/collision.js';
 import { placeVehicle } from '../src/shared/sim/vehicle.js';
 import { CAR_CLASS_IDS } from '../src/shared/sim/vehicleClasses.js';
 import { stepVehicle } from '../src/shared/sim/world.js';
+import { brakeLimit, driveLimit, lateralLimit } from '../src/shared/sim/limits.js';
 import { SIM_SURFACE_ICE, SIM_SURFACE_SNOW } from '../src/shared/sim/surfaces.js';
 import { SURFACE } from '../src/shared/map/types.js';
 import type { SimWorld } from '../src/shared/world/colliders.js';
@@ -312,6 +313,47 @@ const manoeuvres: Record<string, (id: CarClassId) => string> = {
             while (speed(b) > 0.3 && k < 3000) { step(b, world, { brake: true }); k++; }
             for (let i = 0; i < 2400; i++) step(car, world, { gas: true });
             out.push(`${name}: 0-72 km/h ${f(t / SIM_HZ)} s, corner ø${f(sum, 2)}g β${deg(beta)}, 72-0 ${f(b.state.z)} m, top ${f(speed(car))}`);
+        }
+        return '\n      ' + out.join('\n      ');
+    },
+    // What the sim reaches at a held speed against the formulas of
+    // sim/limits.ts (the bots' and the map checks' model): sideways with the
+    // best steering, on the brakes, under full throttle (m/s², sim/formula)
+    limits(id) {
+        const out: string[] = [];
+        for (const name of ['asphalt', 'gravel', 'dirt', 'sand', 'snow', 'ice'] as const) {
+            const surface = SURFACE[name];
+            const world = { ...createGroundWorld(() => 0, [], [], 60_000), surfaceAt: () => surface };
+            const cells: string[] = [];
+            for (const v of [12, 20, 30, 40]) {
+                let side = 0;
+                for (const steer of [0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 1]) {
+                    const car = start(id, v, world);
+                    let pedal = 0, sum = 0, mean = 0;
+                    for (let t = 0; t < 360; t++) {
+                        const vx = car.state.vx, vz = car.state.vz;
+                        const error = v - Math.hypot(vx, vz);
+                        pedal = Math.max(0, Math.min(1, pedal + 0.02 * error));
+                        car.input.throttle = Math.round(255 * Math.max(0, Math.min(1, pedal + 0.5 * error)));
+                        car.input.steer = Math.round(127 * steer * Math.min(1, t / 60));
+                        stepVehicle(car, world);
+                        if (t >= 180) { sum += lateral(car, vx, vz) * SIM_TUNING.GRAVITY / 180; mean += v - error; }
+                    }
+                    // Only where the engine still holds the speed
+                    if (mean / 180 > 0.95 * v) side = Math.max(side, sum);
+                }
+                const braked = start(id, v, world), driven = start(id, v, world);
+                const change = (car: SimCar, keys: Keys): number => {
+                    for (let t = 0; t < 6; t++) step(car, world, keys);
+                    const from = forwardSpeed(car.state);
+                    for (let t = 0; t < 6; t++) step(car, world, keys);
+                    return (forwardSpeed(car.state) - from) * SIM_HZ / 6;
+                };
+                const brake = -change(braked, { brake: true }), drive = change(driven, { gas: true });
+                const p = driven.params, gear = driven.state.gear;
+                cells.push(`v${v} ${f(side)}/${f(lateralLimit(p, surface, v))} ${f(brake)}/${f(brakeLimit(p, surface, v))} ${f(drive)}/${f(driveLimit(p, surface, v, 0, gear))}`);
+            }
+            out.push(`${name.padEnd(8)} ${cells.join(' | ')}`);
         }
         return '\n      ' + out.join('\n      ');
     },

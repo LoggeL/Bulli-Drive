@@ -20,7 +20,7 @@ describe('ghost keys', () => {
     it('hash the shipped defaults, so live tuning in the sandbox does not change them', () => {
         const before = simHash();
         expect(before).toMatch(/^[0-9a-f]{8}$/);
-        SIM_TUNING.G_TIRE += 1;
+        SIM_TUNING.GRAVITY += 1;
         VEHICLE_CLASSES.bulli.topSpeed += 1;
         try {
             expect(simHash()).toBe(before);

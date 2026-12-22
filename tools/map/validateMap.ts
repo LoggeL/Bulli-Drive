@@ -9,7 +9,7 @@
 // findings are printed for the author.
 
 import {
-    CORNER_GRIP_MARGIN, DEFAULT_DESIGN_SPEED, driveAcceleration, KMH_PER_MS, speedProfile,
+    CORNER_GRIP_MARGIN, DEFAULT_DESIGN_SPEED, KMH_PER_MS, speedProfile,
     weakestCornerSpeed, type ProfilePoint
 } from '../../src/shared/map/drivability.js';
 import { pointInPolygon, polygonEdgeDistance, segmentDistanceSq, type Vec2 } from '../../src/shared/map/geometry.js';
@@ -35,6 +35,7 @@ import {
 import { leftNormal, pointAt } from '../../src/shared/map/spline.js';
 import { resolveRoute, routePointAt, type ResolvedRoute } from '../../src/shared/map/trackRoute.js';
 import { SURFACE } from '../../src/shared/map/types.js';
+import { driveLimit } from '../../src/shared/sim/limits.js';
 import { CAR_CLASS_IDS, VEHICLE_CLASSES } from '../../src/shared/sim/vehicleClasses.js';
 
 export type Severity = 'error' | 'warning';
@@ -354,7 +355,7 @@ export function checkGrades(net: RoadNetwork, hf: Heightfield): Finding[] {
         }
         const id = SURFACE[surface];
         for (const cls of CAR_CLASS_IDS) {
-            if (driveAcceleration(VEHICLE_CLASSES[cls], 10, id, worst) <= 0) {
+            if (driveLimit(VEHICLE_CLASSES[cls], id, 10, worst) <= 0) {
                 findings.push(finding('grades', `edge ${edge.id}: ${cls} cannot climb ${(worst * 100).toFixed(1)} % on ${surface}`, at));
                 break;
             }
