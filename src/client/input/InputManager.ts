@@ -98,7 +98,7 @@ export class ButtonLatch {
     }
 }
 
-export type InputAction = 'shoot' | 'honk';
+export type InputAction = 'shoot' | 'honk' | 'camera';
 
 export class InputManager {
     // Keyboard
@@ -126,6 +126,7 @@ export class InputManager {
     private readonly padLatch = new ButtonLatch();
     private padShoot = false;
     private padHonk = false;
+    private padCamera = false;
     onAction: ((action: InputAction) => void) | null = null;
 
     private readonly touchAxes = createDriveAxes();
@@ -221,6 +222,13 @@ export class InputManager {
         if (this.pad.honk && !this.padHonk) this.onAction?.('honk');
         this.padShoot = this.pad.shoot;
         this.padHonk = this.pad.honk;
+        if (this.pad.camera && !this.padCamera) this.onAction?.('camera');
+        this.padCamera = this.pad.camera;
+    }
+
+    /** The right stick (right, down), -1..1: looking around. */
+    get look(): { readonly lookX: number; readonly lookY: number } {
+        return this.pad;
     }
 
     private syncPadButton(bits: number, down: boolean): void {
