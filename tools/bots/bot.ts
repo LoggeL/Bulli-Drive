@@ -25,7 +25,7 @@
 
 import WebSocket from 'ws';
 import { NetClient } from '../../src/shared/net/client.js';
-import { CAR_IDLE, CAR_LAGGY, decodeSnapshot, encodeInputPacket, type Snapshot } from '../../src/shared/net/codec.js';
+import { CAR_IDLE, CAR_LAGGY, CAR_RACE_GHOST, decodeSnapshot, encodeInputPacket, type Snapshot } from '../../src/shared/net/codec.js';
 import {
     CLOCK_BURST_INTERVAL_MS, CLOCK_BURST_PINGS, CLOCK_INTERVAL_MS, CLOSE_POLICY, TICK_MS
 } from '../../src/shared/net/constants.js';
@@ -111,6 +111,8 @@ export interface SeenCar {
     z: number;
     vx: number;
     vz: number;
+    yaw: number;
+    ghostTicks: number;
     flags: number;
     serverTick: number;
     at: number;
@@ -566,7 +568,7 @@ export class Bot {
         if (p && this.map) {
             p.world = this.raceWorld(state.trackId);
             p.filterInput = (tick, input) => { raceInputFilter(this.phaseAt(tick), tick, this.race.state?.startTick ?? null, input); };
-            p.ghostFloor = (tick, car) => { raceGhostFloor(this.phaseAt(tick), tick, this.race.state?.startTick ?? null, car); };
+            p.ghostFloor = (tick, car, cars) => { raceGhostFloor(this.phaseAt(tick), tick, this.race.state?.startTick ?? null, car, cars); };
         }
         if ((!before || before.trackId !== state.trackId) && this.map) this.raceCourse = createBotCourse(trackDef(this.map, state.trackId), this.raceWorld(state.trackId));
         if (state.phase === 'countdown' && state.startTick !== null && this.raceDriverFor !== state.startTick) {
@@ -723,9 +725,10 @@ export class Bot {
             const seen = this.seen.get(id);
             if (seen) {
                 seen.x = car.x; seen.z = car.z; seen.vx = car.vx; seen.vz = car.vz;
+                seen.yaw = car.yaw; seen.ghostTicks = car.ghostTicks;
                 seen.flags = car.flags; seen.serverTick = snap.serverTick; seen.at = now;
             } else {
-                this.seen.set(id, { x: car.x, z: car.z, vx: car.vx, vz: car.vz, flags: car.flags, serverTick: snap.serverTick, at: now });
+                this.seen.set(id, { x: car.x, z: car.z, vx: car.vx, vz: car.vz, yaw: car.yaw, ghostTicks: car.ghostTicks, flags: car.flags, serverTick: snap.serverTick, at: now });
             }
         }
         // Cars that are no longer in the snapshots
@@ -806,12 +809,17 @@ export class Bot {
         this.raceDriver.drive(s, params, tick, state.startTick, this.traffic(tick), input);
     }
 
-    // The other cars where they are now, from the last snapshots
+    // The other cars where they are now, from the last snapshots; idle, lag
+    // and race ghosts are driven through
     private traffic(tick: number): TrafficCar[] {
         const out: TrafficCar[] = [];
         for (const car of this.seen.values()) {
-            const ahead = Math.max(0, tick - car.serverTick) * TICK_MS / 1000;
-            out.push({ x: car.x + car.vx * ahead, z: car.z + car.vz * ahead, vx: car.vx, vz: car.vz });
+            if (car.flags & (CAR_IDLE | CAR_LAGGY | CAR_RACE_GHOST)) continue;
+            const since = Math.max(0, tick - car.serverTick), ahead = since * TICK_MS / 1000;
+            out.push({
+                x: car.x + car.vx * ahead, z: car.z + car.vz * ahead, vx: car.vx, vz: car.vz,
+                yaw: car.yaw, ghostTicks: Math.max(0, car.ghostTicks - since)
+            });
         }
         return out;
     }

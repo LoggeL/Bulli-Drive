@@ -1,7 +1,7 @@
 import type { RaceResultEntry, RaceStateBody, RaceStatusEntry, ServerMessage } from '../../shared/protocol.js';
 import { CAR_RACE_GHOST } from '../../shared/net/codec.js';
 import { mulberry32 } from '../../shared/math/rng.js';
-import { raceInputFilter, inStartGhost } from '../../shared/race/inputFilter.js';
+import { raceGhostFloor, raceInputFilter } from '../../shared/race/inputFilter.js';
 import { applyLaunchMods, LaunchRecorder, type LaunchResult } from '../../shared/race/launch.js';
 import { createBotCourse } from '../../shared/race/drivingLine.js';
 import { LineDriver } from '../../shared/race/lineDriver.js';
@@ -139,6 +139,8 @@ export class RaceRoom extends Room {
     private readonly lastConfigTick = new Map<string, number>();
     // The solid racers' car states for the bots' traffic view, per tick
     private readonly traffic: VehicleState[] = [];
+    // The racers' cars, per tick
+    private readonly raceCars: SimCar[] = [];
 
     constructor(index: number, map: MapData, now: () => number = Date.now, options: RaceRoomOptions = {}, kind: 'race' | 'timetrial' = 'race') {
         super(kind, index, map, now);
@@ -350,13 +352,13 @@ export class RaceRoom extends Room {
             this.phase = 'racing';
             this.markDirty();
         }
-        // The bots see the cars they can hit: a race ghost is driven
-        // through (the start ghost is not left out, so the bots start with
-        // care)
+        // The bots see the cars they can hit: a race, idle or lag ghost is
+        // driven through. Who is a ghost for a while (the start, a reset)
+        // stays in the list: the bots go by when that ends
         this.traffic.length = 0;
         for (const r of this.racers) {
-            const car = r.member?.car;
-            if (car && r.member!.alive && !raceGhost(r.progress)) this.traffic.push(car.state);
+            const m = r.member;
+            if (m?.car && m.alive && !m.idle && !m.laggy && !raceGhost(r.progress)) this.traffic.push(m.car.state);
         }
     }
 
@@ -373,6 +375,10 @@ export class RaceRoom extends Room {
     protected beforeStep(T: number): void {
         const S = this.startTick;
         const running = RACE_PHASES_RUNNING.includes(this.phase);
+        this.raceCars.length = 0;
+        for (const r of this.racers) if (r.member?.car && r.member.alive) this.raceCars.push(r.member.car);
+        // The start ghost, for everyone (11)
+        for (const car of this.raceCars) raceGhostFloor(this.phase, T, S, car, this.raceCars);
         for (const r of this.racers) {
             const car = r.member?.car;
             if (!car || !r.member!.alive) continue;
@@ -387,14 +393,11 @@ export class RaceRoom extends Room {
         }
     }
 
-    // Anti-griefing (11): the start ghost for everyone, and wrong-way,
-    // finished and DNF cars; the base keeps a car a ghost while it still
-    // overlaps another when this ends
-    protected forceGhost(member: RoomMember, T: number): boolean {
+    // Anti-griefing (11): wrong-way, finished and DNF cars; the base keeps
+    // a car a ghost while it still overlaps another when this ends
+    protected forceGhost(member: RoomMember): boolean {
         const racer = this.racerById.get(member.id);
-        if (!racer) return false;
-        if (RACE_PHASES_RUNNING.includes(this.phase) && inStartGhost(T, this.startTick)) return true;
-        return raceGhost(racer.progress);
+        return !!racer && raceGhost(racer.progress);
     }
 
     protected carFlags(m: RoomMember): number {

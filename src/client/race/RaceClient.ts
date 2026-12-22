@@ -146,7 +146,7 @@ class RaceClient {
         const track = model.track;
         if (track) p.world = this.world(track.id);
         p.filterInput = (tick, input) => { raceInputFilter(model.phaseAt(tick), tick, model.state?.startTick ?? null, input); };
-        p.ghostFloor = (tick, car) => { raceGhostFloor(model.phaseAt(tick), tick, model.state?.startTick ?? null, car); };
+        p.ghostFloor = (tick, car, cars) => { raceGhostFloor(model.phaseAt(tick), tick, model.state?.startTick ?? null, car, cars); };
         const base = p.modsFor;
         p.modsFor = (tick, mods) => {
             base(tick, mods);
