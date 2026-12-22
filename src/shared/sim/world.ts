@@ -15,6 +15,9 @@ import { resetStepEvents, type SimCar, type VehicleState } from './types.js';
 import { beginTick, endTick, reportWheels, resetVehicle, substep } from './vehicle.js';
 
 const CONTACT_ITERATIONS = 2;
+// Two cars this much farther apart than they reach do not meet in a tick:
+// each moves 1.5 m at V_SAFE, plus the push out of walls and cars (m)
+const PAIR_MARGIN = 12;
 // Teleport / reconciliation rewind threshold (max single-tick step at V_SAFE is 1.5 m)
 const REWIND_DIST_SQ = 2.5 * 2.5;
 
@@ -30,6 +33,25 @@ export function sortCarsById(cars: SimCar[]): void {
         }
         cars[j + 1] = car;
     }
+}
+
+// Index pairs of the cars that can touch in this tick, in the order of the
+// ids (module scratch, keeps its storage)
+const pairs: number[] = [];
+function findPairs(cars: readonly SimCar[]): void {
+    let used = 0;
+    for (let i = 0; i < cars.length; i++) {
+        const a = cars[i].state, pa = cars[i].params;
+        for (let j = i + 1; j < cars.length; j++) {
+            const b = cars[j].state, pb = cars[j].params;
+            const reach = pa.colliderOffset + pa.colliderRadius + pb.colliderOffset + pb.colliderRadius + PAIR_MARGIN;
+            const dx = a.x - b.x, dz = a.z - b.z;
+            if (!(dx * dx + dz * dz < reach * reach)) continue;
+            pairs[used++] = i;
+            pairs[used++] = j;
+        }
+    }
+    if (pairs.length > used) pairs.length = used;
 }
 
 // Advances every car by one tick of DT. Sorts cars by id in place first.
@@ -69,6 +91,7 @@ export function stepWorld(cars: SimCar[], world: SimWorld): void {
         beginTick(car, world);
     }
 
+    findPairs(cars);
     for (let k = 0; k < SUBSTEPS; k++) {
         for (let i = 0; i < count; i++) {
             const car = cars[i];
@@ -79,9 +102,7 @@ export function stepWorld(cars: SimCar[], world: SimWorld): void {
             if (!cars[i].kinematic) resolveWorld(cars[i], world);
         }
         for (let iteration = 0; iteration < CONTACT_ITERATIONS; iteration++) {
-            for (let i = 0; i < count; i++) {
-                for (let j = i + 1; j < count; j++) resolveContact(cars[i], cars[j]);
-            }
+            for (let i = 0; i < pairs.length; i += 2) resolveContact(cars[pairs[i]], cars[pairs[i + 1]]);
         }
         for (let i = 0; i < count; i++) {
             if (!cars[i].kinematic) probeAfterMove(cars[i], world, k === SUBSTEPS - 1);

@@ -25,6 +25,9 @@ const PUSH_MAX = 0.6;
 // tail and leaves by itself: only nudged (m per substep), not shoved
 const LEAVE_PUSH = 0.005;
 const LEAVE_SPEED = 0.5;
+// A car this much farther from a ramp than it can drive in the tick does not
+// get onto it, even when walls and cars shove it (m)
+const RAMP_REACH = 8;
 // A ramp's edge walls (rampEdgeColliders) stop a car that comes at the
 // ramp from outside, below its surface. They let through a car on the ramp
 // (centre over its footprint), one moving away from the ramp (taking off at
@@ -192,12 +195,23 @@ function queryCar(s: VehicleState, p: VehicleParams, world: SimWorld): number {
     return world.grid.query(s.x - extent, s.z - extent, s.x + extent, s.z + extent, world.queryBuffer);
 }
 
+function rampWithin(world: SimWorld, s: VehicleState, reach: number): boolean {
+    for (let i = 0; i < world.ramps.length; i++) {
+        const r = world.ramps[i];
+        const most = reach + (r.length + r.width) / 2;
+        // (written so that a broken position counts as near)
+        if (!(Math.abs(s.x - r.x) > most || Math.abs(s.z - r.z) > most)) return true;
+    }
+    return false;
+}
+
 /**
  * The colliders the car can reach in this tick, once per tick, and the low
  * ones it is above: its wheels and its body stand on their tops (ground.ts).
  */
 export function gatherNear(car: SimCar, world: SimWorld): void {
     const s = car.state, p = car.params, rig = car.rig;
+    rig.rampNear = rampWithin(world, s, (Math.abs(s.vx) + Math.abs(s.vz)) * DT + (p.bodyLength + p.bodyHeight) * s.scale + RAMP_REACH);
     rig.nearCount = -1;
     rig.topCount = 0;
     if (world.colliders.length === 0) {

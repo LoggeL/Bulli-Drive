@@ -25,7 +25,7 @@ export const ground = new Float64Array(3);
 export function groundAt(world: SimWorld, rig: Rig | null, x: number, z: number): void {
     let h = world.terrainHeight(x, z);
     let gx = 0, gz = 0;
-    const ramp = world.ramps.length > 0 ? world.rampAt(x, z) : -1;
+    const ramp = world.ramps.length > 0 && (!rig || rig.rampNear) ? world.rampAt(x, z) : -1;
     if (ramp >= 0) {
         const r = world.ramps[ramp];
         const slope = r.height / r.length;

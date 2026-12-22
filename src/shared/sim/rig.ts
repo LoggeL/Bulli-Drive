@@ -110,6 +110,8 @@ export class Rig {
     nearCount = -1;
     nearX = 0; nearZ = 0; nearReach = 0;
     readonly near = new Int32Array(NEAR_MAX);
+    // A ramp lies within the car's reach this tick (ground.ts asks only then)
+    rampNear = true;
     // The low ones whose top the car is above: it can stand on them
     topCount = 0;
     readonly tops = new Int32Array(16);

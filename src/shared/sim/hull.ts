@@ -65,13 +65,14 @@ export function hullNearGround(car: SimCar, world: SimWorld): boolean {
     const halfWidth = p.bodyWidth / 2 * scale, halfLength = p.bodyLength / 2 * scale;
     // How much closer a point may come in one tick
     const sink = NEAR + (Math.abs(s.vy) + 0.1 * (Math.abs(s.vx) + Math.abs(s.vz)) + (Math.abs(s.pitchRate) + Math.abs(s.rollRate)) * halfLength) * DT;
+    const heightAt = rig.rampNear ? world.groundHeight : world.terrainHeight;
     for (let k = 0; k < UPRIGHT_POINTS; k++) {
         const q = POINTS[k];
         const side = q[0] * halfWidth, up = q[1] * scale, along = q[2] * halfLength + centre / 2 * scale;
         const x = s.x + rig.lx * side + rig.ux * up + rig.fx * along;
         const z = s.z + rig.lz * side + rig.uz * up + rig.fz * along;
         const y = s.y + rig.ly * side + rig.uy * up + rig.fy * along;
-        if (y - world.groundHeight(x, z) < sink) return true;
+        if (y - heightAt(x, z) < sink) return true;
     }
     return rig.topCount > 0;
 }

@@ -152,6 +152,7 @@ export function beginTick(car: SimCar, world: SimWorld): void {
     rig.scrape = rig.landing = rig.tilted = 0;
     rig.pl = rig.pu = rig.pf = rig.ql = rig.qu = rig.qf = 0;
     rig.nearCount = -1;
+    rig.rampNear = true;
     const stoodOnTop = rig.topCount > 0;
     rig.topCount = 0;
 
