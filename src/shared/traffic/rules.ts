@@ -79,9 +79,9 @@ export const VIEW_HALF_ANGLE = 75 * Math.PI / 180;
 export const FRESH_NEAR = 45;
 // New cars appear at most this far from the player they are for; a car
 // farther than KEEP_RANGE from every player is moved
-export const SPAWN_RANGE = 420;
-export const KEEP_RANGE = 480;
+export const SPAWN_RANGE = 400;
+export const KEEP_RANGE = 420;
 // Behind a player who drives away a car is moved from this distance on
-export const LEFT_BEHIND = 230;
+export const LEFT_BEHIND = 190;
 // Between two traffic cars where one appears
 export const SPAWN_SPACING = 30;

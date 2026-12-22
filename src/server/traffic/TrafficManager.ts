@@ -63,6 +63,8 @@ interface TrafficCar {
 interface PlayerView extends Viewer {
     vx: number;
     vz: number;
+    // Traffic cars around this player
+    near: number;
 }
 
 const graphs = new WeakMap<MapData, LaneGraph>();
@@ -150,9 +152,10 @@ export class TrafficManager {
         for (const t of this.traffic) {
             if (moves === 0) return;
             if (t.member.car && !this.isSpare(t)) continue;
-            const place = this.findPlace(t);
+            const place = this.findPlace();
             if (place < 0) continue;
             this.put(t, this.places[place], this.places[place + 1]);
+            this.look(tick);
             moves--;
         }
     }
@@ -166,9 +169,15 @@ export class TrafficManager {
     private look(tick: number): void {
         this.viewers.length = 0;
         for (const m of this.room.orderedMembers) {
-            if (m.bot || !m.car || !m.alive) continue;
+            // Idle: the tab is in the background or the connection is gone
+            if (m.bot || !m.car || !m.alive || m.idle) continue;
             const { x, z, yaw, vx, vz } = m.car.state;
-            this.viewers.push({ x, z, yaw, vx, vz, fresh: tick - m.spawnTick < FRESH_TICKS });
+            let near = 0;
+            for (const t of this.traffic) {
+                const s = t.member.car?.state;
+                if (s && Math.hypot(s.x - x, s.z - z) < KEEP_RANGE) near++;
+            }
+            this.viewers.push({ x, z, yaw, vx, vz, near, fresh: tick - m.spawnTick < FRESH_TICKS });
         }
     }
 
@@ -179,7 +188,11 @@ export class TrafficManager {
         if (lost && t.lostTicks > LOST_PATIENCE && this.nearest(x, z) > LOST_NEAR) return true;
         if (this.viewers.some(v => !v.fresh && sees(v, x, z))) return false;
         if (lost) return true;
-        return this.viewers.every(v => Math.hypot(x - v.x, z - v.z) > KEEP_RANGE || leftBehind(v, x, z, LEFT_BEHIND));
+        // A player far from the others gets a share of the cars
+        const fair = this.traffic.length / this.viewers.length;
+        const short = this.viewers.some(v => v.near < fair - 1);
+        return this.viewers.every(v => Math.hypot(x - v.x, z - v.z) > KEEP_RANGE
+            || leftBehind(v, x, z, LEFT_BEHIND) || (short && v.near > fair + 1));
     }
 
     private nearest(x: number, z: number): number {
@@ -192,8 +205,8 @@ export class TrafficManager {
 
     // A place near the player with the fewest traffic cars around, out of
     // everybody's sight and clear of other cars; the index into places, -1: none
-    private findPlace(t: TrafficCar): number {
-        const viewer = this.loneliest(t);
+    private findPlace(): number {
+        const viewer = this.loneliest();
         let best = -1, bestCost = Infinity, found = 0;
         for (let i = 0; i < PLACE_TRIES && found < PLACE_CHOICE; i++) {
             const at = 2 * Math.floor(this.random() * this.places.length / 2);
@@ -213,21 +226,8 @@ export class TrafficManager {
         return best;
     }
 
-    private loneliest(moved: TrafficCar): PlayerView {
-        let best = this.viewers[0], fewest = Infinity;
-        for (const v of this.viewers) {
-            let count = 0;
-            for (const t of this.traffic) {
-                if (t === moved || !t.member.car) continue;
-                const s = t.member.car.state;
-                if (Math.hypot(s.x - v.x, s.z - v.z) < SPAWN_RANGE) count++;
-            }
-            if (count < fewest) {
-                fewest = count;
-                best = v;
-            }
-        }
-        return best;
+    private loneliest(): PlayerView {
+        return this.viewers.reduce((best, v) => (v.near < best.near ? v : best));
     }
 
     private isClear(x: number, z: number): boolean {
