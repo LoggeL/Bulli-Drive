@@ -1,10 +1,12 @@
 // Car against car (docs/phase-1a-design.md, section 8): the deepest of the
 // four circle pairs gets an impulse with restitution and friction plus a
-// soft position correction. Impulses are purely horizontal, so a bump never
-// throws a car into the air, and per-tick caps keep chains of contacts from
-// exploding.
+// soft position correction. The impulse acts on both rigid bodies at the
+// height of the bumpers, so a hit also rocks the cars. It is purely
+// horizontal, so a bump never throws a car into the air, and per-tick caps
+// keep chains of contacts from exploding.
 
 import { SIM_TUNING as T } from './constants.js';
+import { loadBody, pointV, pointVelocity, syncAxes, tiltBody, turnByImpulse, turned, undersideY } from './rig.js';
 import type { SimCar } from './types.js';
 
 const HEIGHT_WINDOW = 1.4;
@@ -48,17 +50,16 @@ export function resolveContact(a: SimCar, b: SimCar): void {
     if (a.mods.ghost || b.mods.ghost) return;
     const sa = a.state, sb = b.state;
     if (sa.ghostTicks > 0 || sb.ghostTicks > 0) return;
-    // Every test below is written so that NaN fails it: a car with a broken
-    // state must not hand NaN impulses to the others
-    if (!(Math.abs(sa.y - sb.y) <= HEIGHT_WINDOW * Math.max(sa.scale, sb.scale))) return;
-
     const pa = a.params, pb = b.params;
     const ca = pa.colliderOffset, ra = pa.colliderRadius;
     const cb = pb.colliderOffset, rb = pb.colliderRadius;
     // Broad phase on the enclosing circles
     const hull = ca + ra + cb + rb;
     const hx = sa.x - sb.x, hz = sa.z - sb.z;
+    // Every test below is written so that NaN fails it: a car with a broken
+    // state must not hand NaN impulses to the others
     if (!(hx * hx + hz * hz < hull * hull)) return;
+    if (!(Math.abs(undersideY(sa, pa.cgHeight) - undersideY(sb, pb.cgHeight)) <= HEIGHT_WINDOW * Math.max(sa.scale, sb.scale))) return;
 
     // Narrow phase: the four circle pairs in fixed order, deepest wins
     const fax = Math.sin(sa.yaw), faz = Math.cos(sa.yaw);
@@ -100,18 +101,24 @@ export function resolveContact(a: SimCar, b: SimCar): void {
     const ratioCap = Math.max(pa.massRatioCap, pb.massRatioCap);
     if (ma > ratioCap * mb) ma = ratioCap * mb;
     else if (mb > ratioCap * ma) mb = ratioCap * ma;
-    const Ia = ma * pa.yawRadius * pa.yawRadius;
-    const Ib = mb * pb.yawRadius * pb.yawRadius;
+    const rigA = a.rig, rigB = b.rig;
+    syncAxes(rigA, sa);
+    syncAxes(rigB, sb);
+    loadBody(rigA, pa, sa);
+    loadBody(rigB, pb, sb);
+    // The contact turns a heavier (Mega) car as if all of it were heavier
+    const turnA = pa.mass / ma, turnB = pb.mass / mb;
+    const rAy = T.BUMPER_HEIGHT - pa.cgHeight, rBy = T.BUMPER_HEIGHT - pb.cgHeight;
 
-    // Relative velocity at the contact point, ω × r = (ω·r_z, -ω·r_x)
-    const vax = sa.vx + sa.yawRate * rAz, vaz = sa.vz - sa.yawRate * rAx;
-    const vbx = sb.vx + sb.yawRate * rBz, vbz = sb.vz - sb.yawRate * rBx;
-    const vrx = vax - vbx, vrz = vaz - vbz;
+    // Relative velocity at the contact point
+    pointVelocity(rigA, sa, rAx, rAy, rAz);
+    const vax = pointV[0], vaz = pointV[2];
+    pointVelocity(rigB, sb, rBx, rBy, rBz);
+    const vrx = vax - pointV[0], vrz = vaz - pointV[2];
     const vn = vrx * nx + vrz * nz;
     if (vn < 0) {
-        const rAn = rAz * nx - rAx * nz;
-        const rBn = rBz * nx - rBx * nz;
-        const K = 1 / ma + 1 / mb + rAn * rAn / Ia + rBn * rBn / Ib;
+        const K = 1 / ma + 1 / mb + turnA * turnByImpulse(rigA, nx, 0, nz, rAx, rAy, rAz)
+            + turnB * turnByImpulse(rigB, nx, 0, nz, rBx, rBy, rBz);
         const restitution = dynA && dynB ? T.CAR_RESTITUTION : 0;
         const bounce = Math.min(restitution * -vn, T.CAR_BOUNCE_MAX);
         // Stopping is never capped, only the rebound
@@ -121,9 +128,8 @@ export function resolveContact(a: SimCar, b: SimCar): void {
         const vt = Math.sqrt(tx * tx + tz * tz);
         if (vt > 1e-9) {
             tx /= vt; tz /= vt;
-            const rAt = rAz * tx - rAx * tz;
-            const rBt = rBz * tx - rBx * tz;
-            const Kt = 1 / ma + 1 / mb + rAt * rAt / Ia + rBt * rBt / Ib;
+            const Kt = 1 / ma + 1 / mb + turnA * turnByImpulse(rigA, tx, 0, tz, rAx, rAy, rAz)
+                + turnB * turnByImpulse(rigB, tx, 0, tz, rBx, rBy, rBz);
             const jt = -Math.min(vt / Kt, T.CAR_FRICTION * jn);
             jx += jt * tx; jz += jt * tz;
         }
@@ -131,11 +137,15 @@ export function resolveContact(a: SimCar, b: SimCar): void {
         jx *= strength; jz *= strength;
         const j = Math.sqrt(jx * jx + jz * jz);
         if (dynA) {
-            applyContactDelta(a, jx / ma, jz / ma, (rAz * jx - rAx * jz) / Ia);
+            turnByImpulse(rigA, jx, 0, jz, rAx, rAy, rAz);
+            applyContactDelta(a, jx / ma, jz / ma, turned[1] * turnA);
+            tiltBody(rigA, sa, turned[0] * turnA, turned[2] * turnA, T.CONTACT_TILT_MAX);
             noteImpact(a, b, j / ma);
         }
         if (dynB) {
-            applyContactDelta(b, -jx / mb, -jz / mb, -(rBz * jx - rBx * jz) / Ib);
+            turnByImpulse(rigB, -jx, 0, -jz, rBx, rBy, rBz);
+            applyContactDelta(b, -jx / mb, -jz / mb, turned[1] * turnB);
+            tiltBody(rigB, sb, turned[0] * turnB, turned[2] * turnB, T.CONTACT_TILT_MAX);
             noteImpact(b, a, j / mb);
         }
     }
@@ -144,6 +154,7 @@ export function resolveContact(a: SimCar, b: SimCar): void {
     // dynamic car against a proxy), at most 0.5 m per car and substep
     const corr = Math.max(0, pen - T.CONTACT_SLOP) * T.CONTACT_CORRECTION;
     if (corr <= 0) return;
+    a.rig.shoved = b.rig.shoved = true;
     const shareA = dynA ? (dynB ? (1 / ma) / (1 / ma + 1 / mb) : 1) : 0;
     const corrA = Math.min(corr * shareA, T.CONTACT_MAX_CORRECTION);
     const corrB = Math.min(corr * (1 - shareA), T.CONTACT_MAX_CORRECTION);

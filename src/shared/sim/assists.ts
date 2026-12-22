@@ -1,0 +1,87 @@
+// The driving aids (docs/sim-v3-design.md, 5): what a player with a keyboard
+// or a thumb gets on top of the physics. The front wheels are steered within
+// the range where their tyres grip and turn into a slide by themselves, and a
+// yaw moment holds a slide before it becomes a spin. Anti-lock brakes and
+// traction control are slip limits in tire.ts.
+
+import { DEG, DT, SIM_TUNING as T } from './constants.js';
+import type { Rig } from './rig.js';
+import type { SimCar, VehicleParams } from './types.js';
+
+// Slip angle over which the counter-steer fades in
+const COUNTER_FROM = 3 * DEG;
+const COUNTER_FULL = 9 * DEG;
+// Speeds (m/s) from which steering assist and stability assist work
+const STEER_ASSIST_FROM = 5;
+const STABILITY_FROM = 4;
+const STABILITY_FULL = 10;
+// Speed range (m/s) over which the yaw damping fades in
+const DAMP_FROM = 22, DAMP_FULL = 60;
+// Share of the spin guard left while the handbrake is pulled
+const GUARD_HANDBRAKE = 0.35;
+
+function clamp(value: number, min: number, max: number): number {
+    return value < min ? min : value > max ? max : value;
+}
+
+/**
+ * Road wheel angle for this tick. u, w: speed forwards and to the left. The
+ * lock shrinks with the speed (the inverse is race/pursuit.ts,
+ * steerForAngle); beyond the slip angle of the most grip the wheels are not
+ * turned further, and in a slide they start from the direction of travel.
+ */
+export function steerWheels(car: SimCar, u: number, w: number): void {
+    const s = car.state, p = car.params, rig = car.rig;
+    const speed = Math.abs(u);
+    const lock = p.steerLock;
+    let target = rig.steer * lock / (1 + speed / p.steerFalloff);
+    if (u > STEER_ASSIST_FROM && !rig.airborne) {
+        const beta = Math.abs(Math.atan2(w, u));
+        // Direction the front axle travels in, against the body
+        const travel = Math.atan2(w + rig.front * s.yawRate, u);
+        const slide = clamp((beta - COUNTER_FROM) / (COUNTER_FULL - COUNTER_FROM), 0, 1);
+        target += p.counterSteer * slide * travel;
+        const reach = T.STEER_SLIP_MAX * p.slipPeakFront;
+        target = clamp(target, travel - reach, travel + reach);
+    }
+    target = clamp(target, -lock, lock);
+    const fade = 1 / (1 + speed / T.STEER_RATE_FADE);
+    const rate = (Math.abs(target) < Math.abs(s.steerAngle) ? T.STEER_RATE_OUT : T.STEER_RATE_IN) * fade * DT;
+    s.steerAngle += clamp(target - s.steerAngle, -rate, rate);
+    aimWheels(rig, p, s.steerAngle);
+}
+
+/** The left and right front wheel turn about one centre (Ackermann). */
+export function aimWheels(rig: Rig, p: VehicleParams, angle: number): void {
+    const tan = Math.tan(angle), half = p.trackWidth / 2 / p.wheelbase;
+    for (let i = 0; i < 2; i++) {
+        const t = tan / (1 + (i === 0 ? -half : half) * tan);
+        const cos = 1 / Math.sqrt(1 + t * t);
+        rig.steerCos[i] = cos;
+        rig.steerSin[i] = t * cos;
+    }
+}
+
+/**
+ * Yaw acceleration (rad/s²) of the stability assist in a substep: turns the
+ * nose back beyond the spin guard angle, damps a growing slide and calms the
+ * car at high speed. lateral: acceleration of the car to its left (m/s²),
+ * surface: factor of the ground (less on snow and ice).
+ */
+export function stabilityYaw(rig: Rig, p: VehicleParams, lateral: number, surface: number): number {
+    const u = rig.vf, w = rig.vl, r = rig.wu;
+    if (u < STABILITY_FROM) return 0;
+    const on = u < STABILITY_FULL ? (u - STABILITY_FROM) / (STABILITY_FULL - STABILITY_FROM) : 1;
+    const beta = Math.atan2(w, u);
+    const size = Math.abs(beta);
+    const v = Math.sqrt(u * u + w * w);
+    let yaw = 0;
+    if (size > p.spinGuardAngle) {
+        yaw += T.K_SPIN * (rig.handbrake ? GUARD_HANDBRAKE : 1) * (beta > 0 ? size - p.spinGuardAngle : p.spinGuardAngle - size);
+    }
+    // Rate of the slip angle: the path turns with lateral/v, the body with r
+    let damp = size > T.BETA_DAMP_FROM && !rig.handbrake ? T.K_BD : 0;
+    if (v > DAMP_FROM) damp += T.YAW_DAMP_HIGH * (v < DAMP_FULL ? (v - DAMP_FROM) / (DAMP_FULL - DAMP_FROM) : 1);
+    yaw += damp * (lateral / v - r);
+    return yaw * on * surface;
+}

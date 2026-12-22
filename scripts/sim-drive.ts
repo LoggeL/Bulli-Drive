@@ -1,0 +1,320 @@
+// Drives every car class through a set of manoeuvres with the inputs of a
+// keyboard (everything fully on or off) and prints what a driver would
+// notice (docs/sim-v3-design.md, 5). A tool for tuning, not a test.
+//
+//   npx tsx scripts/sim-drive.ts                     # all classes, all manoeuvres
+//   npx tsx scripts/sim-drive.ts --class=bulli --only=slalom,kerb
+//   npx tsx scripts/sim-drive.ts --profile=touch
+
+import { loadMap } from '../src/server/maps.js';
+import { mulberry32 } from '../src/shared/math/rng.js';
+import { BTN_BOOST, BTN_HANDBRAKE, DEG, SIM_HZ, SIM_TUNING } from '../src/shared/sim/constants.js';
+import { createGroundWorld, forwardSpeed, slipAngle, spawnCar } from '../src/shared/sim/scenarios.js';
+import type { AssistProfile, CarClassId, SimCar } from '../src/shared/sim/types.js';
+import { CAR_CLASS_IDS } from '../src/shared/sim/vehicleClasses.js';
+import { stepVehicle } from '../src/shared/sim/world.js';
+import type { SimWorld } from '../src/shared/world/colliders.js';
+
+const arg = (name: string): string | undefined => process.argv.find(a => a.startsWith(`--${name}=`))?.slice(name.length + 3);
+const classes = (arg('class')?.split(',') ?? CAR_CLASS_IDS) as CarClassId[];
+const only = arg('only')?.split(',');
+const profile = (arg('profile') ?? 'standard') as AssistProfile;
+
+interface Keys { gas?: boolean; brake?: boolean; steer?: number; hand?: boolean; boost?: boolean }
+
+const flat = createGroundWorld(() => 0, [], [], 6000);
+
+function step(car: SimCar, world: SimWorld, keys: Keys): void {
+    car.input.throttle = keys.gas ? 255 : 0;
+    car.input.brake = keys.brake ? 255 : 0;
+    car.input.steer = (keys.steer ?? 0) * 127;
+    car.input.buttons = (keys.hand ? BTN_HANDBRAKE : 0) | (keys.boost ? BTN_BOOST : 0);
+    stepVehicle(car, world);
+}
+
+const f = (v: number, digits = 1): string => v.toFixed(digits).padStart(digits === 0 ? 4 : 5 + digits - 1);
+const deg = (v: number): string => (v / DEG).toFixed(0).padStart(4);
+const speed = (car: SimCar): number => Math.hypot(car.state.vx, car.state.vz);
+const energy = (car: SimCar): number => {
+    const s = car.state;
+    return (s.vx * s.vx + s.vy * s.vy + s.vz * s.vz) / 2 + SIM_TUNING.GRAVITY * s.y;
+};
+const start = (id: CarClassId, v: number, world = flat, z = 0): SimCar => spawnCar(world, 'a', id, 0, z, 0, v, profile);
+
+// Lateral acceleration (g) over a tick from the change of the velocity
+function lateral(car: SimCar, vx: number, vz: number): number {
+    const s = car.state;
+    const v = Math.max(1, Math.hypot(vx, vz));
+    return ((s.vx - vx) * vz - (s.vz - vz) * vx) / v * SIM_HZ / SIM_TUNING.GRAVITY;
+}
+
+const manoeuvres: Record<string, (id: CarClassId) => string> = {
+    rest(id) {
+        const car = start(id, 0);
+        let last = 0;
+        for (let t = 0; t < 180; t++) {
+            step(car, flat, {});
+            if (speed(car) > 0 || car.state.y !== 0) last = t;
+        }
+        const s = car.state;
+        return `y ${f(s.y, 4)} pitch ${f(s.pitch / DEG, 3)}° loads ${car.wheels.map(w => w.load.toFixed(0)).join(' ')} (still after ${last + 1} ticks)`;
+    },
+    sprint(id) {
+        const car = start(id, 0);
+        let t100 = 0, t50 = 0, maxPitch = 0, shifts = '', spin = 0;
+        for (let t = 1; t <= 60 * SIM_HZ; t++) {
+            step(car, flat, { gas: true });
+            const v = forwardSpeed(car.state);
+            if (!t50 && v >= 50 / 3.6) t50 = t;
+            if (!t100 && v >= 100 / 3.6) t100 = t;
+            if (car.events.gearShift >= 0) shifts += ` ${car.events.gearShift}@${v.toFixed(0)}`;
+            maxPitch = Math.min(maxPitch, car.state.pitch);
+            if (car.state.skid > 20) spin++;
+        }
+        return `0-50 ${f(t50 / SIM_HZ, 2)} s, 0-100 ${f(t100 / SIM_HZ, 2)} s, top ${f(forwardSpeed(car.state), 2)} of ${car.params.topSpeed}, squat ${f(-maxPitch / DEG)}°, wheelspin ${spin} ticks, shifts${shifts}`;
+    },
+    boost(id) {
+        const car = start(id, car0(id));
+        car.state.boostMeter = 1;
+        let top = 0;
+        for (let t = 0; t < 8 * SIM_HZ; t++) {
+            car.state.boostMeter = Math.max(car.state.boostMeter, 0.5);
+            step(car, flat, { gas: true, boost: true });
+            top = Math.max(top, forwardSpeed(car.state));
+        }
+        const at8 = top;
+        for (let t = 0; t < 30 * SIM_HZ; t++) { car.state.boostMeter = 1; step(car, flat, { gas: true, boost: true }); }
+        return `from vtop: ${f(at8)} after 8 s, ${f(forwardSpeed(car.state))} at last`;
+    },
+    brake(id) {
+        const out: string[] = [];
+        for (const v of [100 / 3.6, 45]) {
+            const car = start(id, v);
+            let t = 0, dive = 0;
+            while (speed(car) > 0.3 && t < 1000) {
+                step(car, flat, { brake: true });
+                dive = Math.max(dive, car.state.pitch);
+                t++;
+            }
+            out.push(`${(v * 3.6).toFixed(0)}-0: ${f(car.state.z)} m in ${f(t / SIM_HZ)} s, dive ${f(dive / DEG)}°, off line ${f(car.state.x, 2)} m`);
+        }
+        return out.join('; ');
+    },
+    // Full lock and full throttle held from this speed
+    corner(id) {
+        const out: string[] = [];
+        for (const v of [10, 20, 30, 40, car0(id)]) {
+            const car = start(id, v);
+            let most = 0, beta = 0, roll = 0, tilt = 0, sum = 0, n = 0, over = false;
+            for (let t = 0; t < 4 * SIM_HZ; t++) {
+                const vx = car.state.vx, vz = car.state.vz;
+                step(car, flat, { gas: true, steer: 1 });
+                const a = lateral(car, vx, vz);
+                if (t > 60) { sum += a; n++; }
+                most = Math.max(most, a);
+                beta = Math.max(beta, Math.abs(slipAngle(car.state)));
+                roll = Math.max(roll, Math.abs(car.state.roll));
+                if (car.wheels.filter(w => !w.contact).length > 0) tilt++;
+                if (car.state.overTicks > 0) over = true;
+            }
+            out.push(`v${v}: ${f(most, 2)}g ø${f(sum / n, 2)}g β${deg(beta)} roll${f(roll / DEG)} v→${f(speed(car), 0)}${tilt ? ` lift ${tilt}` : ''}${over ? ' OVER' : ''}`);
+        }
+        return '\n      ' + out.join('\n      ');
+    },
+    // Lifting the throttle in a full-lock corner, then throttle again
+    liftoff(id) {
+        const out: string[] = [];
+        for (const v of [20, 30, 40]) {
+            const car = start(id, v);
+            for (let t = 0; t < 60; t++) step(car, flat, { gas: true, steer: 1 });
+            const before = Math.abs(slipAngle(car.state));
+            let beta = 0;
+            for (let t = 0; t < 60; t++) { step(car, flat, { steer: 1 }); beta = Math.max(beta, Math.abs(slipAngle(car.state))); }
+            const yaw = car.state.yawRate;
+            for (let t = 0; t < 90; t++) step(car, flat, { gas: true });
+            out.push(`v${v}: β ${deg(before)} →${deg(beta)}, r ${f(yaw, 2)}, 1.5 s later β ${deg(slipAngle(car.state))}`);
+        }
+        return out.join('; ');
+    },
+    braketurn(id) {
+        const out: string[] = [];
+        for (const v of [20, 30, 40]) {
+            const car = start(id, v);
+            for (let t = 0; t < 40; t++) step(car, flat, { gas: true, steer: 1 });
+            let beta = 0, roll = 0;
+            const yaw0 = car.state.yaw;
+            for (let t = 0; t < 60; t++) {
+                step(car, flat, { brake: true, steer: 1 });
+                if (speed(car) > 3) beta = Math.max(beta, Math.abs(slipAngle(car.state)));
+                roll = Math.max(roll, Math.abs(car.state.roll));
+            }
+            out.push(`v${v}: β${deg(beta)} turned${deg(car.state.yaw - yaw0)}° v→${f(speed(car), 0)} roll${f(roll / DEG)}`);
+        }
+        return out.join('; ');
+    },
+    slalom(id) {
+        const out: string[] = [];
+        for (const [v, half] of [[15, 45], [25, 36], [35, 36], [45, 30], [45, 60]]) {
+            const car = start(id, v);
+            let beta = 0, roll = 0, lift = 0, over = 0;
+            for (let t = 0; t < 6 * SIM_HZ; t++) {
+                step(car, flat, { gas: true, steer: Math.floor(t / half) % 2 === 0 ? 1 : -1 });
+                beta = Math.max(beta, Math.abs(slipAngle(car.state)));
+                roll = Math.max(roll, Math.abs(car.state.roll));
+                if (car.wheels.some(w => !w.contact)) lift++;
+                if (car.state.overTicks > 0) over++;
+            }
+            for (let t = 0; t < 60; t++) step(car, flat, { gas: true });
+            out.push(`v${v}/${half}: β${deg(beta)} roll${f(roll / DEG)} v→${f(speed(car), 0)} lift ${lift} settle β${deg(slipAngle(car.state))} r ${f(car.state.yawRate, 2)}${over ? ' OVER' : ''}`);
+        }
+        return '\n      ' + out.join('\n      ');
+    },
+    // Handbrake for 0.5 s into a corner, then throttle; steering held into
+    // the corner, or a keyboard player who holds the angle at about 25°
+    drift(id) {
+        const out: string[] = [];
+        for (const v of [15, 22, 30, 38]) {
+            for (const hold of [false, true]) {
+                const car = start(id, v);
+                let beta = 0, drifting = 0, filled = 0, spun = false, sum = 0, n = 0;
+                for (let t = 0; t < 30; t++) step(car, flat, { gas: false, steer: 1, hand: true });
+                const entry = Math.abs(slipAngle(car.state));
+                for (let t = 0; t < 4 * SIM_HZ; t++) {
+                    const b = -slipAngle(car.state);
+                    const steer = !hold ? 1 : b > 25 * DEG ? -1 : b < 15 * DEG ? 1 : 0;
+                    step(car, flat, { gas: true, steer });
+                    const a = Math.abs(slipAngle(car.state));
+                    beta = Math.max(beta, a);
+                    if (forwardSpeed(car.state) < 1) spun = true;
+                    if (car.events.drifting) drifting++;
+                    if (t > 30) { sum += a; n++; }
+                }
+                filled = car.state.boostMeter;
+                out.push(`v${v} ${hold ? 'hold' : 'lock'}: entry${deg(entry)} max${deg(beta)} ø${deg(sum / n)} drift ${f(drifting / SIM_HZ)} s boost ${f(filled, 2)} v→${f(speed(car), 0)}${spun ? ' SPUN' : ''}`);
+            }
+        }
+        return '\n      ' + out.join('\n      ');
+    },
+    // Handbrake alone, pulled for good in a corner
+    handbrake(id) {
+        const out: string[] = [];
+        for (const v of [15, 25, 35]) {
+            const car = start(id, v);
+            let t = 0, beta = 0;
+            while (speed(car) > 0.3 && t < 1200) { step(car, flat, { hand: true, steer: t < 60 ? 1 : 0 }); beta = Math.max(beta, Math.abs(car.state.yaw)); t++; }
+            const straight = start(id, v);
+            let ts = 0;
+            while (speed(straight) > 0.3 && ts < 1200) { step(straight, flat, { hand: true }); ts++; }
+            out.push(`v${v}: turned${deg(beta)}° in ${f(t / SIM_HZ)} s; straight ${f(straight.state.z)} m`);
+        }
+        return out.join('; ');
+    },
+    ramp(id) {
+        const out: string[] = [];
+        const world = createGroundWorld(() => 0, [], [{ x: 0, z: 50, yaw: 0, width: 8, length: 12, height: 1.8 }]);
+        for (const v of [10, 20, 30, 42]) {
+            const car = start(id, v, world);
+            let air = 0, top = 0, impact = 0, pitchLow = 0, pitchHigh = 0, gain = 0, over = false;
+            const e0 = energy(car);
+            for (let t = 0; t < 5 * SIM_HZ; t++) {
+                step(car, world, { gas: car.state.z < 40 && false });
+                if (!car.state.grounded) air++;
+                top = Math.max(top, car.state.y);
+                impact = Math.max(impact, car.events.landedImpact);
+                pitchLow = Math.min(pitchLow, car.state.pitch);
+                pitchHigh = Math.max(pitchHigh, car.state.pitch);
+                gain = Math.max(gain, energy(car) - e0);
+                if (car.state.overTicks > 0) over = true;
+            }
+            out.push(`v${v}: air ${f(air / SIM_HZ, 2)} s top ${f(top, 2)} m impact ${f(impact)} pitch${deg(pitchLow)}..${deg(pitchHigh)} v→${f(speed(car))} energy +${gain.toFixed(2)}${over ? ' OVER' : ''}`);
+        }
+        return '\n      ' + out.join('\n      ');
+    },
+    kerb(id) {
+        const out: string[] = [];
+        for (const h of [0.12, 0.25]) {
+            const world = createGroundWorld((_x, z) => (z > 20 ? h : 0));
+            const side = createGroundWorld(x => (x > 3 ? h : 0));
+            for (const v of [5, 15, 30]) {
+                const car = start(id, v, world);
+                let top = 0, gain = 0, air = 0;
+                const e0 = energy(car);
+                for (let t = 0; t < 4 * SIM_HZ; t++) {
+                    step(car, world, {});
+                    top = Math.max(top, car.state.y - h);
+                    gain = Math.max(gain, energy(car) - e0);
+                    if (!car.state.grounded) air++;
+                }
+                const slide = start(id, v, side);
+                let roll = 0, over = false;
+                slide.state.vx = v; slide.state.vz = 3;
+                slide.state.yaw = 0;
+                for (let t = 0; t < 4 * SIM_HZ; t++) {
+                    step(slide, side, {});
+                    roll = Math.max(roll, Math.abs(slide.state.roll));
+                    if (slide.state.overTicks > 0) over = true;
+                }
+                out.push(`${h * 100} cm v${v}: hop ${f(top, 2)} m air ${air} energy +${gain.toFixed(2)} | sideways: roll${deg(roll)}${over ? ' OVER' : ''}`);
+            }
+        }
+        return '\n      ' + out.join('\n      ');
+    },
+    slope(id) {
+        const out: string[] = [];
+        for (const grade of [0.1, 0.3, 0.5]) {
+            const world = createGroundWorld((x, z) => z * grade + x * 0.02);
+            const car = start(id, 0, world);
+            for (let t = 0; t < 600; t++) step(car, world, {});
+            const drift = Math.hypot(car.state.x, car.state.z);
+            const up = start(id, 0, world);
+            for (let t = 0; t < 600; t++) step(up, world, { gas: true });
+            out.push(`${grade * 100} %: crept ${drift.toFixed(4)} m, climbs at ${f(forwardSpeed(up.state))}`);
+        }
+        return out.join('; ');
+    },
+    // Across country on the real map with random keys
+    bay(id) {
+        const map = loadMap('bulli-bay');
+        const world = map.simWorld;
+        let resets = 0, over = 0, air = 0, worst = 0, hits = 0, scrape = 0, flips = 0, slow = 0;
+        const runs = 6, seconds = 40;
+        for (let run = 0; run < runs; run++) {
+            const rng = mulberry32(100 + run);
+            const spawn = map.spawns.freeRoam[run % map.spawns.freeRoam.length];
+            const car = spawnCar(world, 'a', id, spawn.x, spawn.z, spawn.yaw, 0, profile);
+            let steer = 0, gas = true, hand = false, brake = false, lastOver = 0;
+            for (let t = 0; t < seconds * SIM_HZ; t++) {
+                if (t % 30 === 0) {
+                    steer = [0, 0, 0, 1, -1][Math.floor(rng() * 5)];
+                    const r = rng();
+                    gas = r < 0.85; brake = r > 0.95; hand = r > 0.85 && r < 0.9;
+                }
+                const vy = car.state.vy;
+                step(car, world, { steer, gas, brake, hand });
+                if (car.events.reset) resets++;
+                if (car.state.overTicks > 0) over++;
+                if (car.state.overTicks > 0 && lastOver === 0) flips++;
+                lastOver = car.state.overTicks;
+                if (!car.state.grounded) air++;
+                if (car.events.wallImpact > 1) hits++;
+                if (car.events.scrape > 1) scrape++;
+                if (speed(car) < 2 && t > 120) slow++;
+                if (!car.events.reset) worst = Math.max(worst, car.state.vy - vy);
+            }
+        }
+        const total = runs * seconds * SIM_HZ;
+        return `resets ${resets}, overturned ${flips}x (${f(100 * over / total)} %), air ${f(100 * air / total)} %, wall ticks ${hits}, scraping ${f(100 * scrape / total)} %, slow ${f(100 * slow / total)} %, hardest push up ${f(worst)} m/s per tick`;
+    }
+};
+
+function car0(id: CarClassId): number {
+    return spawnCar(flat, 'a', id, 0, 0, 0).params.topSpeed;
+}
+
+for (const id of classes) {
+    console.log(`\n${id} (${profile})`);
+    for (const [name, run] of Object.entries(manoeuvres)) {
+        if (only && !only.includes(name)) continue;
+        console.log(`  ${name.padEnd(9)} ${run(id)}`);
+    }
+}

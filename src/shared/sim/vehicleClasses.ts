@@ -1,7 +1,7 @@
-// The five car classes of the v2 driving simulation and the assist profiles
-// (docs/phase-1a-design.md, sections 6.1 and 9). Body sizes come from the
-// meshes in client/entities/Bulli.ts; the collision circles are
-// r = width/2 - 0.1 and c = length/2 - r.
+// The five car classes of the driving simulation and the assist profiles
+// (docs/sim-v3-design.md, 5). Wheelbase, track, wheels and bodies are those
+// of the drawn cars (client/vehicle, at their drawn size); the collision
+// circles are from docs/phase-1a-design.md, 6.1.
 
 import { DEG } from './constants.js';
 import type { AssistProfile, CarClassId, VehicleParams } from './types.js';
@@ -9,82 +9,98 @@ import type { AssistProfile, CarClassId, VehicleParams } from './types.js';
 export const CAR_CLASS_IDS: readonly CarClassId[] = ['bulli', 'pickup', 'sport', 'beetle', 'jeep'];
 
 export interface AssistSettings {
-    counterSteer: number;     // K_CS
-    spinGuardAngle: number;   // β0 (rad)
+    counterSteer: number;     // share of the slide the front wheels follow
+    spinGuardAngle: number;   // slip angle from which the nose is turned back (rad)
+    tractionSlip: number;     // wheelspin the traction control allows (1 = the tyre's peak)
 }
 
 export const ASSIST_PROFILES: Record<AssistProfile, AssistSettings> = {
-    standard: { counterSteer: 0.50, spinGuardAngle: 35 * DEG },
-    touch: { counterSteer: 0.72, spinGuardAngle: 31 * DEG }
+    standard: { counterSteer: 0.6, spinGuardAngle: 32 * DEG, tractionSlip: 1.6 },
+    touch: { counterSteer: 0.8, spinGuardAngle: 26 * DEG, tractionSlip: 1.1 }
 };
 
 // Everything except the assist values, which come from the profile, and
 // the contact mass, which applyModifiers derives from mass
-export type ClassParams = Omit<VehicleParams, 'counterSteer' | 'spinGuardAngle' | 'contactMass'>;
+export type ClassParams = Omit<VehicleParams, 'counterSteer' | 'spinGuardAngle' | 'tractionSlip' | 'contactMass'>;
 
 function carClass(p: Omit<ClassParams, 'massRatioCap' | 'restitutionWall'>): ClassParams {
     return { ...p, massRatioCap: 1.8, restitutionWall: 0.15 };
 }
 
 export const VEHICLE_CLASSES: Record<CarClassId, ClassParams> = {
-    // Balanced, playful rear-engine bus with plush classic torsion-bar lean
+    // Tall, soft, engine in the back: leans deep into every corner
     bulli: carClass({
-        mass: 1500, wheelbase: 2.4, cgFront: 0.55, cgHeight: 0.9, yawRadius: 1.35, drive: 'rear',
-        topSpeed: 50, accel: 8.5, brakeDecel: 20,
-        gripFront: 2.1, gripRear: 2.2, aeroGrip: 0.25,
-        slipPeakFront: 7 * DEG, slipPeakRear: 6 * DEG, slideFront: 0.92, slideRear: 0.80,
-        handbrakeGrip: 0.45, steerLock: 32 * DEG, steerFalloff: 16, driftFill: 1.0,
+        mass: 1500, bodyLength: 4.92, bodyWidth: 2.07, bodyHeight: 2.23,
+        cgFront: 0.54, cgHeight: 0.62, yawRadius: 1.42,
+        wheelbase: 2.76, trackWidth: 1.573, wheelRadius: 0.383,
+        drive: 'rear', topSpeed: 50, accel: 7.2, gear1: 0.29, gear2: 0.49, gear3: 0.74, gear4: 1.08,
+        redline: 5000, gearChange: 10, brakeDecel: 11,
+        gripFront: 1.18, gripRear: 1.25, aeroGrip: 0.12,
+        slipPeakFront: 8 * DEG, slipPeakRear: 6.5 * DEG, slideFront: 0.9, slideRear: 0.8,
         offroadGrip: 0.90, offroadDrag: 0.8,
-        suspFreq: 1.85, suspDamping: 0.78, suspTravel: 0.27, rollGain: 1.25, pitchGain: 1.20,
-        trackWidth: 1.37, wheelRadius: 0.34,
+        steerLock: 34 * DEG, steerFalloff: 14,
+        suspFreq: 1.35, suspDamping: 0.38, suspTravel: 0.2, antiRollFront: 0.5, antiRollRear: 0.2,
+        driftFill: 1.0,
         colliderRadius: 1.3, colliderOffset: 0.7
     }),
-    // Heavy and stable workhorse, composed utility damping, pushes the most
+    // Heavy workhorse: slow to turn, hard to upset, pushes the most
     pickup: carClass({
-        mass: 2000, wheelbase: 3.2, cgFront: 0.45, cgHeight: 0.8, yawRadius: 1.6, drive: 'rear',
-        topSpeed: 47, accel: 8.0, brakeDecel: 18,
-        gripFront: 2.0, gripRear: 2.3, aeroGrip: 0.20,
-        slipPeakFront: 7.5 * DEG, slipPeakRear: 6 * DEG, slideFront: 0.92, slideRear: 0.85,
-        handbrakeGrip: 0.50, steerLock: 30 * DEG, steerFalloff: 16, driftFill: 0.9,
+        mass: 1950, bodyLength: 4.92, bodyWidth: 2.01, bodyHeight: 2.21,
+        cgFront: 0.48, cgHeight: 0.58, yawRadius: 1.5,
+        wheelbase: 2.76, trackWidth: 1.573, wheelRadius: 0.383,
+        drive: 'rear', topSpeed: 47, accel: 6.4, gear1: 0.29, gear2: 0.49, gear3: 0.74, gear4: 1.08,
+        redline: 4600, gearChange: 12, brakeDecel: 11,
+        gripFront: 1.16, gripRear: 1.27, aeroGrip: 0.12,
+        slipPeakFront: 8.5 * DEG, slipPeakRear: 6.5 * DEG, slideFront: 0.92, slideRear: 0.85,
         offroadGrip: 0.92, offroadDrag: 0.6,
-        suspFreq: 2.05, suspDamping: 0.86, suspTravel: 0.26, rollGain: 1.00, pitchGain: 0.95,
-        trackWidth: 1.37, wheelRadius: 0.34,
+        steerLock: 32 * DEG, steerFalloff: 14,
+        suspFreq: 1.7, suspDamping: 0.42, suspTravel: 0.19, antiRollFront: 0.5, antiRollRear: 0.2,
+        driftFill: 0.9,
         colliderRadius: 1.4, colliderOffset: 1.1
     }),
-    // Fast, stiff and planted Porsche 356 race chassis, drifts deep
+    // Porsche 356: low, stiff and exact, drifts deep
     sport: carClass({
-        mass: 1200, wheelbase: 2.8, cgFront: 0.52, cgHeight: 0.5, yawRadius: 1.3, drive: 'rear',
-        topSpeed: 55, accel: 10.5, brakeDecel: 24,
-        gripFront: 2.5, gripRear: 2.6, aeroGrip: 0.35,
-        slipPeakFront: 6 * DEG, slipPeakRear: 5.5 * DEG, slideFront: 0.92, slideRear: 0.80,
-        handbrakeGrip: 0.42, steerLock: 31 * DEG, steerFalloff: 17, driftFill: 1.0,
+        mass: 1200, bodyLength: 4.61, bodyWidth: 1.92, bodyHeight: 1.51,
+        cgFront: 0.55, cgHeight: 0.45, yawRadius: 1.25,
+        wheelbase: 2.415, trackWidth: 1.482, wheelRadius: 0.375,
+        drive: 'rear', topSpeed: 55, accel: 10, gear1: 0.3, gear2: 0.5, gear3: 0.75, gear4: 1.08,
+        redline: 7000, gearChange: 7, brakeDecel: 13,
+        gripFront: 1.42, gripRear: 1.5, aeroGrip: 0.2,
+        slipPeakFront: 7 * DEG, slipPeakRear: 6 * DEG, slideFront: 0.92, slideRear: 0.8,
         offroadGrip: 0.85, offroadDrag: 1.0,
-        suspFreq: 2.55, suspDamping: 0.92, suspTravel: 0.18, rollGain: 0.68, pitchGain: 0.70,
-        trackWidth: 1.29, wheelRadius: 0.32,
+        steerLock: 33 * DEG, steerFalloff: 16,
+        suspFreq: 2.1, suspDamping: 0.5, suspTravel: 0.14, antiRollFront: 0.6, antiRollRear: 0.3,
+        driftFill: 1.0,
         colliderRadius: 1.2, colliderOffset: 1.05
     }),
-    // Light, nimble and lively rally bug, quick acceleration and playful tail
+    // Light and lively, with a playful tail
     beetle: carClass({
-        mass: 900, wheelbase: 2.0, cgFront: 0.58, cgHeight: 0.6, yawRadius: 1.05, drive: 'rear',
-        topSpeed: 48, accel: 11.0, brakeDecel: 21,
-        gripFront: 2.3, gripRear: 2.3, aeroGrip: 0.25,
-        slipPeakFront: 7 * DEG, slipPeakRear: 6 * DEG, slideFront: 0.92, slideRear: 0.75,
-        handbrakeGrip: 0.42, steerLock: 34 * DEG, steerFalloff: 15, driftFill: 1.15,
+        mass: 900, bodyLength: 4.49, bodyWidth: 1.69, bodyHeight: 1.65,
+        cgFront: 0.57, cgHeight: 0.5, yawRadius: 1.15,
+        wheelbase: 2.64, trackWidth: 1.427, wheelRadius: 0.36,
+        drive: 'rear', topSpeed: 48, accel: 9, gear1: 0.29, gear2: 0.49, gear3: 0.74, gear4: 1.08,
+        redline: 6000, gearChange: 8, brakeDecel: 12,
+        gripFront: 1.28, gripRear: 1.28, aeroGrip: 0.1,
+        slipPeakFront: 7.5 * DEG, slipPeakRear: 6.5 * DEG, slideFront: 0.92, slideRear: 0.76,
         offroadGrip: 0.90, offroadDrag: 0.8,
-        suspFreq: 2.15, suspDamping: 0.76, suspTravel: 0.23, rollGain: 0.95, pitchGain: 1.05,
-        trackWidth: 1.3, wheelRadius: 0.33,
+        steerLock: 36 * DEG, steerFalloff: 14,
+        suspFreq: 1.65, suspDamping: 0.42, suspTravel: 0.18, antiRollFront: 0.4, antiRollRear: 0.25,
+        driftFill: 1.15,
         colliderRadius: 1.1, colliderOffset: 0.65
     }),
-    // All-wheel drive Typ 181, long-travel desert-runner suspension, unfazed off-road
+    // All-wheel drive Typ 181: long springs, at home off the road
     jeep: carClass({
-        mass: 1750, wheelbase: 2.8, cgFront: 0.48, cgHeight: 0.9, yawRadius: 1.4, drive: 'all',
-        topSpeed: 49, accel: 9.5, brakeDecel: 19,
-        gripFront: 2.1, gripRear: 2.2, aeroGrip: 0.20,
-        slipPeakFront: 9 * DEG, slipPeakRear: 8 * DEG, slideFront: 0.94, slideRear: 0.85,
-        handbrakeGrip: 0.50, steerLock: 32 * DEG, steerFalloff: 16, driftFill: 0.9,
+        mass: 1700, bodyLength: 4.35, bodyWidth: 1.89, bodyHeight: 1.73,
+        cgFront: 0.5, cgHeight: 0.6, yawRadius: 1.35,
+        wheelbase: 2.76, trackWidth: 1.576, wheelRadius: 0.37,
+        drive: 'all', topSpeed: 49, accel: 7.8, gear1: 0.28, gear2: 0.48, gear3: 0.73, gear4: 1.08,
+        redline: 5200, gearChange: 9, brakeDecel: 11,
+        gripFront: 1.18, gripRear: 1.24, aeroGrip: 0.1,
+        slipPeakFront: 9 * DEG, slipPeakRear: 8 * DEG, slideFront: 0.94, slideRear: 0.86,
         offroadGrip: 1.00, offroadDrag: 0.2,
-        suspFreq: 1.70, suspDamping: 0.84, suspTravel: 0.34, rollGain: 1.15, pitchGain: 1.12,
-        trackWidth: 1.35, wheelRadius: 0.35,
+        steerLock: 34 * DEG, steerFalloff: 14,
+        suspFreq: 1.4, suspDamping: 0.42, suspTravel: 0.3, antiRollFront: 0.35, antiRollRear: 0.2,
+        driftFill: 0.9,
         colliderRadius: 1.4, colliderOffset: 0.7
     })
 };

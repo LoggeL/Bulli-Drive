@@ -7,6 +7,7 @@ import type { TerrainConfig } from '../protocol.js';
 import { createSimWorld, type ColliderInput, type GroundModel, type RampDef, type SimWorld } from '../world/colliders.js';
 import { MEGA_SCALE } from '../constants.js';
 import { BTN_BOOST, BTN_HANDBRAKE, BTN_RESET, DEG } from './constants.js';
+import { matchWheels } from './drivetrain.js';
 import { copyVehicleState, createVehicleState, type AssistProfile, type CarClassId, type SimCar, type VehicleState } from './types.js';
 import { CAR_CLASS_IDS } from './vehicleClasses.js';
 import { createSimCar, placeVehicle } from './vehicle.js';
@@ -56,6 +57,7 @@ export function spawnCar(
     placeVehicle(car.state, world, x, z, yaw);
     car.state.vx = Math.sin(yaw) * speed;
     car.state.vz = Math.cos(yaw) * speed;
+    if (speed !== 0) matchWheels(car.state, car.params);
     return car;
 }
 

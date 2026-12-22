@@ -1,20 +1,20 @@
-// One fixed tick for all cars of a session (docs/phase-1a-design.md, 6.3):
-// forces per car, then SUBSTEPS rounds of movement, world collision,
-// car-car contact and the vertical motion over the ground (section 26),
-// then drift and boost per car. The order depends
-// only on the car ids, never on the order the cars arrived in.
+// One fixed tick for all cars of a session (docs/sim-v3-design.md, 5): input
+// and drivetrain per car, then SUBSTEPS rounds of forces and motion, world
+// collision and car-car contact, then drift and boost per car. The order
+// depends only on the car ids, never on the order the cars arrived in.
 
 import type { SimWorld } from '../world/colliders.js';
 import { overlapsColliders, resolveWorld } from './collision.js';
-import { DT, GHOST_EXIT_TICKS, SUBSTEPS } from './constants.js';
+import { GHOST_EXIT_TICKS, SUBSTEPS, SUB_DT } from './constants.js';
 import { resolveContact } from './contact.js';
+import { finishTick, stepBoostPads } from './gameplay.js';
 import { applyModifiers } from './modifiers.js';
 import { updateDrafts } from './slipstream.js';
+import { probeAfterMove } from './suspension.js';
 import { resetStepEvents, type SimCar, type VehicleState } from './types.js';
-import { finishTick, integrateForces, resetVehicle, stepBoostPads, stepVertical } from './vehicle.js';
+import { beginTick, endTick, reportWheels, resetVehicle, substep } from './vehicle.js';
 
 const CONTACT_ITERATIONS = 2;
-const SUB_DT = DT / SUBSTEPS;
 // Teleport / reconciliation rewind threshold (max single-tick step at V_SAFE is 1.5 m)
 const REWIND_DIST_SQ = 2.5 * 2.5;
 
@@ -66,15 +66,14 @@ export function stepWorld(cars: SimCar[], world: SimWorld): void {
         if (!car.mods.ghost && s.wasGhost && overlapsColliders(s, car.params, world)) {
             s.ghostExit = GHOST_EXIT_TICKS;
         }
-        integrateForces(car, world);
+        beginTick(car, world);
     }
 
     for (let k = 0; k < SUBSTEPS; k++) {
         for (let i = 0; i < count; i++) {
-            const s = cars[i].state;
-            s.x += s.vx * SUB_DT;
-            s.z += s.vz * SUB_DT;
-            s.yaw += s.yawRate * SUB_DT;
+            const car = cars[i];
+            if (car.kinematic) glide(car.state);
+            else substep(car, world);
         }
         for (let i = 0; i < count; i++) {
             if (!cars[i].kinematic) resolveWorld(cars[i], world);
@@ -85,13 +84,14 @@ export function stepWorld(cars: SimCar[], world: SimWorld): void {
             }
         }
         for (let i = 0; i < count; i++) {
-            if (!cars[i].kinematic) stepVertical(cars[i], world, SUB_DT);
+            if (!cars[i].kinematic) probeAfterMove(cars[i], world);
         }
     }
 
     for (let i = 0; i < count; i++) {
         const car = cars[i];
         if (car.kinematic) continue;
+        endTick(car, world);
         if (car.events.reset) {
             car.boostPadCooldown = 0;
             car.lastBoostPadId = '';
@@ -100,17 +100,25 @@ export function stepWorld(cars: SimCar[], world: SimWorld): void {
         }
         finishTick(car);
         if (!stateIsFinite(car.state)) recoverCar(car, world);
+        reportWheels(car, world);
         car.lastTickX = car.state.x;
         car.lastTickZ = car.state.z;
     }
 }
 
+// A kinematic car goes on along its velocity
+function glide(s: VehicleState): void {
+    s.x += s.vx * SUB_DT;
+    s.z += s.vz * SUB_DT;
+    s.yaw += s.yawRate * SUB_DT;
+}
+
 function stateIsFinite(s: VehicleState): boolean {
-    return Number.isFinite(s.x) && Number.isFinite(s.y) && Number.isFinite(s.z) && Number.isFinite(s.yaw)
-        && Number.isFinite(s.vx) && Number.isFinite(s.vy) && Number.isFinite(s.vz) && Number.isFinite(s.yawRate)
-        && Number.isFinite(s.steerAngle) && Number.isFinite(s.loadX) && Number.isFinite(s.rearGrip)
-        && Number.isFinite(s.betaPrev) && Number.isFinite(s.boostMeter) && Number.isFinite(s.susp)
-        && Number.isFinite(s.scale) && Number.isFinite(s.draft);
+    // One broken number makes its sum NaN or infinite
+    return Number.isFinite(s.x + s.y + s.z + s.yaw + s.pitch + s.roll)
+        && Number.isFinite(s.vx + s.vy + s.vz + s.yawRate + s.pitchRate + s.rollRate)
+        && Number.isFinite(s.wFL + s.wFR + s.wRL + s.wRR + s.rpm)
+        && Number.isFinite(s.steerAngle + s.boostMeter + s.scale + s.draft);
 }
 
 // A car whose state went NaN or infinite (a degenerate case or a broken
