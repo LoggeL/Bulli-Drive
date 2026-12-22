@@ -112,10 +112,15 @@ describe('lights in the shaders', () => {
         expect([...NIGHT_UNIFORMS.bulliNight.value]).toEqual([0.5, NIGHT.lamps.desktop, 0, 0.25]);
         const seen = new THREE.Vector3().fromArray(NIGHT_UNIFORMS.bulliLampAt.value).applyMatrix4(cam.matrixWorld);
         expect(seen.distanceTo(new THREE.Vector3(lamps[0].x, lamps[0].y, lamps[0].z))).toBeLessThan(1e-4);
-        // Every lamp in sight has its glow
-        const glows = scene.getObjectByName('lamp-glows') as THREE.InstancedMesh;
-        expect(glows.visible).toBe(true);
-        expect(glows.count).toBe(20);
+        // Every lamp in sight has its glow and its pool of light, all in one
+        // draw call; the nearest lamp shines for real and needs no pool
+        const sprites = scene.getObjectByName('lamp-sprites') as THREE.Mesh<THREE.InstancedBufferGeometry>;
+        expect(sprites.visible).toBe(true);
+        expect(sprites.geometry.instanceCount).toBe(20);
+        const { aLamp, aLight } = sprites.geometry.attributes;
+        expect([aLamp.getX(7), aLamp.getY(7), aLamp.getZ(7)]).toEqual([lamps[7].x, lamps[7].y, lamps[7].z].map(Math.fround));
+        expect(aLight.getW(0)).toBe(0);
+        expect(aLight.getW(19)).toBeGreaterThan(0);
     });
 
     it('gives the beams to the nearest cars, the own one first, and not to hidden ones', () => {

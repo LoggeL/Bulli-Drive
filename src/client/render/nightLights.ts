@@ -193,13 +193,10 @@ export function nearestLamps(lamps: readonly StreetLight[], x: number, z: number
     for (const i of out) weight[i] = Math.min(1, Math.max(0, (end - Math.sqrt(distance(i))) / 14));
 }
 
-const _matrix = new THREE.Matrix4();
-const _color = new THREE.Color();
 const _v = new THREE.Vector3();
 const _forward = new THREE.Vector3();
 const _up = new THREE.Vector3();
 const _quaternion = new THREE.Quaternion();
-const _scale = new THREE.Vector3();
 
 export class NightLights {
     private lamps: readonly StreetLight[] = [];
@@ -210,39 +207,15 @@ export class NightLights {
     // The canvas adds display values, the HDR target linear light: less is
     // enough there for the same picture
     private readonly gain = { value: 1 };
-    private readonly pools: THREE.InstancedMesh | null = null;
-    private readonly glows: THREE.InstancedMesh | null = null;
+    private readonly sprites: LampSprites | null = null;
 
     constructor(scene: THREE.Scene, private readonly tier: RenderTier) {
         for (let i = 0; i < NIGHT.beams[tier]; i++) {
             this.beams.push({ at: new THREE.Vector3(), to: new THREE.Vector3(), up: new THREE.Vector3(), strength: 0 });
         }
         if (!NIGHT.sight[tier]) return;
-        // Light on the street adds to what the street sends back already
-        const sprite = (billboard: boolean) => new THREE.ShaderMaterial({
-            defines: billboard ? { BILLBOARD: '' } : {},
-            uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), ...WORLD_UNIFORMS, uGain: this.gain },
-            vertexShader: SPRITE_VERTEX,
-            fragmentShader: SPRITE_FRAGMENT,
-            transparent: true, depthWrite: false, fog: true,
-            blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor,
-            polygonOffset: !billboard, polygonOffsetFactor: -4, polygonOffsetUnits: -40
-        });
-        const instanced = (name: string, geometry: THREE.BufferGeometry, material: THREE.ShaderMaterial) => {
-            const mesh = new THREE.InstancedMesh(geometry, material, NIGHT.glows);
-            mesh.name = name;
-            mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-            mesh.setColorAt(0, _color.set(0xffffff));
-            mesh.instanceColor!.setUsage(THREE.DynamicDrawUsage);
-            mesh.count = 0;
-            mesh.frustumCulled = false;
-            mesh.visible = false;
-            scene.add(mesh);
-            return mesh;
-        };
-        this.pools = instanced('lamp-pools', new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2), sprite(false));
-        this.glows = instanced('lamp-glows', new THREE.PlaneGeometry(2, 2), sprite(true));
-        this.glows.renderOrder = 5;
+        this.sprites = new LampSprites(this.gain);
+        scene.add(this.sprites.mesh);
         // View space needs the camera the frame is drawn with
         const { onBeforeRender } = scene;
         scene.onBeforeRender = (...args) => {
@@ -262,7 +235,7 @@ export class NightLights {
         const on = WORLD_UNIFORMS.uLamps.value;
         NIGHT_STATE[0] = on;
         NIGHT_STATE[3] = 1 / WORLD_UNIFORMS.uShade.value;
-        if (this.pools) this.pools.visible = this.glows!.visible = on > 0;
+        if (this.sprites) this.sprites.mesh.visible = on > 0;
         this.nearest.length = this.beamCount = 0;
         if (on <= 0) return;
         this.gain.value = activePost() ? 1 : 0.35;
@@ -296,8 +269,8 @@ export class NightLights {
     }
 
     private placeSprites(camera: THREE.Camera, on: number): void {
-        const { pools, glows, lamps, weight } = this;
-        if (!pools || !glows) return;
+        const { sprites, lamps, weight } = this;
+        if (!sprites) return;
         const sight = NIGHT.sight[this.tier];
         _v.setFromMatrixPosition(camera.matrixWorld);
         let count = 0;
@@ -306,24 +279,16 @@ export class NightLights {
             const d = Math.hypot(lamp.x - _v.x, lamp.z - _v.z);
             if (d > sight) continue;
             const fade = on * Math.min(1, (sight - d) / 60);
-            const radius = NIGHT.poolRadius * lamp.height / 4.8;
-            _matrix.makeScale(radius, 1, radius).setPosition(lamp.x, lamp.y - lamp.height + 0.12, lamp.z);
-            pools.setMatrixAt(count, _matrix);
-            // Real light takes over from the pool nearby
-            pools.setColorAt(count, _color.setRGB(...NIGHT.lampColor).multiplyScalar(0.1 * fade * (1 - weight[i])));
-            // The glow grows with the distance: it stands for the lamp when
-            // the lantern itself is smaller than a pixel
-            const size = 0.55 + Math.min(d, 260) * 0.006;
-            _matrix.makeScale(size, size, size).setPosition(lamp.x, lamp.y, lamp.z);
-            glows.setMatrixAt(count, _matrix);
-            glows.setColorAt(count, _color.setRGB(...NIGHT.lampColor).multiplyScalar((0.25 + Math.min(d, 200) * 0.004) * fade));
-            count++;
+            // The glow grows with the distance: it stands for the lamp when the
+            // lantern itself is smaller than a pixel. On the street real
+            // light takes over from the pool nearby
+            sprites.set(
+                count++, lamp,
+                0.55 + Math.min(d, 260) * 0.006, (0.25 + Math.min(d, 200) * 0.004) * fade,
+                NIGHT.poolRadius * lamp.height / 4.8, 0.1 * fade * (1 - weight[i])
+            );
         }
-        for (const mesh of [pools, glows]) {
-            mesh.count = count;
-            mesh.instanceMatrix.needsUpdate = true;
-            mesh.instanceColor!.needsUpdate = true;
-        }
+        sprites.show(count);
     }
 
     private toView(camera: THREE.Camera): void {
@@ -346,39 +311,89 @@ export class NightLights {
     }
 }
 
+/** The glow at every lantern and the pool of light under it, in one draw call. */
+class LampSprites {
+    readonly mesh: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.ShaderMaterial>;
+    // The lantern and its height; size and brightness of glow and pool
+    private readonly lamp = new THREE.InstancedBufferAttribute(new Float32Array(NIGHT.glows * 4), 4);
+    private readonly light = new THREE.InstancedBufferAttribute(new Float32Array(NIGHT.glows * 4), 4);
+
+    constructor(gain: THREE.IUniform<number>) {
+        // Two squares per lamp: z = 0 the glow, 1 the pool
+        const square = (z: number) => [-1, -1, z, 1, -1, z, 1, 1, z, -1, 1, z];
+        const geometry = new THREE.InstancedBufferGeometry();
+        geometry.setAttribute('position', new THREE.Float32BufferAttribute([...square(0), ...square(1)], 3));
+        // The pool faces up when its y runs to the north, against z
+        geometry.setIndex([0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7]);
+        geometry.setAttribute('aLamp', this.lamp.setUsage(THREE.DynamicDrawUsage));
+        geometry.setAttribute('aLight', this.light.setUsage(THREE.DynamicDrawUsage));
+        geometry.instanceCount = 0;
+        this.mesh = new THREE.Mesh(geometry, new THREE.ShaderMaterial({
+            uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), ...WORLD_UNIFORMS, uGain: gain },
+            vertexShader: SPRITE_VERTEX,
+            fragmentShader: SPRITE_FRAGMENT,
+            transparent: true, depthWrite: false, fog: true,
+            // Light on the street adds to what the street sends back already
+            blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor
+        }));
+        this.mesh.name = 'lamp-sprites';
+        this.mesh.renderOrder = 5;
+        this.mesh.frustumCulled = false;
+        this.mesh.visible = false;
+    }
+
+    set(i: number, lamp: StreetLight, glowSize: number, glow: number, poolSize: number, pool: number): void {
+        this.lamp.setXYZW(i, lamp.x, lamp.y, lamp.z, lamp.height);
+        this.light.setXYZW(i, glowSize, glow, poolSize, pool);
+    }
+
+    show(count: number): void {
+        this.mesh.geometry.instanceCount = count;
+        this.lamp.needsUpdate = this.light.needsUpdate = true;
+    }
+}
+
 const SPRITE_VERTEX = /* glsl */`
+attribute vec4 aLamp;
+attribute vec4 aLight;
 varying vec2 vAt;
-varying vec3 vGlow;
+varying float vPool;
+varying float vBright;
 #include <fog_pars_vertex>
 void main() {
-	vAt = uv * 2.0 - 1.0;
-	vGlow = instanceColor;
-	#ifdef BILLBOARD
-		vec4 mvPosition = modelViewMatrix * vec4( instanceMatrix[ 3 ].xyz, 1.0 );
+	vAt = position.xy;
+	vPool = position.z;
+	vec4 mvPosition;
+	if ( vPool < 0.5 ) {
+		vBright = aLight.y;
+		mvPosition = modelViewMatrix * vec4( aLamp.xyz, 1.0 );
 		// Towards the viewer, in front of the lantern itself
 		mvPosition.xyz += normalize( -mvPosition.xyz ) * 0.4;
-		mvPosition.xy += position.xy * instanceMatrix[ 0 ][ 0 ];
-	#else
-		vec4 mvPosition = modelViewMatrix * instanceMatrix * vec4( position, 1.0 );
-	#endif
+		mvPosition.xy += position.xy * aLight.x;
+	} else {
+		vBright = aLight.w;
+		vec2 at = vec2( position.x, - position.y ) * aLight.z;
+		mvPosition = modelViewMatrix * vec4( aLamp.x + at.x, aLamp.y - aLamp.w + 0.12, aLamp.z + at.y, 1.0 );
+		// Nearer to the eye on the same line, or the ground swallows it far away
+		float d = length( mvPosition.xyz );
+		mvPosition.xyz *= 1.0 - min( 0.25 + d * 0.012, d * 0.2 ) / max( d, 1e-3 );
+	}
 	gl_Position = projectionMatrix * mvPosition;
 	#include <fog_vertex>
 }`;
 const SPRITE_FRAGMENT = /* glsl */`
 varying vec2 vAt;
-varying vec3 vGlow;
+varying float vPool;
+varying float vBright;
 uniform float uGain;
 #include <fog_pars_fragment>
 void main() {
 	float r2 = dot( vAt, vAt );
 	if ( r2 >= 1.0 ) discard;
-	#ifdef BILLBOARD
-		float shape = pow( 1.0 - sqrt( r2 ), 3.0 );
-	#else
-		// Light of a point above a plane, cut off softly at the rim
-		float shape = pow( 1.0 / ( 1.0 + r2 * 3.0 ), 1.5 ) * ( 1.0 - r2 ) * ( 1.0 - r2 );
-	#endif
-	vec3 glow = vGlow * shape * uGain;
+	// The pool: light of a point above a plane, cut off softly at the rim
+	float shape = vPool < 0.5 ? pow( 1.0 - sqrt( r2 ), 3.0 )
+		: pow( 1.0 / ( 1.0 + r2 * 3.0 ), 1.5 ) * ( 1.0 - r2 ) * ( 1.0 - r2 );
+	vec3 glow = ${vec3(NIGHT.lampColor)} * ( vBright * shape * uGain );
 	#ifdef USE_FOG
 		// Haze dims it; the haze itself is already in the picture behind
 		glow *= 1.0 - bulliFogAmount( vFogWorldPosition );
