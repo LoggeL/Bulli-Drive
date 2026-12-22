@@ -46,17 +46,14 @@ export function lateralLimit(p: LimitParams, surface: number, v: number): number
 
 /**
  * Highest speed (m/s) through a bend that asks for at most `margin` of the
- * grip, capped at the top speed: solves v²·κ = margin·μ·(g + g·aero·v²/vtop² - v²·crest).
- * crest: vertical curvature of the road (1/m, convex > 0), over which the
- * car gets lighter.
+ * grip, capped at the top speed: solves v²·κ = margin·μ·g·(1 + aero·v²/vtop²).
  */
-export function bendSpeed(p: LimitParams, surface: number, curvature: number, margin = 1, crest = 0): number {
-    const mu = margin * corneringGrip(p, surface);
+export function bendSpeed(p: LimitParams, surface: number, curvature: number, margin = 1): number {
+    const side = margin * corneringGrip(p, surface) * T.GRAVITY;
     const vt = p.topSpeed;
-    if (mu <= 0) return 0;
-    const left = Math.abs(curvature) + mu * (Math.max(0, crest) - T.GRAVITY * p.aeroGrip / (vt * vt));
-    if (left <= 0) return vt;
-    return Math.min(vt, Math.sqrt(mu * T.GRAVITY / left));
+    if (side <= 0) return 0;
+    const left = Math.abs(curvature) - side * p.aeroGrip / (vt * vt);
+    return left <= 0 ? vt : Math.min(vt, Math.sqrt(side / left));
 }
 
 /**
