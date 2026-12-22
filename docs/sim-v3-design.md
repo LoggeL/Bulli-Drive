@@ -61,34 +61,41 @@ Orte und Regeln liegen je Karte in `src/shared/maps/<map>/activities.json`, das 
 | `rules.ts`, `placing.ts`, `sight.ts` | Tempo und Grenzwerte, Aufsetzen auf der Spur, wer was sieht |
 | `nearMiss.ts` | Knappes Vorbeifahren: `nearMiss(gap, relativeSpeed)` liefert 0..1, `NearMissWatch` meldet jede Begegnung einmal und nach einer Berührung gar nicht |
 
-**Spuren.** Der Graph entsteht beim Laden aus den Straßendaten (5–90 ms je Karte) und passt sich geänderten Straßen an. Gesperrt ist eine Spur mit Rampe, Hindernis, Wasser oder mehr als 30 % Steigung. Eine Spur, von der aus man nur in eine Sackgasse käme, trägt `through = false` und bekommt keinen Verkehr. Befahren werden 32,5 von 40 km (Bulli Bay), 20,7 von 23,7 km (Alpenpass), 23,9 von 32,6 km (Logge-Forge) und 3,7 von 8,8 km (Stunt-Forge, dort steht auf jeder zweiten Straße eine Rampe).
+**Spuren.** Der Graph entsteht beim Laden aus den Straßendaten (5–90 ms je Karte) und passt sich geänderten Straßen an. Gesperrt ist eine Spur mit Rampe, Hindernis, Wasser oder mehr als 30 % Steigung. Kanten mit dem Tag `noTraffic` bekommen keine Spuren. Eine Spur, von der aus man nur in eine Sackgasse käme, trägt `through = false` und bekommt keinen Verkehr. Befahren werden 41,5 km Spur auf Bulli Bay, 20,7 km auf dem Alpenpass, 23,9 km in Logge-Forge und 3,7 km in Stunt-Forge (dort steht auf jeder zweiten Straße eine Rampe).
 
-**Fahrer.** Geplant sind höchstens 0,35 g quer, auf losem Boden weniger, dazu 1,8 m/s² Gas und 2,4 m/s² Bremse. Die Lenkgrenze kommt aus den `VehicleParams`. An der Kreuzung rechnet er aus, wie lange er bis hinter jeden Punkt seines Wegs braucht, und wartet, wenn ein Spieler vorher dort ist. Steht ein Spieler im Weg, hupt er nach 3 s und fährt nach 5,5 s vorbei, wenn die Gegenspur frei ist. Wer festhängt, kippt oder im Wasser landet, wird außer Sicht neu gesetzt.
+Jede Spur hält neben dem breitesten Auto Platz zu allen Collidern: 0,2 m auf der Straße, 0,7 m in Abbiegekurven, 0,6 m beim Wenden (`HULL_ROOM`). Gemessen wird entlang der ganzen Länge des Autos, nicht nur in seiner Mitte. Steht ein Mast näher, entfällt die Kurve.
+
+**Fahrer.** Geplant sind höchstens 0,35 g quer, auf losem Boden weniger, dazu 1,8 m/s² Gas und 2,4 m/s² Bremse. Die Lenkgrenze kommt aus den `VehicleParams`. Gelenkt wird auf einen Punkt 0,6 s voraus (3–14 m), gemessen an der Fahrtrichtung und nicht an der Nase: In engen Kurven wandert die Mitte des Autos nach innen, und nach der Nase gelenkt schnitte es jede Ecke. Haltelinien beachtet der Fahrer auch auf den nächsten Spuren, denn hinter einer Kreuzung kann die nächste Ampel zehn Meter entfernt sein. An der Kreuzung rechnet er aus, wie lange er bis hinter jeden Punkt seines Wegs braucht, und wartet, wenn ein Spieler vorher dort ist. Steht ein Spieler im Weg, hupt er nach 3 s und fährt nach 5,5 s vorbei, wenn die Gegenspur frei ist. Wer festhängt, kippt oder im Wasser landet, wird außer Sicht neu gesetzt. Als festgefahren gilt nur, wer kräftig Gas gibt und trotzdem steht; Anfahren am Berg und Kriechen in der Schlange zählen nicht.
 
 **Verwaltung.** 13 Autos je Free-Roam-Raum (`TRAFFIC_CARS`; Umgebungsvariable `TRAFFIC_CARS`, `0` = aus, in E2E-Läufen aus). Höchstens 32 Autos im Raum, Spieler gehen vor. Autos erscheinen und verschwinden nur außer Sicht: weiter weg als 330 m, oder mehr als 110 m und nicht im Blickfeld (75° je Seite). Kurz nach dem Erscheinen eines Spielers gilt stattdessen ein Mindestabstand von 45 m. Weit verstreute Spieler teilen sich die Autos. Ohne Spieler gibt es keinen Verkehr, in Party und Rennen nie.
 
 **Netz und Client.** Verkehrsautos sind Mitglieder mit `BotSession` wie die Rennbots, mit `traffic: true` in `MemberInfo` und `CAR_TRAFFIC` im Snapshot. Der Client zeichnet sie wie fremde Autos, ohne Namensschild, auf dem Radar als kleinen blassen Punkt. Auf der Handy-Stufe sind nur die 5 nächsten bis 170 m sichtbar. Boost-Pads wirken auf Verkehrsautos nicht, auch nicht in der Vorhersage (`ignoreBoostPads`).
 
-**Messwerte** (Bulli Bay, 5 simulierte Minuten, 2026-12-22, Entwicklungsrechner unter Last):
+**Messwerte** (neue Physik, Bulli Bay, 5 simulierte Minuten, 2026-12-22, Entwicklungsrechner unter Last):
 
 | Raum | Tick Mittel | Tick p99 | je Client |
 | --- | --- | --- | --- |
-| 1 Spieler, ohne Verkehr | 0,007 ms | 0,04 ms | 4,8 kB/s |
-| 1 Spieler, 13 Autos | 0,044 ms | 0,13 ms | 15,6 kB/s |
-| 4 Spieler, 13 Autos | 0,05–0,09 ms | 0,14–0,30 ms | 18,0 kB/s |
-| 8 Spieler, 13 Autos | 0,083 ms | 0,29 ms | 21,2 kB/s |
+| 1 Spieler, ohne Verkehr | 0,009 ms | 0,04 ms | 4,2 kB/s |
+| 1 Spieler, 13 Autos | 0,068 ms | 0,20 ms | 14,2 kB/s |
+| 4 Spieler, 13 Autos | 0,087 ms | 0,27 ms | 16,4 kB/s |
+| 8 Spieler, 13 Autos | 0,136 ms | 0,40 ms | 19,4 kB/s |
 
-20 simulierte Minuten mit 13 Autos auf jeder der vier Karten: keine Berührung, kein Auto aufgegeben, im Mittel 35–47 km/h, längster Halt 20 s (rote Ampel). Quer gemessen wurden Spitzen bis 0,58 g, weil Lenkkorrekturen zum Plan dazukommen.
+Je Karte dreimal 20 simulierte Minuten mit 13 Autos und verschiedenen Startwerten: keine Berührung, kein Auto aufgegeben, im Mittel 38–49 km/h, längster Halt 22 s (rote Ampel), höchstens 0,52 m neben der Linie. Quer gemessen wurden Spitzen bis 0,55 g, weil Lenkkorrekturen zum Plan dazukommen.
+
+**Prüfung aller Abbieger.** `tests/shared/traffic/turns.test.ts` fährt jede Verbindung jeder Kreuzung und jedes Wenden auf allen vier Karten, Abbieger mit allen fünf Klassen, geradeaus mit der längsten. Das sind 840 Verbindungen ohne Startwerte und ohne Zufall. Der Test verlangt mindestens 0,3 m zwischen Hülle und Collider und höchstens 0,6 m Abweichung von der Linie. Gemessen: mindestens 0,49 m (Wenden am Diner) und höchstens 0,52 m. Eine neue Karte mit einem Mast in der Kurve fällt damit sofort auf.
+
+**Bremswege mit der neuen Physik.** Bei 72 km/h folgt ein Auto mit 29 m Abstand; bremst der Spieler davor mit 5–13 m/s², bleiben mindestens 5,5 m. An jeder Ampel und jedem Stoppschild steht die Stoßstange höchstens 0,3 m hinter der Linie.
 
 **Grenzen.**
 
 - Beschleunigt ein Spieler erst, wenn ein Auto schon abbiegt, kann es zur Berührung kommen.
-- Ein Auto auf der Vorfahrtsstraße rechnet beim Geradeausfahren nicht mit Spielern, die ihm die Vorfahrt nehmen. Es bremst erst, wenn sie in seinem Weg sind.
+- Ein Auto auf der Vorfahrtsstraße rechnet beim Geradeausfahren nicht mit Spielern, die ihm die Vorfahrt nehmen. Es bremst erst, wenn sie in seinem Weg sind. Kreuzt ein Spieler so ohne zu schauen, trifft es ihn in 5–10 % der Fälle (mit der alten Physik 5–9 %).
+- Schert ein Spieler 8 m vor einem Auto ein und bremst voll, fährt es mit 2–3 m/s auf.
 - Bei Rot biegt niemand rechts ab. Straßen mit Rampen haben keinen Verkehr.
 - Ein Wrack in Sicht bleibt liegen, bis niemand hinsieht, oder nach 20 s, wenn kein Spieler näher als 70 m ist.
 - Damit die Ampeln zum Server passen, verschiebt der Client beim Betreten des Raums die Shaderzeit. Wellen und Wind springen dabei einmal.
 
-**Für die neue Physik.** Der Fahrer liest `steerLock`, `steerFalloff`, `wheelbase`, `brakeDecel`, `wheelRadius`, `colliderOffset` und `colliderRadius`. Ihre Bedeutung ist gleich geblieben, nur die Werte sind andere. Geändert hat sich eine Stelle im Fahrer: Der Pedalweg beim Bremsen folgt jetzt aus `brakeDecel` (`BRAKE_GAIN`), weil die neuen Autos mit 11–13 statt 18–24 m/s² bremsen. Mit der neuen Physik geprüft auf allen vier Karten: keine Wandkontakte, keine Berührung.
+**Für die neue Physik.** Der Fahrer liest `steerLock`, `steerFalloff`, `wheelbase`, `brakeDecel`, `wheelRadius`, `colliderOffset` und `colliderRadius`. Ihre Bedeutung ist gleich geblieben, nur die Werte sind andere. Geändert hat sich eine Stelle im Fahrer: Der Pedalweg beim Bremsen folgt jetzt aus `brakeDecel` (`BRAKE_GAIN`), weil die neuen Autos mit 11–13 statt 18–24 m/s² bremsen. Alle Messwerte oben sind mit der neuen Physik entstanden.
 
 ### 5.2 Aktivitäten
 
