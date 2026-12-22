@@ -83,6 +83,15 @@ describe('Bulli Bay: the free jumps at real gravity', () => {
         expect(short.distance).toBeGreaterThan(15);
     });
 
+    it('canal-leap crosses a channel paved from bank to bank', () => {
+        // Grass and rock lay on the bank below the lip, where the ramp's ground met it
+        const bare: string[] = [];
+        for (let x = -336; x <= -284; x += 2) {
+            for (let z = 234; z <= 258; z += 2) if (surfaceAt(map.hf, x, z) !== SURFACE.concrete) bare.push(`${x}|${z}`);
+        }
+        expect(bare).toEqual([]);
+    });
+
     it('canal-leap leaves 90 m of clear, even ground straight on after the landing at 130 km/h', () => {
         const ramp = map.ramps.find(r => r.id === 'canal-leap')!;
         const lands = flight('canal-leap', 130).distance;

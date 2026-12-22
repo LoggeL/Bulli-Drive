@@ -35,7 +35,7 @@ import { baseSample, regionSurface, smoothstep, type BaseTerrain, type KeepWeigh
 
 // Bumped whenever the bake's algorithm changes its output; part of the
 // sourceHash, so a stale terrain.bhf is detected
-export const BAKE_VERSION = 5;
+export const BAKE_VERSION = 6;
 
 // Natural ground below the water line by more than this is sea floor
 const WATER_SURFACE_DEPTH = 0.05;
@@ -573,7 +573,7 @@ function bakeStructurePads(
         const targetY = shaper.padTargetY(box, RAMP_PAD_MARGIN, preferredY);
         // First: it looks for a road on the way, and the pad is a flat zone too
         shaper.addRunUp(rx, rz, ux, uz, targetY, jump.width / 2 + RAMP_PAD_MARGIN, RAMP_RUN_UP, RAMP_RUN_UP_SIDE);
-        shaper.addPad(box, targetY, RAMP_PAD_MARGIN, RAMP_EMBANKMENT_RUN, true);
+        shaper.addPad(box, targetY, RAMP_PAD_MARGIN, RAMP_EMBANKMENT_RUN, true, true);
     }
 }
 

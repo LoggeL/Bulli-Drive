@@ -165,7 +165,8 @@ export const BaseTerrainSchema = v.strictObject({
     // Surface overrides of the natural ground (dunes, fields, snow, ice); later wins
     regions: v.array(v.strictObject({
         id: v.string(),
-        surface: v.picklist(['grass', 'sand', 'dirt', 'gravel', 'rock', 'snow', 'ice']),
+        // Concrete: for a paved bank (roads.json, bank) the bake leaves bare
+        surface: v.picklist(['grass', 'sand', 'dirt', 'gravel', 'rock', 'snow', 'ice', 'concrete']),
         polygon: Polygon
     }))
 });

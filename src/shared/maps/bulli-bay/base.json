@@ -52,6 +52,7 @@
   "rockSlope": 0.75,
   "noise": {"amplitude":2.5,"wavelength":420,"octaves":5,"gain":0.5,"ridged":0.35,"warp":{"amplitude":90,"wavelength":350},"regions":[{"id":"bulli-ridge","polygon":[[430,-960],[960,-960],[960,-150],[640,-60],[440,-160]],"amplitude":12,"blend":160},{"id":"north-wilds","polygon":[[-560,-960],[300,-960],[300,-560],[-150,-540],[-520,-600]],"amplitude":11,"blend":150},{"id":"ranch","polygon":[[180,300],[960,120],[960,960],[180,960]],"amplitude":8,"blend":200}]},
   "regions": [
+    {"id":"canal-leap-bank","polygon":[[-337,233],[-283,233],[-283,239],[-337,239]],"surface":"concrete"},
     {"id":"dunes","surface":"sand","polygon":[[-712,-620],[-610,-620],[-600,-345],[-690,-345]]},
     {"id":"quarry-walls","surface":"rock","polygon":[[330,196],[352,172],[400,142],[470,132],[520,150],[520,340],[470,352],[400,342],[352,316],[330,292]]},
     {"id":"quarry-chute","surface":"gravel","polygon":[[344,232],[380,233],[442,235],[446,241],[471,241],[471,253],[446,253],[442,251],[380,250.5],[344,254]]},

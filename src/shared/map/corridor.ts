@@ -693,14 +693,17 @@ export class TerrainShaper {
      * flat collar and a smooth `1 : embankmentRun` ramp back to natural ground.
      * When `yieldToExisting` is true, existing flat zones (roads, areas) stay
      * untouched and pad bounds clamp inside existing `[lo, hi]` so pads never
-     * introduce corridor conflicts.
+     * introduce corridor conflicts. With `yieldToRounded` the slope beside the
+     * pad keeps to the rounded slope of a road or channel instead of the
+     * straight one: no crease where they meet.
      */
     addPad(
         obox: OBox,
         targetY: number,
         flatMargin: number,
         embankmentRun = this.run,
-        yieldToExisting = false
+        yieldToExisting = false,
+        yieldToRounded = false
     ): void {
         const g = this.grid;
         const hw = obox.hw + flatMargin;
@@ -733,10 +736,13 @@ export class TerrainShaper {
                 const soft = embankmentOffset(d, embankmentRun, this.fillet);
                 let lo = targetY - lin, hi = targetY + lin;
                 let loS = targetY - soft, hiS = targetY + soft;
-                if (lo > this.hi[cell]) lo = this.hi[cell];
-                if (hi < this.lo[cell]) hi = this.lo[cell];
-                if (loS > this.hi[cell]) loS = this.hi[cell];
-                if (hiS < this.lo[cell]) hiS = this.lo[cell];
+                const rounded = yieldToRounded && d > 0;
+                const top = rounded ? this.hiSoft[cell] : this.hi[cell];
+                const bottom = rounded ? this.loSoft[cell] : this.lo[cell];
+                if (lo > top) lo = top;
+                if (hi < bottom) hi = bottom;
+                if (loS > top) loS = top;
+                if (hiS < bottom) hiS = bottom;
                 if (d <= 0 && lo >= targetY - 1e-9 && hi <= targetY + 1e-9) this.flat[cell] = 1;
                 if (lo > this.lo[cell]) this.lo[cell] = lo;
                 if (hi < this.hi[cell]) { this.hi[cell] = hi; this.bank[cell] = -1; }

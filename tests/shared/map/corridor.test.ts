@@ -975,6 +975,20 @@ describe('TerrainShaper: C1 embankment fillets, continuous noFill & structure pa
         }
     });
 
+    it('leaves the rounded bank of a channel as it is below a ramp\'s pad', () => {
+        // A channel on 0 cut into ground on 20 m, flat to z = 9, its banks 1:1.5
+        // with a fillet of 2 m; a pad on 10 m with its edge at z = 24, where the
+        // straight bank reaches 15/1.5 = 10. Between them, at z = 22, the bank
+        // is (13 - 2/2)/1.5 = 8 m high; the pad's own slope would hold 8.44 there
+        const shaper = new TerrainShaper(GRID, plane(() => 20), 1.5, 2);
+        shaper.addLine(straight(-100, 0, 100, 0, () => 0));
+        shaper.addPad({ x: 0, z: 30, hw: 4, hd: 4, ux: 0, uz: 1 }, 10, 2, 1.2, true, true);
+        const { heights, conflicts } = shaper.finish();
+        expect(conflicts.count).toBe(0);
+        expect(at(heights, 0, 22)).toBeCloseTo(8, 9);
+        for (const z of [24, 30, 36]) expect(at(heights, 0, z), `pad ${z}`).toBe(10);
+    });
+
     it('leads up to a ramp\'s pad over the run-up without an edge, and fades out beside it', () => {
         // Level ground at 0, the pad's edge at z = 0 on 2 m, driven towards +z
         // over 20 m, full effect 4 m to each side, gone 8 m further out.

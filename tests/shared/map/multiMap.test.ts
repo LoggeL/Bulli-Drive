@@ -399,9 +399,10 @@ describe('biome features and flagship Logge Forge easter-egg catalog', () => {
         // restoring hillside residential density (359 -> 430 buildings, 0 floating/buried).
         // mapVersion 5: the open world's new roads and ground (docs/sim-v3-design.md, 5). Three street palms
         // gave way to them: at the mouth of Mission Channel, over the channel and at the airfield's gate.
-        // BAKE_VERSION 5 and landing zones for 9.81 m/s² (docs/sim-v3-design.md, 5.8): the ground leads up to
-        // every jump ramp, 85 m beyond it stay free (155 m at the canal, whose ramp moved 1 m north)
-        expect(bulli.worldHash).toBe('3c004f8c');
+        // BAKE_VERSION 6 and landing zones for 9.81 m/s² (docs/sim-v3-design.md, 5.8): the ground leads up to
+        // every jump ramp, 85 m beyond it stay free (157 m at the canal, whose ramp moved
+        // 2.5 m north, clear of the bank, which is concrete all along)
+        expect(bulli.worldHash).toBe('33b36864');
         expect(bulli.plants.filter(p => p.kind === 'palm')).toHaveLength(128);
 
         const alpen = builtMap('alpen-pass');

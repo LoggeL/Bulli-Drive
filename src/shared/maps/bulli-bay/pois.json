@@ -116,7 +116,7 @@
     {"id":"ranch-knoll","x":720,"z":640,"yaw":3.141593,"width":8,"length":14,"height":2.2,"look":"earth"},
     {"id":"chaparral-flat","x":-110,"z":-656,"yaw":-1.570796,"width":8,"length":12,"height":1.6,"look":"earth"},
     {"id":"diner-lot","x":650,"z":125,"yaw":1.570796,"width":6,"length":10,"height":1.2,"look":"steel"},
-    {"id":"canal-leap","x":-310,"z":222.5,"yaw":0,"width":8,"length":15,"height":2.6,"look":"steel","landing":155},
+    {"id":"canal-leap","x":-310,"z":221,"yaw":0,"width":8,"length":15,"height":2.6,"look":"steel","landing":157},
     {"id":"quarry-kicker","x":293,"z":246,"yaw":-1.570796,"width":10,"length":14,"height":2,"look":"earth"},
     {"id":"dune-leap","x":-664,"z":-586,"yaw":0,"width":8,"length":12,"height":1.2,"look":"earth"}
   ],
