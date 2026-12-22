@@ -71,9 +71,7 @@ export class NetDriver extends NetClient {
     protected ownPose(alpha: number, withOffset: boolean, out: Pose): Pose {
         const vehicle = this.vehicle;
         if (!vehicle) return super.ownPose(alpha, withOffset, out);
-        const pose = vehicle.renderPose(withOffset);
-        out.x = pose.x; out.y = pose.y; out.z = pose.z; out.yaw = pose.yaw;
-        return out;
+        return vehicle.renderPose(withOffset, out);
     }
 
     protected afterReplay(): void {
