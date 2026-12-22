@@ -1,26 +1,42 @@
-/* The open world activities (docs/sim-v3-design.md, 4): the narrow column at
-   the top centre while driving (hud.ts), the line under the radar, and the
-   Activities page of the codex (codexView.ts). Imported by style.css. */
+/* The open world activities (docs/sim-v3-design.md, 4 and 5.7): the attempt
+   and the combo beside the radar, results and the next thing to do under it
+   (hud.ts), and the Activities page of the codex (codexView.ts). Where they
+   sit comes from the measures at the top of style.css, which imports this. */
 
 #activity-hud {
-    position: fixed;
-    top: max(1.25rem, env(safe-area-inset-top, 0px));
-    left: 50%;
-    transform: translateX(-50%);
-    width: min(420px, calc(100vw - 2rem));
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 8px;
-    pointer-events: none;
-    z-index: 14;
+    display: contents;
     color: var(--ui-paper);
     font-family: var(--ui-font);
 }
 
-/* The discovery banner has the place below the top edge: the column goes under it */
-#discovery-toast.visible ~ #activity-hud {
-    top: calc(max(5.4rem, env(safe-area-inset-top, 0px) + 4.8rem) + 5.2rem);
+/* What runs right now, in the place of the score and the race pill */
+.activity-live,
+.activity-combo {
+    position: fixed;
+    top: var(--status-top);
+    left: var(--status-left);
+    pointer-events: none;
+    z-index: 14;
+}
+
+.activity-card {
+    position: fixed;
+    top: var(--under-radar);
+    left: var(--hud-left);
+    pointer-events: none;
+    z-index: 14;
+}
+
+/* One thing in each place: the attempt before the combo it is part of, a
+   result before the banner of a discovery (which stays up longer) */
+.activity-live:not([hidden]) ~ .activity-combo {
+    display: none;
+}
+
+#ui-overlay:has(.activity-card:not([hidden])) #discovery-toast,
+#ui-overlay:has(#discovery-toast.visible) #activity-hint,
+#activity-hud:has(.activity-live:not([hidden])) ~ #activity-hint {
+    visibility: hidden;
 }
 
 #activity-hud [hidden],
@@ -54,29 +70,31 @@
 /* ---- The attempt under way ---- */
 
 .activity-live {
-    min-width: 210px;
+    width: var(--status-width);
+    min-height: var(--hud-row);
     padding: 7px 14px 8px;
     display: grid;
-    gap: 3px;
-    justify-items: center;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    align-content: center;
+    gap: 5px 12px;
     background: rgba(18, 21, 24, 0.72);
     border: 1px solid var(--ui-line);
-    border-radius: 12px;
+    border-radius: 14px;
     backdrop-filter: blur(10px);
     -webkit-backdrop-filter: blur(10px);
 }
 
 .activity-live-head {
-    display: flex;
-    gap: 10px;
-    align-items: baseline;
-    max-width: 100%;
+    min-width: 0;
+    display: grid;
+    gap: 2px;
     white-space: nowrap;
 }
 
 .activity-live-name {
-    font: 600 11px/1.2 var(--ui-font-display);
-    letter-spacing: 0.1em;
+    font: 600 12px/1.2 var(--ui-font-display);
+    letter-spacing: 0.08em;
     text-transform: uppercase;
     color: var(--ui-paper-2);
     overflow: hidden;
@@ -84,15 +102,22 @@
 }
 
 .activity-live-note {
-    font-size: 11px;
+    font-size: 12px;
+    line-height: 1.2;
     color: var(--ui-amber);
     font-variant-numeric: tabular-nums;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 .activity-live-value {
-    font: 600 24px/1 var(--ui-font-display);
+    font: 600 26px/1 var(--ui-font-display);
     font-variant-numeric: tabular-nums;
     letter-spacing: 0.02em;
+}
+
+.activity-live-bar {
+    grid-column: 1 / -1;
 }
 
 .activity-live-bar,
@@ -117,7 +142,7 @@
 /* ---- A result ---- */
 
 .activity-card {
-    max-width: 100%;
+    max-width: max(var(--under-width), var(--radar));
     padding: 8px 14px 8px 9px;
     display: flex;
     align-items: center;
@@ -205,7 +230,7 @@
 @keyframes activity-enter {
     from {
         opacity: 0;
-        transform: translateY(-8px);
+        transform: translateX(-12px);
     }
 }
 
@@ -266,9 +291,9 @@
 
 #activity-hint {
     position: fixed;
-    top: calc(max(1.25rem, env(safe-area-inset-top, 0px)) + 204px);
-    left: max(1.25rem, env(safe-area-inset-left, 0px));
-    width: 194px;
+    top: var(--under-radar);
+    left: var(--hud-left);
+    width: var(--radar);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -299,32 +324,30 @@
     filter: drop-shadow(0 0 2px rgba(0, 0, 0, 0.7));
 }
 
-/* Phones: under the boost bar and its DRIFT line, clear of the radar and the mode chip */
 @media (max-width: 768px), (pointer: coarse) {
-    #activity-hud {
-        top: calc(max(4.2rem, env(safe-area-inset-top, 0px) + 3.6rem) + 3.2rem);
-        gap: 6px;
-    }
-
     #activity-hint {
-        top: calc(max(0.65rem, env(safe-area-inset-top, 0px)) + 120px);
-        left: max(0.65rem, env(safe-area-inset-left, 0px));
         width: auto;
-        max-width: 150px;
+        max-width: var(--under-width);
         font-size: 11px;
     }
 
     .activity-live {
-        min-width: 180px;
-        padding: 5px 12px 6px;
+        padding: 4px 11px 5px;
+        gap: 4px 9px;
+        border-radius: 12px;
+    }
+
+    .activity-live-name,
+    .activity-live-note {
+        font-size: 11px;
     }
 
     .activity-live-value {
-        font-size: 20px;
+        font-size: 21px;
     }
 
     .activity-card {
-        padding: 6px 12px 6px 7px;
+        padding: 6px 11px 6px 7px;
         gap: 9px;
     }
 
@@ -338,62 +361,58 @@
     }
 }
 
-@media (max-width: 600px) and (orientation: portrait) {
-    #activity-hud {
-        top: calc(max(4.3rem, env(safe-area-inset-top, 0px) + 3.75rem) + 3.4rem);
-        width: calc(100vw - 1.5rem);
+/* Where the pill is narrow: phones sideways and below 375 px */
+@media (max-width: 374px) and (orientation: portrait), (orientation: landscape) and (max-height: 520px) and (pointer: coarse), (orientation: landscape) and (max-height: 520px) and (max-width: 768px) {
+    .activity-live {
+        column-gap: 6px;
+        padding-inline: 9px;
     }
 
-    #activity-hint {
-        top: calc(max(0.65rem, env(safe-area-inset-top, 0px)) + 102px);
+    .activity-live-name,
+    .activity-live-note {
+        font-size: 10.5px;
     }
 
-    /* No room for both side by side */
-    #activity-hud:has(> :not([hidden])) ~ #activity-hint {
-        visibility: hidden;
-    }
-}
-
-/* Landscape phones: a flat strip in the top row between the radar and the
-   mode chip, over the boost bar, so the road ahead stays free. One thing at a
-   time there; the combo goes under the boost bar */
-@media (max-height: 480px) and (pointer: coarse) {
-    #activity-hud,
-    #discovery-toast.visible ~ #activity-hud {
-        top: max(0.45rem, env(safe-area-inset-top, 0px));
-        width: min(400px, calc(100vw - 330px));
-    }
-
-    .activity-card {
-        padding: 4px 11px 4px 6px;
-    }
-
-    .activity-card .activity-icon {
-        width: 36px;
-        height: 36px;
+    .activity-live-value {
+        font-size: 17px;
     }
 
     .activity-card-note {
         display: none;
     }
+}
 
-    .activity-live {
-        padding: 4px 12px 5px;
+/* Phones sideways: flat, the stick begins not far below */
+@media (orientation: landscape) and (max-height: 520px) and (pointer: coarse), (orientation: landscape) and (max-height: 520px) and (max-width: 768px) {
+    .activity-card {
+        padding: 4px 9px 4px 6px;
+        gap: 7px;
+    }
+
+    .activity-card .activity-icon {
+        width: 28px;
+        height: 28px;
+    }
+
+    .activity-card-eyebrow {
+        letter-spacing: 0.08em;
+    }
+
+    .activity-card-title {
+        font-size: 14px;
+    }
+
+    .activity-card-side {
+        padding-left: 0;
         gap: 2px;
     }
 
-    .activity-live:has(~ .activity-card:not([hidden])) {
-        display: none;
+    .activity-card-side .activity-stars {
+        font-size: 15px;
     }
 
-    .activity-combo {
-        position: absolute;
-        top: 6.9rem;
-        padding: 3px 9px 4px;
-    }
-
-    #activity-hint {
-        top: calc(max(0.65rem, env(safe-area-inset-top, 0px)) + 122px);
+    .activity-card-value {
+        font-size: 15px;
     }
 }
 

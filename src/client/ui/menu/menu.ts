@@ -156,6 +156,8 @@ function renderPaint(): void {
         const checked = chip.dataset.paint === choice.paint;
         chip.setAttribute('aria-checked', String(checked));
         chip.tabIndex = checked ? 0 : -1;
+        // Phones sideways: the row scrolls
+        if (checked) chip.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
     }
     const name = $('.paint-name');
     if (name) name.textContent = paintById(choice.paint).name;

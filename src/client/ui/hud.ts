@@ -2,6 +2,7 @@ import { state } from '../state.js';
 import {
     carSpeedToKmh, gearLabel, revFill, REV_RED_FROM, speedoFill, SPEEDO_SCALE_MAX_KMH, SPEEDO_TICK_INTERVALS
 } from './speedoScale.js';
+import { HudFocus } from './hudFocus.js';
 import { SIM_TUNING } from '../../shared/sim/constants.js';
 import type { LocalVehicle } from '../vehicle/LocalVehicle.js';
 import { redlineOf } from '../vehicle/redline.js';
@@ -319,6 +320,8 @@ let lastPhoneKmh = -1;
 let lastPhoneGear = -1;
 let lastPhoneRevs = -1;
 
+const focus = new HudFocus();
+
 export function updateDriveHud(vehicle: LocalVehicle) {
     if (!driveMeter) {
         driveMeter = document.getElementById('drive-meter');
@@ -331,6 +334,9 @@ export function updateDriveHud(vehicle: LocalVehicle) {
     if (!driveMeter) return;
     const s = vehicle.car.state;
     updatePhoneGauge(vehicle);
+    if (state.bulli && focus.update(carSpeedToKmh(state.bulli.speed), performance.now())) {
+        document.body.classList.toggle('hud-rolling', focus.rolling);
+    }
     const percent = Math.round(s.boostMeter * 100);
     if (percent !== lastBoostPercent) {
         lastBoostPercent = percent;
