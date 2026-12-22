@@ -493,8 +493,8 @@
       "model": "prop_nether_portal",
       "x": 640,
       "z": -140,
-      "yaw": -0.78,
-      "scale": 1,
+      "yaw": -1.344,
+      "scale": 1.35,
       "colliders": [
         {
           "kind": "obox",
@@ -514,7 +514,8 @@
         }
       ],
       "clearRadius": 8,
-      "discoveryId": "sudsblaster-quarry"
+      "discoveryId": "sudsblaster-quarry",
+      "yOffset": -0.58
     },
     {
       "id": "hp-arcanum-tower",

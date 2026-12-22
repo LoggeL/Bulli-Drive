@@ -17,8 +17,8 @@ import { FLAT_MARGIN, flatHalfWidths } from '../../src/shared/map/corridor.js';
 import { pieceFoundation, placeBuildings } from '../../src/shared/map/buildings.js';
 import { heightAt, meshDeviation, waterDepth, type Heightfield } from '../../src/shared/map/heightfield.js';
 import {
-    billboardReservedBox, billboardStandFootprintBox, boostPadReservedBox, classifyMountedBillboards,
-    heroPropFootprintBox, heroPropReservedBoxes, type DiscoveriesFile
+    billboardColliders, billboardReservedBox, billboardStandFootprintBox, boostPadReservedBox, classifyMountedBillboards,
+    heroPropColliders, heroPropFootprintBox, heroPropReservedBoxes, type DiscoveriesFile
 } from '../../src/shared/map/discoverySchema.js';
 import type { MapFile, PoisFile, TracksFile, ZonesFile } from '../../src/shared/map/mapFiles.js';
 import { JUMP_LANDING, JUMP_RUNUP, LANDMARK_PIECES } from '../../src/shared/map/mapData.js';
@@ -27,7 +27,7 @@ import { MAP_REGISTRY, type MapId } from '../../src/shared/map/registry.js';
 import { WATER_DEPTH } from '../../src/shared/sim/vehicle.js';
 import { AXIS_SNAP, isAxisYaw, routeBends, routeToTrack, snapYaw, type MapTrackDef } from '../../src/shared/map/routeToTrack.js';
 import { boxSamples, placeByCentre, placementBox, yawAxis, type OBox } from '../../src/shared/map/structures.js';
-import type { RampDef } from '../../src/shared/world/colliders.js';
+import type { ColliderInput, RampDef } from '../../src/shared/world/colliders.js';
 import { SIM_TUNING_DEFAULTS } from '../../src/shared/sim/constants.js';
 import {
     junctionRadius, nearestRoad, roadSurfaceAt, type RoadEdgeData, type RoadNetwork
@@ -1205,6 +1205,30 @@ export function checkDiscoveries(
     return findings;
 }
 
+// What stops a car at a hero prop or a billboard (an arch's legs, a sign's
+// posts) stays off every road's drivable width: traffic and racers drive there
+export function checkPropsOffRoads(net: RoadNetwork, discoveries: DiscoveriesFile | undefined): Finding[] {
+    if (!discoveries) return [];
+    const findings: Finding[] = [];
+    const check = (label: string, colliders: ColliderInput[]) => {
+        let worst = 0.05, edge = '', at = { x: 0, z: 0 };
+        for (const c of colliders) {
+            if (c.kind === 'segment') continue;
+            const box: OBox = c.kind === 'circle' ? { x: c.x, z: c.z, hw: 0, hd: 0, ux: 0, uz: 1 }
+                : c.kind === 'obox' ? c : { ...c, ux: 0, uz: 1 };
+            for (const [x, z] of boxSamples(box, 0.5)) {
+                const hit = nearestRoad(net, x, z, net.maxHalfWidth + 5);
+                const into = hit ? hit.edge.halfWidth - hit.distance + (c.kind === 'circle' ? c.r : 0) : 0;
+                if (into > worst) { worst = into; edge = hit!.edge.id; at = { x: round(x), z: round(z) }; }
+            }
+        }
+        if (edge) findings.push(finding('discoveries', `${label} stands ${worst.toFixed(1)} m into the drivable width of ${edge}`, at));
+    };
+    for (const prop of discoveries.heroProps) check(`heroProp ${prop.id}`, heroPropColliders(prop));
+    for (const b of discoveries.billboards) check(`billboard ${b.id}`, billboardColliders(discoveries.heroProps, [b]));
+    return findings;
+}
+
 function sampleBoxRange(hf: Heightfield, box: OBox, step: number): { minH: number; maxH: number } {
     let minH = Infinity, maxH = -Infinity;
     for (const [x, z] of boxSamples(box, step)) {
@@ -1457,6 +1481,7 @@ export function validateMap(bundle: MapBundle): ValidationResult {
         ...checkBoundary(net, bundle.map),
         ...checkPois(net, hf, bundle.map, bundle.pois),
         ...checkDiscoveries(bundle.discoveries, hf, bundle.map, bundle.pois),
+        ...checkPropsOffRoads(net, bundle.discoveries),
         ...checkStructureGrounding(net, hf, bundle.map, bundle.pois, bundle.discoveries),
         ...checkBoostPads(net, bundle.pois, bundle.discoveries),
         ...checkZones(bundle.zones, hf),
