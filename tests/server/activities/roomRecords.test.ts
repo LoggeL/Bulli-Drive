@@ -3,6 +3,7 @@ import { RoomRecords } from '../../../src/server/activities/RoomRecords.js';
 import { mapFor } from '../../../src/server/maps.js';
 import { RoomManager } from '../../../src/server/rooms/lobby.js';
 import type { Session } from '../../../src/server/session.js';
+import type { ActivityDef } from '../../../src/shared/activities/schema.js';
 import type { MapData } from '../../../src/shared/map/mapData.js';
 import type { ActivityRecord, RoomKind } from '../../../src/shared/protocol.js';
 import { mulberry32 } from '../../../src/shared/math/rng.js';
@@ -91,6 +92,17 @@ describe('room records', () => {
         const frida = driver('Frida');
         expect(frida.transport.of('roomState').at(-1)!.activityRecords)
             .toEqual([{ activity: 'trap', value, stars: 2, name: 'Kalle' }]);
+    });
+
+    it('come from one time run at a time, as on the client', () => {
+        const at = (metres: number) => ({ x: x + Math.sin(yaw) * metres, z: z + Math.cos(yaw) * metres, yaw, width: 15 });
+        const run = (id: string, from: number, to: number): ActivityDef => ({ id, kind: 'timeRun', name: id, gates: [at(from), at(to)], stars: [30, 20, 10] });
+        const map: MapData = { ...MAP, activities: { activities: [run('first', 0, 20), run('second', 8, 26)], signs: [], collectibles: [] } };
+        lobby = new RoomManager(map, { maxPlayersPerRoom: 32, emptyRoomTtlMs: 60_000, now: () => 0 });
+        const alice = driver('Alice');
+        pass(alice, 80);
+        expect(alice.member!.car!.state.x).toBeGreaterThan(at(26).x);
+        expect(alice.transport.events('activityRecord').map(record => record.activity)).toEqual(['first']);
     });
 
     it('exist in Free Roam only', () => {

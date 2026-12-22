@@ -4,6 +4,7 @@
 // takes over.
 
 import type { GateDef } from '../race/types.js';
+import { CORRIDOR_SLACK } from './rules.js';
 
 export interface ZoneLine {
     // Points as flat arrays, with the arc length up to each
@@ -13,7 +14,8 @@ export interface ZoneLine {
     readonly length: number;
     readonly halfWidth: number;
     // The lines across the road at the two ends, facing along the path, and
-    // the same two for the way back
+    // the same two for the way back. `start` and `endBack` are driven in
+    // over, the others out over: these reach across the whole corridor
     readonly start: GateDef;
     readonly end: GateDef;
     readonly startBack: GateDef;
@@ -39,11 +41,12 @@ export function createZoneLine(path: readonly (readonly [number, number])[], wid
     }
     const yawIn = Math.atan2(x[1] - x[0], z[1] - z[0]);
     const yawOut = Math.atan2(x[n - 1] - x[n - 2], z[n - 1] - z[n - 2]);
+    const wide = width + 2 * CORRIDOR_SLACK;
     return {
         x, z, s, length: s[n - 1], halfWidth: width / 2,
         start: gateAt(x[0], z[0], yawIn, width),
-        end: gateAt(x[n - 1], z[n - 1], yawOut, width),
-        startBack: gateAt(x[0], z[0], yawIn + Math.PI, width),
+        end: gateAt(x[n - 1], z[n - 1], yawOut, wide),
+        startBack: gateAt(x[0], z[0], yawIn + Math.PI, wide),
         endBack: gateAt(x[n - 1], z[n - 1], yawOut + Math.PI, width)
     };
 }

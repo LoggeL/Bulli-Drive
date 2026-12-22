@@ -82,6 +82,14 @@ describe('the check of the activities', () => {
         expect(check(run([gate(-200, -Math.PI / 2), gate(-300, -Math.PI / 2)]))[0]).toContain('valley-jump works against the way');
     });
 
+    it('finds a run whose road leads far away from the next gate', () => {
+        const county = bay().activities.activities.find(activity => activity.id === 'run-county')! as Extract<ActivityDef, { kind: 'timeRun' }>;
+        expect(problems({ activities: [county] })).toEqual([]);
+        // Without the gates between: out along the county and back to the harbour
+        const gates = [county.gates[0], county.gates[4], county.gates[8]];
+        expect(problems({ activities: [{ ...county, gates }] })[0]).toMatch(/leads \d+ m away from gate/);
+    });
+
     it('measures the way over open ground to the road, and the way by road', () => {
         // The middle of Main Street, and the plaza beside it
         expect(wayToRoad(bay(), -430, -20)).toBe(0);
