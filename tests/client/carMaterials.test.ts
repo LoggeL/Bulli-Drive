@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { carPaintColor, cloneCarMaterial, lampUniformsOf, patchCarMaterial } from '../../src/client/assets/carMaterials.js';
+import { carPaintColor, cloneCarMaterial, lampUniformsOf, LENS, patchCarMaterial } from '../../src/client/assets/carMaterials.js';
 import { WORLD_UNIFORMS } from '../../src/client/render/look.js';
+import { onScreen } from './toneCurve.js';
 
 // The per-car material copies of the GLB cars (assets/carMaterials.ts): the
 // shader patches survive the clone (three.js drops onBeforeCompile there),
@@ -55,6 +56,21 @@ describe('car materials', () => {
         // for all cars, but not the one of an unpatched paint
         expect(cloneCarMaterial(paint).customProgramCacheKey()).toBe(paint.customProgramCacheKey());
         expect(paint.customProgramCacheKey()).not.toBe(new THREE.MeshPhysicalMaterial().customProgramCacheKey());
+    });
+
+    it('shows a red brake light and an amber indicator on the screen', () => {
+        const lit = ({ color, max }: { color: readonly number[]; max: number }) => onScreen(color.map(c => c * max));
+        const [r, g, b] = lit(LENS.tail);
+        // As bright as red gets, and neither orange nor pink. The tone curve
+        // makes (230, 60, 41) of plain sRGB red at this brightness
+        expect(r).toBeGreaterThan(225);
+        expect(g).toBeLessThan(35);
+        expect(b).toBeLessThan(35);
+        const turn = lit(LENS.turn);
+        expect(turn[0]).toBeGreaterThan(240);
+        expect(turn[1]).toBeGreaterThan(90);
+        expect(turn[1]).toBeLessThan(170);
+        expect(turn[2]).toBeLessThan(80);
     });
 
     it('mirrors the surroundings in lacquer, chrome and glass', () => {

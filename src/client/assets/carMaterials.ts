@@ -107,6 +107,16 @@ function patchGlass(material: THREE.Material): void {
     material.customProgramCacheKey = () => 'bulli-car-glass-v3';
 }
 
+// The coloured lenses alight, and how bright they get at most. The tone curve
+// (AgX) mixes a bright pure colour with white: sRGB red comes out orange, then
+// pink. The bit of negative green and blue takes that share out again, so a
+// brake light is red. Beyond the caps nothing helps
+export const LENS = {
+    tail: { color: [1, -0.055, -0.05], max: 0.7 },
+    turn: { color: [1, 0.2, -0.02], max: 1.3 }
+} as const;
+const glsl = (values: readonly number[]) => `vec3( ${values.map(value => value.toFixed(3)).join(', ')} )`;
+
 /**
  * Atlas: the lamps are emissive cells of the atlas. Tail lamps (red) light
  * up with the brake, the amber cells blink per side. The kind of lamp comes
@@ -146,13 +156,15 @@ function patchAtlas(material: THREE.Material): void {
                     if ( lampEmit.r > 0.004 ) {
                         // At dusk (bulliNight.x, render/nightLights.ts) the head
                         // lamps are on and the tail lamps glow under the brake
-                        if ( lampHue < 0.12 ) totalEmissiveRadiance *= 1.0 + bulliNight.x * 3.0 + uLamps.x * 14.0;
+                        if ( lampHue < 0.12 ) totalEmissiveRadiance = ${glsl(LENS.tail.color)}
+                            * min( lampEmit.r * ( 1.0 + bulliNight.x * 1.2 + uLamps.x * 14.0 ), ${LENS.tail.max.toFixed(2)} );
                         else if ( lampHue > 0.6 ) totalEmissiveRadiance *= 1.0 + bulliNight.x * 7.0;
-                        else if ( lampHue < 0.5 ) totalEmissiveRadiance *= 1.0 + ( vCarSide > 0.0 ? uLamps.y : uLamps.z ) * 16.0;
+                        else if ( lampHue < 0.5 ) totalEmissiveRadiance = ${glsl(LENS.turn.color)}
+                            * min( lampEmit.r * ( 1.0 + ( vCarSide > 0.0 ? uLamps.y : uLamps.z ) * 16.0 ), ${LENS.turn.max.toFixed(2)} );
                     }
                 }`);
     };
-    material.customProgramCacheKey = () => 'bulli-car-atlas-lamps-v3';
+    material.customProgramCacheKey = () => 'bulli-car-atlas-lamps-v4';
 }
 
 /** Installs the game's shader patch of a car material (once per material object). */

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { DRAW_ORDER } from './drawOrder.js';
 import { roomClock } from '../../shared/map/daylight.js';
 import { DEFAULT_MAP_ID, MAP_REGISTRY, type MapAtmosphereSpec } from '../../shared/map/registry.js';
 import { state } from '../state.js';
@@ -290,7 +291,12 @@ function initContactShadows(scene: THREE.Scene): void {
                 #include <fog_fragment>
             }
         `,
-        transparent: true,
+        // Blended, yet drawn among the solid things (drawOrder.ts)
+        transparent: false,
+        blending: THREE.CustomBlending,
+        blendSrc: THREE.SrcAlphaFactor,
+        blendDst: THREE.OneMinusSrcAlphaFactor,
+        blendSrcAlpha: THREE.OneFactor,
         depthWrite: false,
         fog: true
     });
@@ -300,8 +306,7 @@ function initContactShadows(scene: THREE.Scene): void {
     contactShadows.count = 0;
     contactShadows.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     contactShadows.frustumCulled = false;
-    // Before other transparent objects (particles, shields)
-    contactShadows.renderOrder = -1;
+    contactShadows.renderOrder = DRAW_ORDER.contactShadow;
     scene.add(contactShadows);
 }
 

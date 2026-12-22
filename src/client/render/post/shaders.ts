@@ -255,7 +255,9 @@ void main() {
 	color += texture2D( tBloom, vUv ).rgb * uBloom;
 	vec2 off = ( vUv - 0.5 ) * vec2( mix( 1.0, uAspect, 0.5 ), 1.0 );
 	color *= 1.0 - uVignette * smoothstep( 0.12, 0.85, dot( off, off ) * 2.0 );
-	gl_FragColor = vec4( max( color, vec3( 0.0 ) ), 1.0 );
+	// A little below zero is a colour purer than sRGB (the red lenses of the
+	// cars, assets/carMaterials.ts); the tone curve brings it back into range
+	gl_FragColor = vec4( max( color, vec3( - 0.2 ) ), 1.0 );
 	#include <tonemapping_fragment>
 	#include <colorspace_fragment>
 	gl_FragColor.rgb += ( dither - 0.5 ) / 255.0;
