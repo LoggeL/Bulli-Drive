@@ -23,6 +23,7 @@ import {
     IDLE_KICK_MS, INPUT_REPEAT_TICKS, LAGGY_MISS_RATE, LAGGY_RECOVER_TICKS, LAGGY_RTT_MS,
     LAGGY_WINDOW_TICKS, SNAPSHOT_EVERY, TICK_MS
 } from '../../shared/net/constants.js';
+import { matchWheels } from '../../shared/sim/drivetrain.js';
 import { applyContactGhostFloor, copyInput, stopInput } from '../../shared/sim/inputs.js';
 import { createVehicleInput, type CarClassId, type SimCar, type VehicleInput } from '../../shared/sim/types.js';
 import { createSimCar, placeVehicle, spawnVehicle } from '../../shared/sim/vehicle.js';
@@ -623,6 +624,7 @@ export abstract class Room {
                 placeVehicle(s, this.world, place.x, place.z, place.yaw);
                 s.vx = Math.sin(place.yaw) * place.speed;
                 s.vz = Math.cos(place.yaw) * place.speed;
+                matchWheels(s, m.car.params);
                 this.onPlaced(m, T);
             }
         }
