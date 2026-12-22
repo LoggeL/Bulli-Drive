@@ -861,16 +861,16 @@ describe('checkTrack', () => {
 
     it('allows the fastest class 1 m/s more at the lip than where it lands, not more', () => {
         // AIR_BRAKE_TOLERANCE at its edge. Near the corner at the end of bc
-        // the Sport (about 32.5 m/s at the lip) lands where each 2 m further
+        // the Sport (about 32.1 m/s at the lip) lands where each 2 m further
         // on its allowed speed drops by about 13 · 2 / 32 = 0.8 m/s, so the
         // excess moves in steps of about 0.8 m/s with the touch-down. Two
         // ramps on either side of 1 m/s, excess measured (regression lock of
-        // the speed profile, not recomputed here): s 112 0.9 m/s (117
-        // against 114 km/h), which passes; s 113 1.7 m/s, which does not
+        // the speed profile, not recomputed here): s 112 0.5 m/s (116
+        // against 114 km/h), which passes; s 113 1.3 m/s, which does not
         const at = (s: number, height: number) => messages(checkTrack(square(), big, { ...LOOP, ramps: [{ edge: 'bc', s, length: 10, height }] }).findings);
         expect(at(112, 1.5)).toEqual([]);
         expect(at(113, 1.5)).toEqual([expect.stringMatching(
-            /^track loop: ramp at s = 113 on bc: sport lands too close before a bend: 117 km\/h at the lip, 111 km\/h allowed where it lands 40 m on \(it would have to brake in the air\)$/)]);
+            /^track loop: ramp at s = 113 on bc: sport lands too close before a bend: 116 km\/h at the lip, 111 km\/h allowed where it lands 39 m on \(it would have to brake in the air\)$/)]);
     });
 
     it('reports the slowest class\'s flight over the real ground, longer where it falls away', () => {
