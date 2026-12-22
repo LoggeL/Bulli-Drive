@@ -5,11 +5,25 @@ import type { MapData } from '../../../src/shared/map/mapData.js';
 import type { LocalVehicle } from '../../../src/client/vehicle/LocalVehicle.js';
 import { createSimCar } from '../../../src/shared/sim/vehicle.js';
 import { mapFor } from '../../../src/server/maps.js';
+import type { ActivityDef, MapActivities } from '../../../src/shared/activities/schema.js';
+import type { RadarLayer } from '../../../src/client/ui/minimap.js';
 import { SET, TRAP } from './fixtures.js';
 
 // The wiring of the activities (src/client/activities/activities.ts): the
 // own car's ticks end in the store and on the card, in Free Roam only.
-// Without a scene: the signs are looked at in the browser.
+// The signs and the radar are stand-ins that note what they are told; how
+// they look is checked in the browser.
+
+const drawn = vi.hoisted(() => ({ run: null as { id: string; gate: number } | null, radar: null as unknown }));
+vi.mock('../../../src/client/activities/markers.js', () => ({
+    ActivityMarkers: class {
+        group = { visible: false };
+        sync({ run }: { run: typeof drawn.run }): void { drawn.run = run; }
+        update(): void { /* drawn by three */ }
+        dispose(): void { /* nothing held */ }
+    }
+}));
+vi.mock('../../../src/client/ui/minimap.js', () => ({ setRadarLayer: (layer: unknown) => { drawn.radar = layer; } }));
 
 let activities: typeof import('../../../src/client/activities/activities.js');
 let store: (typeof import('../../../src/client/activities/store.js'))['activityStore'];
@@ -132,5 +146,109 @@ describe('the surfboard', () => {
         state.bulli = { setSurfboard: next, vehicle: null } as unknown as typeof state.bulli;
         frame();
         expect(next.mock.calls).toEqual([[true]]);
+    });
+});
+
+describe('a time run with the start of another one on its way', () => {
+    const gate = (z: number) => ({ x: 0, z, yaw: 0, width: 12 });
+    const run = (id: string, ...at: number[]): ActivityDef => ({ id, kind: 'timeRun', name: id, stars: [60, 45, 30], gates: at.map(gate) });
+    const RUNS: MapActivities = { activities: [run('first', 100, 300, 500), run('second', 200, 900)], signs: [], collectibles: [] };
+
+    /** Straight north at 40 m/s; returns what the display, the signs and the radar show then. */
+    function northTo(z: number): { hud: string | null; signs: typeof drawn.run; radar: number | null } {
+        while (car.state.z < z) {
+            car.state.z += 40 / 60;
+            for (const hook of hooks.afterTick) hook({ car, net: null } as unknown as LocalVehicle);
+        }
+        return shown();
+    }
+
+    function shown(): ReturnType<typeof northTo> {
+        state.bulli = { setSurfboard() { /* not here */ }, group: { position: car.state }, vehicle: { car } } as unknown as typeof state.bulli;
+        for (const hook of hooks.frame) hook(1 / 60);
+        // The next gate is the only full circle of this size on the radar
+        let radar: number | null = null;
+        const ctx = new Proxy({}, { get: (_t, key) => key === 'arc' ? (_x: number, y: number, r: number) => { if (r === 3.4) radar = y; } : () => { /* no canvas */ }, set: () => true });
+        (drawn.radar as RadarLayer)(ctx as unknown as CanvasRenderingContext2D, (x, z) => ({ x, y: z, offMap: false }) as ReturnType<Parameters<RadarLayer>[1]>, 0);
+        const live = document.querySelector<HTMLElement>('.activity-live')!;
+        return { hud: live.hidden ? null : live.querySelector('.activity-live-name')!.textContent, signs: drawn.run, radar };
+    }
+
+    beforeEach(() => {
+        state.scene = { add() { /* no scene */ } } as unknown as typeof state.scene;
+        activities.mountActivities({ ...mapFor('bulli-bay'), activities: RUNS } as MapData);
+        activities.enterActivityRoom('freeroam');
+        Object.assign(car.state, createVehicleState(), { z: 60, vz: 40, wallTicks: 255 });
+    });
+
+    it('stays the one on the display, the signs and the radar, to its last gate', () => {
+        expect(northTo(90)).toEqual({ hud: null, signs: null, radar: null });
+        expect(northTo(150)).toEqual({ hud: 'first', signs: { id: 'first', gate: 1 }, radar: 300 });
+        expect(northTo(250)).toEqual({ hud: 'first', signs: { id: 'first', gate: 1 }, radar: 300 });
+        expect(northTo(310)).toEqual({ hud: 'first', signs: { id: 'first', gate: 2 }, radar: 500 });
+        expect(northTo(520)).toEqual({ hud: null, signs: null, radar: null });
+        expect(document.querySelector('.activity-card-title')!.textContent).toBe('first');
+    });
+
+    it('keeps the display while a zone on the way comes and goes', () => {
+        const zone: ActivityDef = { id: 'zone', kind: 'speedZone', name: 'zone', path: [[0, 120], [0, 400]], width: 10, stars: [50, 70, 90] };
+        activities.mountActivities({ ...mapFor('bulli-bay'), activities: { ...RUNS, activities: [...RUNS.activities, zone] } } as MapData);
+        activities.enterActivityRoom('freeroam');
+        expect(northTo(150).hud).toBe('first');
+        // Beside the road: out of the zone, not off the way of the run
+        for (let i = 0; i < 6; i++) {
+            car.state.x += 2;
+            northTo(car.state.z + 1);
+        }
+        expect(shown().hud).toBe('first');
+        expect(document.querySelector<HTMLElement>('.activity-card')!.hidden).toBe(true);
+    });
+
+    it('says why it ended, but goes quietly when it was only driven into', () => {
+        const card = () => document.querySelector<HTMLElement>('.activity-card')!;
+        const stop = () => {
+            car.events.reset = true;
+            for (const hook of hooks.afterTick) hook({ car, net: null } as unknown as LocalVehicle);
+            car.events.reset = false;
+        };
+        northTo(150);
+        stop();
+        expect(shown()).toEqual({ hud: null, signs: null, radar: null });
+        expect(card().hidden).toBe(true);
+        car.state.z = 60;
+        northTo(320);
+        stop();
+        expect(card().querySelector('.activity-card-eyebrow')!.textContent).toBe('Ended by the reset');
+    });
+});
+
+describe('a record of the own car', () => {
+    const eyebrow = () => document.querySelector('.activity-card-eyebrow')!.textContent;
+
+    function recordAfter(prepare: () => void): string | null {
+        activities.enterActivityRoom('freeroam');
+        prepare();
+        drivePast();
+        activities.onActivityRecord('me', { activity: 'trap', value: 144, stars: 2, name: 'Kalle' });
+        return eyebrow();
+    }
+
+    beforeEach(() => {
+        state.myId = 'me';
+        state.myName = 'Kalle';
+        state.remotePlayers = {};
+    });
+
+    it('is none alone in the room, with traffic only or over an own one', () => {
+        expect(recordAfter(() => { state.remotePlayers = { t1: { traffic: true } } as never; })).toBe('Speed trap');
+        expect(recordAfter(() => activities.enterActivityRoom('freeroam', [{ activity: 'trap', value: 100, stars: 1, name: 'Kalle' }]))).toBe('Speed trap');
+        // It counts in the codex all the same
+        expect(session.records.get('trap')).toMatchObject({ value: 144 });
+    });
+
+    it('is one with somebody else there, or over the one of a driver who left', () => {
+        expect(recordAfter(() => { state.remotePlayers = { ada: {} } as never; })).toBe('Room record');
+        state.remotePlayers = {};
+        expect(recordAfter(() => activities.enterActivityRoom('freeroam', [{ activity: 'trap', value: 100, stars: 1, name: 'Ada' }]))).toBe('Room record');
     });
 });
