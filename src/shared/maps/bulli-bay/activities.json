@@ -3,7 +3,7 @@
   "version": 1,
   "mapId": "bulli-bay",
   "activities": [
-    {"id":"trap-ocean","kind":"speedTrap","name":"Ocean Boulevard","x":-560,"z":18,"yaw":0,"width":17,"stars":[85,115,160]},
+    {"id":"trap-ocean","kind":"speedTrap","name":"Ocean Boulevard","x":-560,"z":18,"yaw":0,"width":17,"stars":[85,115,145]},
     {"id":"trap-cliffs","kind":"speedTrap","name":"Cliffside Highway","x":-696.3,"z":-655.3,"yaw":0.785,"width":14,"stars":[80,110,150]},
     {"id":"trap-main","kind":"speedTrap","name":"Main Street","x":-430,"z":-20,"yaw":1.571,"width":15,"stars":[85,120,165]},
     {"id":"trap-harbor","kind":"speedTrap","name":"Harbor Mile","x":-250,"z":298,"yaw":1.546,"width":15,"stars":[80,115,160]},
@@ -41,7 +41,7 @@
     {"id":"run-coast","kind":"timeRun","name":"Coast Run","gates":[{"x":-747.4,"z":-878.3,"yaw":-0.496,"width":15},{"x":-707.5,"z":-666.6,"yaw":0.781,"width":15},{"x":-581.9,"z":-481.7,"yaw":0.087,"width":15},{"x":-562.1,"z":-255.8,"yaw":0.13,"width":18},{"x":-560,"z":-36,"yaw":0,"width":18},{"x":-557.7,"z":215.8,"yaw":0.144,"width":18},{"x":-492.4,"z":410.5,"yaw":1.006,"width":15}],"stars":[58,46,35]},
     {"id":"run-summit","kind":"timeRun","name":"Race to the Summit","gates":[{"x":393.6,"z":-66.3,"yaw":2.007,"width":16},{"x":601.9,"z":-166,"yaw":2.233,"width":16},{"x":545.2,"z":-342.8,"yaw":-2.042,"width":16},{"x":589,"z":-460.7,"yaw":1.99,"width":16},{"x":678,"z":-564.7,"yaw":-1.641,"width":16},{"x":484.9,"z":-606.9,"yaw":3.09,"width":16},{"x":616.6,"z":-777.1,"yaw":1.571,"width":16}],"stars":[88,71,54]},
     {"id":"run-harbor","kind":"timeRun","name":"Harbor Circuit","gates":[{"x":-290,"z":297,"yaw":1.546,"width":16},{"x":-83,"z":303.5,"yaw":1.531,"width":16},{"x":-20,"z":450,"yaw":0,"width":16},{"x":-20,"z":656,"yaw":0,"width":16},{"x":-170.8,"z":716,"yaw":-1.605,"width":16},{"x":-322,"z":647,"yaw":-3.142,"width":16},{"x":-327.2,"z":445.1,"yaw":2.469,"width":16},{"x":-290,"z":297,"yaw":1.546,"width":16}],"stars":[93,74,56]},
-    {"id":"run-ranch","kind":"timeRun","name":"Ranch Rally","gates":[{"x":561.8,"z":69.9,"yaw":0.081,"width":10},{"x":599.3,"z":271,"yaw":0.387,"width":10},{"x":645.9,"z":467,"yaw":-0.331,"width":10},{"x":552.6,"z":646.4,"yaw":-0.23,"width":10},{"x":407.7,"z":630.6,"yaw":-2.249,"width":11},{"x":267.1,"z":481.9,"yaw":-2.452,"width":11},{"x":133.5,"z":326.7,"yaw":-2.398,"width":11}],"stars":[71,57,44]},
+    {"id":"run-ranch","kind":"timeRun","name":"Ranch Rally","gates":[{"x":561.8,"z":69.9,"yaw":0.081,"width":10},{"x":599.3,"z":271,"yaw":0.387,"width":10},{"x":645.9,"z":467,"yaw":-0.331,"width":10},{"x":552.6,"z":646.4,"yaw":-0.23,"width":10},{"x":407.7,"z":630.6,"yaw":-2.249,"width":11},{"x":267.1,"z":481.9,"yaw":-2.452,"width":11},{"x":133.5,"z":326.7,"yaw":-2.398,"width":11}],"stars":[71,57,46]},
     {"id":"run-hills","kind":"timeRun","name":"Hillside Dash","gates":[{"x":-210.5,"z":-244.4,"yaw":1.81,"width":11},{"x":-30.8,"z":-265.2,"yaw":2.065,"width":11},{"x":108,"z":-263,"yaw":-0.05,"width":11},{"x":136.5,"z":-83.6,"yaw":0.222,"width":11},{"x":-28,"z":-31.9,"yaw":-1.356,"width":16},{"x":-210,"z":-18.6,"yaw":-1.643,"width":16}],"stars":[59,47,36]},
     {"id":"trap-runway","kind":"speedTrap","name":"Old Bay Runway","x":-275,"z":-382,"yaw":1.571,"width":24,"stars":[75,100,145]},
     {"id":"trap-county","kind":"speedTrap","name":"County Road","x":-211.5,"z":796.9,"yaw":1.658,"width":12,"stars":[85,120,165]},
