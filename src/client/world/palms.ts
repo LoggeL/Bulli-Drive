@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { RenderTier } from '../effects/renderQuality.js';
 import { Batch, rng, tube, type RGB } from './batch.js';
+import { limitShadowCasters, SHADOW_REACH } from './chunkedInstances.js';
 import { patchWorldMaterial, type WorldMaterials } from './materials.js';
 import { whenWorldTextureLoaded } from './textures.js';
 
@@ -13,6 +14,9 @@ import { whenWorldTextureLoaded } from './textures.js';
 // - Wind: every vertex carries a `wind` attribute (bend, flutter, phase); the
 //   vertex shader sways the palm and flutters the leaves (materials.ts,
 //   WIND_GLSL), in the shadow pass as well (customDepthMaterial).
+// - Two models with the same leaves: the full one up close, one with fewer
+//   segments further out (phones: only that one). Palms out of view are not
+//   drawn, and only those near the camera cast shadows.
 // - Far LOD: beyond IMPOSTOR_DISTANCE a palm is a camera facing card with an
 //   image of the palm baked at runtime from the same geometry and textures
 //   (one draw call for all far palms). The card is lit with rounded normals,
@@ -36,6 +40,11 @@ export interface PalmSpot {
 // the hysteresis that keeps a palm at the border from flipping every frame
 const IMPOSTOR_DISTANCE: Record<RenderTier, number> = { desktop: 170, mobile: 110, software: 80 };
 const IMPOSTOR_HYSTERESIS = 8;
+// Up to here (m) the full model
+const FULL_DISTANCE: Record<RenderTier, number> = { desktop: 55, mobile: 0, software: 0 };
+// Levels of a palm; out of view it keeps its level and is left out
+const LEVEL = { impostor: 0, light: 1, full: 2 } as const;
+const HIDDEN = 4, CASTS = 8;
 
 // Palm dimensions at scale 1 (meters)
 const PALM = {
@@ -169,18 +178,19 @@ export interface PalmGeometry {
 
 /**
  * One palm of `kind` in object space (foot at the origin), deterministic per
- * seed. `low`: fewer segments (phones); `keepRatio`: share of the leaves kept.
+ * seed. `low`: fewer segments (from a distance and on phones), the same
+ * leaves; `keepRatio`: share of the leaves kept.
  */
-export function buildPalm(kind: PalmKind, seed: number, low: boolean, keepRatio = low ? 0.8 : 1): PalmGeometry {
+export function buildPalm(kind: PalmKind, seed: number, low: boolean, keepRatio = 1): PalmGeometry {
     const R = rng(seed);
     const keep = () => R() < keepRatio;
-    const segments = low ? (kind === 'fan' ? 3 : 4) : (kind === 'fan' ? 5 : 6);
+    const segments = low ? 3 : (kind === 'fan' ? 5 : 6);
     const radial = low ? 6 : 9;
     const trunk = new Batch(`palm-trunk-${kind}`);
     const fronds = new Batch(`palm-fronds-${kind}`);
     const { height, baseRadius, topRadius, bend } = PALM[kind];
     const points: THREE.Vector3[] = [], radii: number[] = [];
-    const rings = kind === 'fan' ? (low ? 10 : 16) : (low ? 7 : 10);
+    const rings = kind === 'fan' ? (low ? 6 : 16) : (low ? 5 : 10);
     for (let i = 0; i <= rings; i++) {
         const t = i / rings;
         points.push(new THREE.Vector3(bend * t * t, t * height, 0));
@@ -213,22 +223,19 @@ export function buildPalm(kind: PalmKind, seed: number, low: boolean, keepRatio 
             if (!keep()) continue;
             leaf(fronds, top.clone().add(new THREE.Vector3(0, -0.15 - (i % 2) * 0.25, 0)), azimuth, -1.38 - R() * 0.1, 0.05, 1.3 + R() * 0.3, 3, [0.42, 0.37, 0.3], 0.05, 0, R());
         }
-        // Green crown: five rings from steep to hanging, most leaves from the
+        // Green crown: a spiral from upright to hanging leaves, most from the
         // two green cells of the atlas, a few yellowing ones low down
-        const crown: [number, number, number, number][] = [
-            [1.35, 7, 2.4, 0.4], [0.98, 11, 2.7, 0.55], [0.6, 14, 2.9, 0.75], [0.2, 15, 3.0, 0.95], [-0.25, 12, 2.8, 1.1]
-        ];
-        crown.forEach(([elevation, count, length, droop], ring) => {
-            for (let i = 0; i < count; i++) {
-                const azimuth = (i / count) * Math.PI * 2 + R() * 0.4 + ring * 0.37;
-                if (!keep()) continue;
-                const cell = ring === 4 && R() < 0.1 ? 2 : (R() < 0.5 ? 0 : 1);
-                const g2 = 0.84 + R() * 0.16;
-                const color: RGB = cell === 2 ? [g2 * 0.8, g2 * 0.78, g2 * 0.62] : [g2 * 0.9, g2 * 1.02, g2 * 0.8];
-                leaf(fronds, top.clone().add(new THREE.Vector3(0, 0.2 - ring * 0.16, 0)), azimuth, elevation + (R() - 0.5) * 0.2, droop,
-                    length + R() * 0.4, cell, color, 0.16, (R() - 0.5) * 0.7, R());
-            }
-        });
+        const leaves = 60;
+        for (let i = 0; i < leaves; i++) {
+            const t = (i + 0.5) / leaves;
+            const azimuth = i * 2.399963 + (R() - 0.5) * 0.5;
+            if (!keep()) continue;
+            const cell = t > 0.8 && R() < 0.22 ? 2 : (R() < 0.5 ? 0 : 1);
+            const g2 = 0.8 + R() * 0.24;
+            const color: RGB = cell === 2 ? [g2 * 0.8, g2 * 0.78, g2 * 0.62] : [g2 * 0.94, g2 * 1.03, g2 * 0.78];
+            leaf(fronds, top.clone().add(new THREE.Vector3(0, 0.25 - t * 0.75, 0)), azimuth, 1.42 - 1.95 * t + (R() - 0.5) * 0.45, 0.35 + 0.75 * t + (R() - 0.5) * 0.3,
+                2.35 + 0.6 * Math.sin(Math.PI * Math.min(1, t * 1.3)) + R() * 0.45, cell, color, 0.16, (R() - 0.5) * 0.9, R());
+        }
         crownRadius = 3.3;
     } else {
         const frond = makeFrond(segments, 1);
@@ -352,18 +359,31 @@ function bakeImpostors(renderer: THREE.WebGLRenderer, geometry: Record<PalmKind,
 
 // --- Instances and LOD -----------------------------------------------------------------
 
-interface KindMeshes {
-    spots: PalmSpot[];
+// One model of a kind for all its palms at that level
+interface PalmModel {
+    geometry: PalmGeometry;
     trunk: THREE.InstancedMesh;
     fronds: THREE.InstancedMesh;
-    geometry: PalmGeometry;
+    casters: number;
+}
+
+interface KindMeshes {
+    // Indices into the field's spots
+    spots: number[];
+    models: { level: number; model: PalmModel }[];
+    // The model with the most leaves (for the impostor)
+    best: PalmGeometry;
 }
 
 export class PalmField {
     readonly group = new THREE.Group();
     private readonly kinds: Partial<Record<PalmKind, KindMeshes>> = {};
     private readonly spots: PalmSpot[];
+    // Level of each palm, with HIDDEN and CASTS
     private readonly near: Uint8Array;
+    private readonly frustum = new THREE.Frustum();
+    private readonly matrix = new THREE.Matrix4();
+    private readonly sphere = new THREE.Sphere();
     private readonly depthMaterials: THREE.Material[] = [];
     private impostors: THREE.InstancedMesh | null = null;
     private impostorMat: THREE.Material | null = null;
@@ -381,31 +401,40 @@ export class PalmField {
         this.spots = spots;
         this.near = new Uint8Array(spots.length).fill(1);
         this.distance = IMPOSTOR_DISTANCE[tier];
-        const low = tier !== 'desktop';
-        const wind = tier !== 'software';
         for (const kind of KINDS) {
-            const list = spots.filter(spot => spot.kind === kind);
+            const list = spots.flatMap((spot, i) => spot.kind === kind ? [i] : []);
             if (!list.length) continue;
-            // Software WebGL pays for every leaf pixel on the CPU: a sparser crown
-            const geometry = buildPalm(kind, kind === 'fan' ? 3 : 5, low, tier === 'software' ? 0.6 : undefined);
-            const trunk = new THREE.InstancedMesh(geometry.trunk, M.trunk, list.length);
-            const fronds = new THREE.InstancedMesh(geometry.fronds, kind === 'fan' ? M.fan : M.frond, list.length);
-            trunk.name = `palm-trunks-${kind}`;
-            fronds.name = `palm-fronds-${kind}`;
-            for (const mesh of [trunk, fronds]) {
-                mesh.castShadow = true;
-                mesh.receiveShadow = true;
-                // The shadows sway with the palms
-                if (wind) {
-                    const depth = windDepthMaterial();
-                    mesh.customDepthMaterial = depth;
-                    this.depthMaterials.push(depth);
-                }
-                this.group.add(mesh);
-            }
-            this.kinds[kind] = { spots: list, trunk, fronds, geometry };
+            const models = [this.model(kind, true, list.length, LEVEL.light)];
+            if (FULL_DISTANCE[tier] > 0) models.push(this.model(kind, false, list.length, LEVEL.full));
+            this.kinds[kind] = { spots: list, models, best: models[models.length - 1].model.geometry };
         }
         this.writeInstances();
+    }
+
+    private model(kind: PalmKind, low: boolean, capacity: number, level: number): { level: number; model: PalmModel } {
+        const { M, tier } = this;
+        // Sparser crowns on phones, and for software WebGL, which pays for
+        // every leaf pixel on the CPU
+        const geometry = buildPalm(kind, kind === 'fan' ? 3 : 5, low, tier === 'software' ? 0.6 : tier === 'mobile' ? 0.8 : 1);
+        const trunk = new THREE.InstancedMesh(geometry.trunk, M.trunk, capacity);
+        const fronds = new THREE.InstancedMesh(geometry.fronds, kind === 'fan' ? M.fan : M.frond, capacity);
+        const model: PalmModel = { geometry, trunk, fronds, casters: 0 };
+        trunk.name = `palm-trunks-${kind}${low ? '-light' : ''}`;
+        fronds.name = `palm-fronds-${kind}${low ? '-light' : ''}`;
+        for (const mesh of [trunk, fronds]) {
+            mesh.castShadow = true;
+            mesh.receiveShadow = true;
+            mesh.frustumCulled = false;
+            limitShadowCasters(mesh, () => model.casters);
+            // The shadows sway with the palms
+            if (tier !== 'software') {
+                const depth = windDepthMaterial();
+                mesh.customDepthMaterial = depth;
+                this.depthMaterials.push(depth);
+            }
+            this.group.add(mesh);
+        }
+        return { level, model };
     }
 
     /** Bakes the impostor atlas once the palm textures are in (again after a lost context). */
@@ -424,7 +453,7 @@ export class PalmField {
         target.texture.name = 'palm-impostors';
         target.texture.anisotropy = 4;
         this.bake = { target, cells: { fan: [0, 0.5], date: [0.5, 0.5] } };
-        const geometry = { fan: this.kinds.fan?.geometry ?? null, date: this.kinds.date?.geometry ?? null };
+        const geometry = { fan: this.kinds.fan?.best ?? null, date: this.kinds.date?.best ?? null };
         bakeImpostors(renderer, geometry, this.M, target);
 
         const card = new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0);
@@ -471,10 +500,12 @@ export class PalmField {
         for (const kind of KINDS) {
             const meshes = this.kinds[kind];
             if (!meshes) continue;
-            meshes.geometry.trunk.dispose();
-            meshes.geometry.fronds.dispose();
-            meshes.trunk.dispose();
-            meshes.fronds.dispose();
+            for (const { model } of meshes.models) {
+                model.geometry.trunk.dispose();
+                model.geometry.fronds.dispose();
+                model.trunk.dispose();
+                model.fronds.dispose();
+            }
             delete this.kinds[kind];
         }
         for (const mat of this.depthMaterials) mat.dispose();
@@ -497,14 +528,28 @@ export class PalmField {
         if (field === this) field = null;
     }
 
-    /** Picks near geometry or impostor per palm for this camera position. */
+    /** Picks the model or the impostor per palm for this camera. */
     update(camera: THREE.Camera): void {
         const { x, z } = camera.position;
-        const nearLimit = this.distance, farLimit = this.distance + IMPOSTOR_HYSTERESIS;
+        camera.updateMatrixWorld();
+        this.matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+        this.frustum.setFromProjectionMatrix(this.matrix);
+        const full = FULL_DISTANCE[this.tier];
         for (let i = 0; i < this.spots.length; i++) {
             const spot = this.spots[i];
             const d = Math.hypot(spot.x - x, spot.z - z);
-            const near = !this.baked ? 1 : this.near[i] ? (d < farLimit ? 1 : 0) : (d < nearLimit ? 1 : 0);
+            const before = this.near[i] & 3;
+            const limit = (border: number, inside: boolean) => d < border + (inside ? IMPOSTOR_HYSTERESIS : 0);
+            let near = !this.baked || limit(this.distance, before > 0)
+                ? limit(full, before === LEVEL.full) && full > 0 ? LEVEL.full : LEVEL.light
+                : LEVEL.impostor as number;
+            if (near) {
+                if (d < SHADOW_REACH) near |= CASTS;
+                // A margin for its shadow and for fast turns
+                this.sphere.center.set(spot.x, spot.y + 8, spot.z);
+                this.sphere.radius = 34;
+                if (!this.frustum.intersectsSphere(this.sphere)) near |= HIDDEN;
+            }
             if (near !== this.near[i]) {
                 this.near[i] = near;
                 this.dirty = true;
@@ -515,7 +560,7 @@ export class PalmField {
 
     stats(): { near: number; impostors: number; baked: boolean } {
         let near = 0;
-        for (const flag of this.near) near += flag;
+        for (const flag of this.near) near += flag & 3 ? 1 : 0;
         return { near, impostors: this.impostors ? this.spots.length - near : 0, baked: this.baked };
     }
 
@@ -524,25 +569,29 @@ export class PalmField {
         const matrix = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3();
         const up = new THREE.Vector3(0, 1, 0);
         const noRotation = new THREE.Quaternion();
-        const flags = new Map(this.spots.map((spot, i) => [spot, this.near[i]]));
         for (const kind of KINDS) {
             const meshes = this.kinds[kind];
             if (!meshes) continue;
-            let count = 0;
-            for (const spot of meshes.spots) {
-                if (!flags.get(spot)) continue;
-                q.setFromAxisAngle(up, spot.yaw);
-                s.setScalar(spot.scale);
-                matrix.compose(p.set(spot.x, spot.y, spot.z), q, s);
-                meshes.trunk.setMatrixAt(count, matrix);
-                meshes.fronds.setMatrixAt(count, matrix);
-                count++;
-            }
-            for (const mesh of [meshes.trunk, meshes.fronds]) {
-                mesh.count = count;
-                mesh.visible = count > 0;
-                mesh.instanceMatrix.needsUpdate = true;
-                if (count) mesh.computeBoundingSphere();
+            for (const { level, model } of meshes.models) {
+                let count = 0;
+                for (const casts of [CASTS, 0]) {
+                    for (const i of meshes.spots) {
+                        if (this.near[i] !== (level | casts)) continue;
+                        const spot = this.spots[i];
+                        q.setFromAxisAngle(up, spot.yaw);
+                        s.setScalar(spot.scale);
+                        matrix.compose(p.set(spot.x, spot.y, spot.z), q, s);
+                        model.trunk.setMatrixAt(count, matrix);
+                        model.fronds.setMatrixAt(count, matrix);
+                        count++;
+                    }
+                    if (casts) model.casters = count;
+                }
+                for (const mesh of [model.trunk, model.fronds]) {
+                    mesh.count = count;
+                    mesh.visible = count > 0;
+                    mesh.instanceMatrix.needsUpdate = true;
+                }
             }
         }
         const impostors = this.impostors;
@@ -550,8 +599,8 @@ export class PalmField {
         const data = impostors.geometry.getAttribute('impostor') as THREE.InstancedBufferAttribute;
         let count = 0;
         this.spots.forEach((spot, i) => {
-            if (this.near[i]) return;
-            const geometry = this.kinds[spot.kind]!.geometry;
+            if (this.near[i] & 3) return;
+            const geometry = this.kinds[spot.kind]!.best;
             const [u0, width] = this.bake!.cells[spot.kind];
             s.setScalar(spot.scale);
             matrix.compose(p.set(spot.x, spot.y, spot.z), noRotation, s);
@@ -567,12 +616,12 @@ export class PalmField {
             // Bounds of the cards (the card geometry is a unit square)
             let radius = 0;
             for (const kind of KINDS) {
-                const geometry = this.kinds[kind]?.geometry;
+                const geometry = this.kinds[kind]?.best;
                 if (geometry) radius = Math.max(radius, Math.hypot(geometry.halfWidth, geometry.height));
             }
             const box = new THREE.Box3();
             this.spots.forEach((spot, i) => {
-                if (!this.near[i]) box.expandByPoint(p.set(spot.x, spot.y, spot.z));
+                if (!(this.near[i] & 3)) box.expandByPoint(p.set(spot.x, spot.y, spot.z));
             });
             impostors.boundingSphere = box.getBoundingSphere(new THREE.Sphere());
             impostors.boundingSphere.radius += radius * 1.25;

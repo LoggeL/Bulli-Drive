@@ -58,8 +58,8 @@ test('loads, joins, drives and survives a lost WebGL context on the desktop', as
     await expect(page.locator('#splash-screen')).toBeVisible();
     expect(transcoder.sort()).toEqual(['basis_transcoder.js', 'basis_transcoder.wasm']);
     // A standalone KTX2 texture decodes through the same transcoder
-    const albedo = await debugCall<TextureProbe>(page, 'loadTextureProbe', '/textures/pbr/asphalt_albedo.ktx2');
-    expect(albedo).toMatchObject({ width: 1024, height: 1024, compressed: true, mipmaps: 11, colorSpace: 'srgb' });
+    const albedo = await debugCall<TextureProbe>(page, 'loadTextureProbe', '/textures/pbr/grass_albedo.ktx2');
+    expect(albedo).toMatchObject({ width: 512, height: 512, compressed: true, mipmaps: 10, colorSpace: 'srgb' });
 
     // ---- Join ----
     const myId = await joinFromSplash(player, 'E2E Solo');

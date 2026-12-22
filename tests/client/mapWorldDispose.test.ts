@@ -28,15 +28,15 @@ describe('Multi-map MapWorld lifecycle, dynamic layers & GPU disposal', () => {
     it('omits ocean sea on dry maps (alpen-pass, stunt-forge) and includes it on coastal/island maps (logge-forge)', () => {
         const M = createWorldMaterials('desktop');
         const alpen = new MapWorld(loadTestMap('alpen-pass'), 'desktop', M, WORLD_QUALITY.high, null);
-        expect(alpen.group.children.map(c => c.name)).toEqual(['terrain', 'roads', 'kit', 'plants', 'props']);
+        expect(alpen.group.children.map(c => c.name)).toEqual(['terrain', 'roads', 'kit', 'ground-cover', 'plants', 'props']);
         alpen.dispose();
 
         const quarry = new MapWorld(loadTestMap('stunt-forge'), 'desktop', M, WORLD_QUALITY.high, null);
-        expect(quarry.group.children.map(c => c.name)).toEqual(['terrain', 'roads', 'kit', 'plants', 'props']);
+        expect(quarry.group.children.map(c => c.name)).toEqual(['terrain', 'roads', 'kit', 'ground-cover', 'plants', 'props']);
         quarry.dispose();
 
         const forge = new MapWorld(loadTestMap('logge-forge'), 'desktop', M, WORLD_QUALITY.high, null);
-        expect(forge.group.children.map(c => c.name)).toEqual(['terrain', 'sea', 'roads', 'kit', 'plants', 'props']);
+        expect(forge.group.children.map(c => c.name)).toEqual(['terrain', 'sea', 'roads', 'kit', 'ground-cover', 'plants', 'props']);
         forge.dispose();
     }, 20_000);
 

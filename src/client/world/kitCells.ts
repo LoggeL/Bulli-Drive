@@ -57,6 +57,15 @@ export interface CellDistances {
     nearLod: number;
     // The LOD of the 125 m cells (default 1)
     midLod?: number;
+    // Coarser LOD the near cells draw into the shadow map (default: their own),
+    // and themselves beyond coarseFrom (m)
+    shadowLod?: number;
+    coarseFrom?: number;
+}
+
+/** Whether a near cell at this distance draws its coarser LOD; `coarse`: it did so far. */
+export function drawsCoarse(d: number, distances: CellDistances, coarse: boolean): boolean {
+    return d > (distances.coarseFrom ?? Infinity) + (coarse ? 0 : distances.hysteresis);
 }
 
 /** Which cells hold pieces: keys of all three levels for the pieces' positions. */

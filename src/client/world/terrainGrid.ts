@@ -161,6 +161,116 @@ export function fillLevelIndex(spacing: number, half: number, cx: number, cz: nu
     out.indexCount = t;
 }
 
+// ---- Only what the camera looks at ----
+//
+// A ring lies all round the camera, but a view of 60 to 100 degrees sees
+// less than half of it. Its cells are therefore sorted by their direction
+// from the level's centre, in SECTORS equal sectors, and the sorted index
+// stands in the buffer twice: whatever the camera looks at is one piece of
+// it, across the first sector too, so culling costs no extra draw call.
+
+export const SECTORS = 32;
+const SECTOR_ANGLE = 2 * Math.PI / SECTORS;
+
+/** Sector of every cell of a level, row by row: the direction of the cell's middle from the centre, from +x towards +z. */
+export function cellSectors(half: number): Uint8Array {
+    const n = 2 * half, sectors = new Uint8Array(n * n);
+    for (let j = 0; j < n; j++) {
+        for (let i = 0; i < n; i++) {
+            const a = Math.atan2(j + 0.5 - half, i + 0.5 - half);
+            sectors[j * n + i] = Math.floor((a < 0 ? a + 2 * Math.PI : a) / SECTOR_ANGLE) % SECTORS;
+        }
+    }
+    return sectors;
+}
+
+/**
+ * Sorts a filled index by sector, writes it to `out` twice in a row and the
+ * first index of every sector (and the total) to `starts`.
+ */
+export function sortIndexBySector(arrays: LevelArrays, half: number, sectors: Uint8Array, out: Uint32Array, starts: Uint32Array): void {
+    const { index, indexCount } = arrays;
+    const n = 2 * half + 1;
+    // The first index of a cell is its corner (i, j): fillLevelIndex
+    const sectorOf = (t: number) => sectors[Math.floor(index[t] / n) * (n - 1) + index[t] % n];
+    starts.fill(0);
+    for (let t = 0; t < indexCount; t += 6) starts[sectorOf(t) + 1] += 6;
+    for (let s = 0; s < SECTORS; s++) starts[s + 1] += starts[s];
+    const next = starts.slice(0, SECTORS);
+    for (let t = 0; t < indexCount; t += 6) {
+        const s = sectorOf(t);
+        for (let k = 0; k < 6; k++) out[next[s] + k] = index[t + k];
+        next[s] += 6;
+    }
+    out.copyWithin(indexCount, 0, indexCount);
+}
+
+/** Directions a camera sees, seen from above: from `from` counter-clockwise (+x towards +z) over `width` radians. */
+export interface Wedge {
+    from: number;
+    width: number;
+}
+
+/**
+ * The part of the sorted index to draw, as [start, count] in `out`: every
+ * sector that a point of the ring in the wedge can lie in. The camera
+ * stands `offset` from the centre, the ring begins `inner` from it.
+ */
+export function sectorRange(starts: Uint32Array, wedge: Wedge | null, offset: number, inner: number, spacing: number, out: [number, number]): void {
+    const total = starts[SECTORS];
+    out[0] = 0;
+    out[1] = total;
+    // Seen from the centre instead of the camera, a point of the ring turns
+    // by at most asin(offset / inner); a cell reaches half its diagonal
+    // round its middle
+    const turn = (offset + Math.SQRT1_2 * spacing) / inner;
+    if (!wedge || turn >= 1) return;
+    const margin = Math.asin(Math.min(1, offset / inner)) + Math.asin(Math.SQRT1_2 * spacing / inner);
+    const first = Math.floor((wedge.from - margin) / SECTOR_ANGLE);
+    const sectors = Math.floor((wedge.from + wedge.width + margin) / SECTOR_ANGLE) - first + 1;
+    if (sectors >= SECTORS) return;
+    const s = ((first % SECTORS) + SECTORS) % SECTORS, end = s + sectors;
+    out[0] = starts[s];
+    out[1] = (end > SECTORS ? total + starts[end - SECTORS] : starts[end]) - starts[s];
+}
+
+/**
+ * The directions a perspective camera sees, from its projection matrix, the
+ * inverse of it and its world matrix (column-major, like three.js); null
+ * where it looks so far up or down that they go all round.
+ */
+export function viewWedge(projection: ArrayLike<number>, inverse: ArrayLike<number>, world: ArrayLike<number>, out: Wedge): Wedge | null {
+    // Is straight up or straight down in the picture (or nearly)?
+    const ux = world[1], uy = world[5], uz = world[9];
+    const px = projection[0] * ux + projection[4] * uy + projection[8] * uz;
+    const py = projection[1] * ux + projection[5] * uy + projection[9] * uz;
+    const pw = projection[3] * ux + projection[7] * uy + projection[11] * uz;
+    if (Math.abs(px) <= Math.abs(pw) * 1.05 && Math.abs(py) <= Math.abs(pw) * 1.05) return null;
+    // Otherwise the corners of the picture span it. Angles from the first
+    // corner; all of them lie within half a turn
+    let first = 0, low = 0, high = 0;
+    for (let k = 0; k < 4; k++) {
+        const x = k & 1 ? 1 : -1, y = k & 2 ? 1 : -1;
+        const w = inverse[3] * x + inverse[7] * y + inverse[11] + inverse[15];
+        const vx = (inverse[0] * x + inverse[4] * y + inverse[8] + inverse[12]) / w;
+        const vy = (inverse[1] * x + inverse[5] * y + inverse[9] + inverse[13]) / w;
+        const vz = (inverse[2] * x + inverse[6] * y + inverse[10] + inverse[14]) / w;
+        const a = Math.atan2(world[2] * vx + world[6] * vy + world[10] * vz, world[0] * vx + world[4] * vy + world[8] * vz);
+        if (k === 0) {
+            first = a;
+            continue;
+        }
+        let d = a - first;
+        if (d > Math.PI) d -= 2 * Math.PI;
+        else if (d < -Math.PI) d += 2 * Math.PI;
+        low = Math.min(low, d);
+        high = Math.max(high, d);
+    }
+    out.from = first + low;
+    out.width = high - low;
+    return out;
+}
+
 // ---- Beyond the map's data ----
 
 // Integer hash noise for the hills beyond the map (looks only: no sim, no

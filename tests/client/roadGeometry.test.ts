@@ -6,10 +6,9 @@ import type { RoadArea } from '../../src/shared/map/roadSchema.js';
 import {
     AREA_LIFT, AREA_MAX_EDGE, AREA_WALL_DEPTH, areaFrame, buildRoadGeometry, CENTRE_CODE, cornerCurve,
     CREST_STATION_STEP, edgeRuns, edgeStations, END_CODE, groundNormal, MAX_STATION_STEP, MeshArrays,
-    RETAINING_WALL_MIN_DEPTH, RETAINING_WALL_THICKNESS, ROAD_FLAG, ROAD_LIFT, SIDEWALK_SKIRT_DEPTH, splitByChunk, subdivideAreaMesh,
+    RETAINING_WALL_MIN_DEPTH, RETAINING_WALL_THICKNESS, ROAD_FLAG, ROAD_LIFT, SIDEWALK_SKIRT_DEPTH, subdivideAreaMesh,
     triangulatePolygon
 } from '../../src/client/world/roadGeometry.js';
-import { roadBlock } from '../../src/client/world/roads.js';
 import { edge, network, node, PROFILE } from '../shared/map/fixtures.js';
 
 // The road meshes (src/client/world/roadGeometry.ts, docs/phase-3-design.md
@@ -47,7 +46,7 @@ function triangles(mesh: MeshArrays): { area: number; allUp: boolean } {
     return { area, allUp };
 }
 
-describe('ground normals and road blocks', () => {
+describe('ground normals', () => {
     it('takes the ground normal from central differences: on a plane, its normalised gradient', () => {
         // y = 0.1 x - 0.2 z + 3: the normal (-0.1, 1, 0.2) normalised
         const l = Math.sqrt(0.01 + 1 + 0.04);
@@ -55,18 +54,6 @@ describe('ground normals and road blocks', () => {
         expect(nx).toBeCloseTo(-0.1 / l, 12);
         expect(ny).toBeCloseTo(1 / l, 12);
         expect(nz).toBeCloseTo(0.2 / l, 12);
-    });
-
-    it('cuts the 2 km square into 4 × 4 blocks of 500 m, row by row from the north-west', () => {
-        expect(roadBlock(-1000, -1000)).toBe(0);
-        expect(roadBlock(-501, -999)).toBe(0);
-        expect(roadBlock(-499, -999)).toBe(1);
-        expect(roadBlock(999, -999)).toBe(3);
-        expect(roadBlock(-999, -499)).toBe(4);
-        expect(roadBlock(1, 1)).toBe(10);
-        expect(roadBlock(999, 999)).toBe(15);
-        // Beyond the square: the border blocks
-        expect(roadBlock(-1200, 1300)).toBe(12);
     });
 });
 
@@ -340,47 +327,5 @@ describe('lots', () => {
                 - (sub.points[j][1] - sub.points[i][1]) * (sub.points[k][0] - sub.points[i][0])) / 2;
         }
         expect(subArea).toBeCloseTo(10000, 6);
-    });
-});
-
-describe('chunks', () => {
-    // Two triangles, one each side of x = 0, sharing the vertex at (0, 0):
-    // centroids at x = -2/3 and +2/3, chunk = side of x = 0
-    const mesh = () => {
-        const out = new MeshArrays();
-        const n = [0, 1, 0];
-        out.vertex(-1, 0, 0, n, -1, 0, [1, 2, 3, 4], [5, 6, 7, 8]);
-        out.vertex(0, 0, 0, n, 0, 0, [1, 2, 3, 4], [5, 6, 7, 9]);
-        out.vertex(-1, 0, 1, n, -1, 1, [1, 2, 3, 4], [5, 6, 7, 10]);
-        out.vertex(1, 0, 0, n, 1, 0, [1, 2, 3, 4], [5, 6, 7, 11]);
-        out.vertex(1, 0, 1, n, 1, 1, [1, 2, 3, 4], [5, 6, 7, 12]);
-        out.index.push(0, 2, 1, 1, 4, 3);
-        return out;
-    };
-    const side = (x: number) => (x < 0 ? 0 : 1);
-
-    it('put each triangle into the chunk of its centroid, with its own copies of the vertices', () => {
-        const chunks = splitByChunk(mesh(), side);
-        expect([...chunks.keys()].sort()).toEqual([0, 1]);
-        const west = chunks.get(0)!, east = chunks.get(1)!;
-        // The shared vertex (0, 0) is in both; each chunk has 3 vertices
-        expect(vertices(west).map(v => [v.x, v.z, v.b[3]])).toEqual([[-1, 0, 8], [-1, 1, 10], [0, 0, 9]]);
-        expect(vertices(east).map(v => [v.x, v.z, v.b[3]])).toEqual([[0, 0, 9], [1, 1, 12], [1, 0, 11]]);
-        // Winding kept: (a, c, b) of the source is (0, 1, 2) of the copy
-        expect(west.index).toEqual([0, 1, 2]);
-        expect(east.index).toEqual([0, 1, 2]);
-        expect(vertices(west)[1]).toMatchObject({ u: -1, s: 1, a: [1, 2, 3, 4] });
-    });
-
-    it('keep every triangle of a layer exactly once', () => {
-        // A 60 m road, 10 m wide, across the chunk border at x = 0: 30 × 10
-        // on each side
-        const net = network([node('a', -30, 0), node('b', 30, 0)], [edge('ab', 'a', 'b')]);
-        const asphalt = buildRoadGeometry(buildRoadNetwork(net), flat).asphalt;
-        const chunks = splitByChunk(asphalt, side);
-        const total = [...chunks.values()].reduce((sum, part) => sum + part.index.length, 0);
-        expect(total).toBe(asphalt.index.length);
-        expect(triangles(chunks.get(0)!).area).toBeCloseTo(300, 6);
-        expect(triangles(chunks.get(1)!).area).toBeCloseTo(300, 6);
     });
 });

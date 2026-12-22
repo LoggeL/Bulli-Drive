@@ -31,7 +31,7 @@ interface ManifestEntry {
     kind: 'color' | 'data' | 'normal';
     width: number;
     height: number;
-    encoding: 'etc1s' | 'uastc';
+    encoding: 'etc1s' | 'uastc' | 'webp';
 }
 
 const manifest = JSON.parse(fs.readFileSync(path.join(TEXTURES, 'manifest.json'), 'utf8')) as {
@@ -44,8 +44,10 @@ const billboardsManifest = JSON.parse(fs.readFileSync(path.join(TEXTURES, 'billb
     textures: Record<string, ManifestEntry>;
 };
 
+// The WebP pictures of tools/textures/landscape.py stand in the same manifest;
+// modelBudgets.test.ts reads those
 const ALL_MANIFEST_ENTRIES: ManifestEntry[] = [
-    ...Object.values(manifest.textures),
+    ...Object.values(manifest.textures).filter(entry => entry.encoding !== 'webp'),
     ...Object.values(biomesManifest.textures).map(e => ({ ...e, file: `biomes/${e.file}` })),
     ...Object.values(billboardsManifest.textures).map(e => ({ ...e, file: `billboards/${e.file}` }))
 ];
@@ -107,9 +109,10 @@ describe('the shipped KTX2 textures', () => {
             if (transfer !== expected) wrong.push(`${file}: transfer ${transfer}, expected ${expected}`);
         }
         expect(wrong).toEqual([]);
-        // At least the map's six full PBR sets (asphalt, dry grass, gravel,
-        // sand, sidewalk, stucco; three maps each) and the lawns' albedo
-        expect(named).toBeGreaterThanOrEqual(19);
+        // At least the stucco's full PBR set, albedo and normal of dry grass
+        // and sidewalk, the albedos of sand, lawns and rock, the palm trunk's
+        // normal, and the eight biome sets (three maps each)
+        expect(named).toBeGreaterThanOrEqual(11 + 24);
     });
 
     it('match the manifest: colour space by kind, size, a full mip chain and the codec', () => {
@@ -128,8 +131,8 @@ describe('the shipped KTX2 textures', () => {
         expect(wrong).toEqual([]);
     });
 
-    it('reads the asphalt normal map the old browser check loaded: 512 x 512, 10 levels, linear', () => {
-        expect(readKtx2(fs.readFileSync(path.join(TEXTURES, 'pbr/asphalt_normal.ktx2')))).toEqual({
+    it('reads the normal map of the dry grass: 512 x 512, 10 levels, linear', () => {
+        expect(readKtx2(fs.readFileSync(path.join(TEXTURES, 'pbr/grass_dry_normal.ktx2')))).toEqual({
             width: 512, height: 512, levels: 10, colorModel: MODEL_UASTC, transfer: TRANSFER_LINEAR
         });
     });
