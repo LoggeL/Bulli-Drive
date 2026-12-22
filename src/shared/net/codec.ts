@@ -3,12 +3,14 @@
 // the input uplink and the snapshot downlink. Everything else is JSON.
 // DataView, little endian. The first byte is the frame kind.
 
-import { createVehicleState, type VehicleInput, type VehicleModifiers, type VehicleState } from '../sim/types.js';
+import { BTN_HANDBRAKE } from '../sim/constants.js';
+import { GEARS, matchWheels } from '../sim/drivetrain.js';
+import { createVehicleState, type VehicleInput, type VehicleModifiers, type VehicleParams, type VehicleState } from '../sim/types.js';
 import { INPUT_MAX_PER_PACKET } from './constants.js';
 import {
-    HEIGHT_STEP, LOAD_STEP, POS_STEP, RPM_STEP, SPEED_STEP, STEER_STEP, SUSP_STEP, TILT_RATE_STEP, YAW_RATE_STEP,
-    quantByte, quantHeight, quantLoad, quantPos, quantRpm, quantScale, quantSpeed, quantSteer,
-    quantSusp, quantTiltRate, quantUnit, quantYaw, quantYawRate, unquantYaw
+    HEIGHT_STEP, POS_STEP, RPM_STEP, SPEED_STEP, STEER_STEP, TILT_RATE_STEP, YAW_RATE_STEP,
+    quantByte, quantHeight, quantPos, quantRpm, quantScale, quantSpeed, quantSteer,
+    quantTiltRate, quantUnit, quantYaw, quantYawRate, unquantYaw
 } from './quant.js';
 
 export const FRAME_INPUT = 0x01;
@@ -173,11 +175,11 @@ export interface SnapshotHeader {
 // ---- Self block: the recipient's own car in full precision ----
 
 const SELF_F64 = [
-    'x', 'y', 'z', 'yaw', 'vx', 'vy', 'vz', 'yawRate', 'steerAngle', 'loadX', 'rearGrip', 'betaPrev',
-    'boostMeter', 'susp', 'scale', 'draft',
+    'x', 'y', 'z', 'yaw', 'vx', 'vy', 'vz', 'yawRate', 'steerAngle',
+    'boostMeter', 'scale', 'draft',
     'pitch', 'roll', 'pitchRate', 'rollRate', 'wFL', 'wFR', 'wRL', 'wRR', 'rpm'
 ] as const satisfies readonly (keyof VehicleState)[];
-const SELF_U8 = ['airTicks', 'driftLowTicks', 'wallTicks', 'resetHold', 'reverseHold', 'ghostExit', 'waterTicks',
+const SELF_U8 = ['airTicks', 'overTicks', 'driftLowTicks', 'wallTicks', 'resetHold', 'reverseHold', 'ghostExit', 'waterTicks',
     'gear', 'shiftTicks', 'skid'] as const satisfies readonly (keyof VehicleState)[];
 const SELF_U16 = ['driftTicks', 'ghostTicks'] as const satisfies readonly (keyof VehicleState)[];
 const SELF_BOOL = ['grounded', 'boosting', 'wasGhost'] as const satisfies readonly (keyof VehicleState)[];
@@ -246,9 +248,9 @@ function readInput(view: DataView, at: number): VehicleInput {
     };
 }
 
-// ---- Compact record: every other car, 41 bytes ----
+// ---- Compact record: every other car, 38 bytes ----
 
-export const COMPACT_BYTES = 41;
+export const COMPACT_BYTES = 38;
 
 export interface CompactCar {
     slot: number;
@@ -260,10 +262,7 @@ export interface CompactCar {
     steerAngle: number;
     input: VehicleInput;
     scale: number;
-    susp: number;
     boostMeter: number;
-    rearGrip: number;
-    loadX: number;
     ghostTicks: number;
     // Sim v3 (docs/sim-v3-design.md, 2)
     pitch: number; roll: number;
@@ -296,18 +295,15 @@ export function writeCompactCar(view: DataView, at: number, slot: number, flags:
     view.setInt8(at + 21, quantSteer(s.steerAngle));
     writeInput(view, at + 22, input);
     view.setUint8(at + 26, quantScale(s.scale));
-    view.setInt8(at + 27, quantSusp(s.susp));
-    view.setUint8(at + 28, quantUnit(s.boostMeter));
-    view.setUint8(at + 29, quantUnit(s.rearGrip));
-    view.setInt8(at + 30, quantLoad(s.loadX));
-    view.setUint8(at + 31, quantByte(s.ghostTicks));
-    view.setUint16(at + 32, quantYaw(s.pitch), true);
-    view.setUint16(at + 34, quantYaw(s.roll), true);
-    view.setInt8(at + 36, quantTiltRate(s.pitchRate));
-    view.setInt8(at + 37, quantTiltRate(s.rollRate));
-    view.setUint8(at + 38, quantRpm(s.rpm));
-    view.setUint8(at + 39, quantByte(s.gear));
-    view.setUint8(at + 40, quantByte(s.skid));
+    view.setUint8(at + 27, quantUnit(s.boostMeter));
+    view.setUint8(at + 28, quantByte(s.ghostTicks));
+    view.setUint16(at + 29, quantYaw(s.pitch), true);
+    view.setUint16(at + 31, quantYaw(s.roll), true);
+    view.setInt8(at + 33, quantTiltRate(s.pitchRate));
+    view.setInt8(at + 34, quantTiltRate(s.rollRate));
+    view.setUint8(at + 35, quantRpm(s.rpm));
+    view.setUint8(at + 36, quantByte(s.gear));
+    view.setUint8(at + 37, quantByte(s.skid));
     return at + COMPACT_BYTES;
 }
 
@@ -326,18 +322,15 @@ function readCompactCar(view: DataView, at: number): CompactCar {
         steerAngle: view.getInt8(at + 21) * STEER_STEP,
         input: readInput(view, at + 22),
         scale: 1 + view.getUint8(at + 26) / 100,
-        susp: view.getInt8(at + 27) * SUSP_STEP,
-        boostMeter: view.getUint8(at + 28) / 255,
-        rearGrip: view.getUint8(at + 29) / 255,
-        loadX: view.getInt8(at + 30) * LOAD_STEP,
-        ghostTicks: view.getUint8(at + 31),
-        pitch: unquantYaw(view.getUint16(at + 32, true)),
-        roll: unquantYaw(view.getUint16(at + 34, true)),
-        pitchRate: view.getInt8(at + 36) * TILT_RATE_STEP,
-        rollRate: view.getInt8(at + 37) * TILT_RATE_STEP,
-        rpm: view.getUint8(at + 38) * RPM_STEP,
-        gear: view.getUint8(at + 39),
-        skid: view.getUint8(at + 40)
+        boostMeter: view.getUint8(at + 27) / 255,
+        ghostTicks: view.getUint8(at + 28),
+        pitch: unquantYaw(view.getUint16(at + 29, true)),
+        roll: unquantYaw(view.getUint16(at + 31, true)),
+        pitchRate: view.getInt8(at + 33) * TILT_RATE_STEP,
+        rollRate: view.getInt8(at + 34) * TILT_RATE_STEP,
+        rpm: view.getUint8(at + 35) * RPM_STEP,
+        gear: view.getUint8(at + 36),
+        skid: view.getUint8(at + 37)
     };
 }
 
@@ -381,8 +374,8 @@ export function encodeSnapshot(snapshot: Snapshot): Uint8Array {
         const s = createVehicleState();
         Object.assign(s, {
             x: car.x, y: car.y, z: car.z, yaw: car.yaw, vx: car.vx, vy: car.vy, vz: car.vz,
-            yawRate: car.yawRate, steerAngle: car.steerAngle, scale: car.scale, susp: car.susp,
-            boostMeter: car.boostMeter, rearGrip: car.rearGrip, loadX: car.loadX, ghostTicks: car.ghostTicks,
+            yawRate: car.yawRate, steerAngle: car.steerAngle, scale: car.scale,
+            boostMeter: car.boostMeter, ghostTicks: car.ghostTicks,
             pitch: car.pitch, roll: car.roll, pitchRate: car.pitchRate, rollRate: car.rollRate,
             rpm: car.rpm, gear: car.gear, skid: car.skid
         });
@@ -427,29 +420,22 @@ export function decodeSnapshot(bytes: Uint8Array): Snapshot | null {
     return snapshot;
 }
 
-// Close enough for a car whose wheel speeds the record leaves out (m)
-const REMOTE_WHEEL_RADIUS = 0.34;
-
 /**
  * A complete VehicleState from a compact record, for extrapolating a remote
  * car in the local prediction (3.4). What the record does not carry is
- * derived or set so the car does not start a drift boost.
+ * derived or set so the car does not start a drift boost: its wheels roll
+ * with the road (locked at the rear with the handbrake pulled), so the
+ * prediction goes on without a jerk. params: those of the car's class.
  */
-export function decodeRemoteState(car: CompactCar, out: VehicleState): VehicleState {
+export function decodeRemoteState(car: CompactCar, out: VehicleState, params: VehicleParams): VehicleState {
     out.x = car.x; out.y = car.y; out.z = car.z;
     out.yaw = car.yaw;
     out.vx = car.vx; out.vy = car.vy; out.vz = car.vz;
     out.yawRate = car.yawRate;
     out.steerAngle = car.steerAngle;
-    out.loadX = car.loadX;
-    out.rearGrip = car.rearGrip;
-    const fx = Math.sin(car.yaw), fz = Math.cos(car.yaw);
-    const u = car.vx * fx + car.vz * fz;
-    const w = car.vx * fz - car.vz * fx;
-    out.betaPrev = u > 1 ? Math.atan2(w, u) : 0;
     out.grounded = (car.flags & CAR_GROUNDED) !== 0;
     out.airTicks = 0;
-    out.susp = car.susp;
+    out.overTicks = 0;
     out.boostMeter = car.boostMeter;
     out.boosting = (car.flags & CAR_BOOSTING) !== 0;
     out.driftTicks = (car.flags & CAR_DRIFTING) !== 0 ? 1 : 0;
@@ -467,11 +453,10 @@ export function decodeRemoteState(car: CompactCar, out: VehicleState): VehicleSt
     out.waterTicks = 0;
     out.pitch = car.pitch; out.roll = car.roll;
     out.pitchRate = car.pitchRate; out.rollRate = car.rollRate;
+    matchWheels(out, params);
+    if ((car.input.buttons & BTN_HANDBRAKE) !== 0) out.wRL = out.wRR = 0;
     out.rpm = car.rpm;
-    out.gear = car.gear;
-    out.shiftTicks = 0;
+    out.gear = car.gear > GEARS ? GEARS : car.gear;
     out.skid = car.skid;
-    // Wheel speeds are not in the record: rolling with the road
-    out.wFL = out.wFR = out.wRL = out.wRR = u / REMOTE_WHEEL_RADIUS;
     return out;
 }

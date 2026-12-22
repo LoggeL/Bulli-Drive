@@ -23,7 +23,7 @@ import {
 import {
     CONTACT_RADIUS_BASE, CONTACT_RADIUS_HYSTERESIS, CONTACT_RADIUS_MAX, CONTACT_SET_MAX,
     EXTRAPOLATE_MAX_TICKS, HISTORY_TICKS, IDLE_EXIT_GHOST_TICKS, INPUT_REPEAT_TICKS,
-    MATCH_POSITION, MATCH_VELOCITY, MATCH_YAW, SNAP_DISTANCE, SNAP_YAW,
+    MATCH_POSITION, MATCH_TILT, MATCH_VELOCITY, MATCH_YAW, SNAP_DISTANCE, SNAP_YAW,
     SOFT_CONTACT_FROM, SOFT_CONTACT_SCALE, SOFT_CONTACT_TO, TICK_RATE
 } from './constants.js';
 import { RenderOffset } from './renderOffset.js';
@@ -89,7 +89,8 @@ function wrapAngle(angle: number): number {
 function statesMatch(a: VehicleState, b: VehicleState): boolean {
     return Math.abs(a.x - b.x) < MATCH_POSITION && Math.abs(a.y - b.y) < MATCH_POSITION && Math.abs(a.z - b.z) < MATCH_POSITION
         && Math.abs(a.vx - b.vx) < MATCH_VELOCITY && Math.abs(a.vy - b.vy) < MATCH_VELOCITY && Math.abs(a.vz - b.vz) < MATCH_VELOCITY
-        && Math.abs(wrapAngle(a.yaw - b.yaw)) < MATCH_YAW;
+        && Math.abs(wrapAngle(a.yaw - b.yaw)) < MATCH_YAW
+        && Math.abs(wrapAngle(a.pitch - b.pitch)) < MATCH_TILT && Math.abs(wrapAngle(a.roll - b.roll)) < MATCH_TILT;
 }
 
 // Bit for bit, every field
@@ -427,7 +428,7 @@ export class Prediction {
                 remote.slot = record.slot;
                 this.remotes.set(record.slot, remote);
             }
-            decodeRemoteState(record, remote.car.state);
+            decodeRemoteState(record, remote.car.state, remote.car.base);
             copyVehicleState(remote.prev, remote.car.state);
             copyInput(remote.car.input, record.input);
             flagsToMods(record.flags, remote.car.mods);

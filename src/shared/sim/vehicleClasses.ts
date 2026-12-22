@@ -45,7 +45,7 @@ export const VEHICLE_CLASSES: Record<CarClassId, ClassParams> = {
     }),
     // Heavy workhorse: slow to turn, hard to upset, pushes the most
     pickup: carClass({
-        mass: 1950, bodyLength: 4.92, bodyWidth: 2.01, bodyHeight: 2.21,
+        mass: 2000, bodyLength: 4.92, bodyWidth: 2.01, bodyHeight: 2.21,
         cgFront: 0.48, cgHeight: 0.58, yawRadius: 1.5,
         wheelbase: 2.76, trackWidth: 1.573, wheelRadius: 0.383,
         drive: 'rear', topSpeed: 47, accel: 7.1, gear1: 0.29, gear2: 0.49, gear3: 0.74, gear4: 1.08,
