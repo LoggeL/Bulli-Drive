@@ -367,7 +367,7 @@ async function drives(browser: Browser, options: BrowserContextOptions, prefix: 
 // over the kerb of the near lane. `from` and `at`: its place and the place of
 // the pictures along its way, measured from the kerb (m)
 const KERB = { x: -316, z: 620 };
-interface KerbRun { yaw: number; from: number; speed: number; gas: boolean; at: number[]; camera: () => Pose }
+interface KerbRun { yaw: number; from: number; speed: number; gas: boolean; at: number[]; camera: () => Pose; other?: boolean }
 const east = Math.PI / 2;
 const ground = (x: number, z: number, up: number): Vec3 => [x, height(x, z) + up, z];
 const besideKerb = (): Pose => ({ position: ground(KERB.x + 0.4, KERB.z + 6.2, 0.75), lookAt: ground(KERB.x + 0.4, KERB.z, 0.55), fov: 40 });
@@ -377,6 +377,8 @@ const KERB_RUNS: Record<string, KerbRun> = {
         yaw: east - 1.05, from: -7, speed: 7, gas: false, at: [-2.4, -1.6, -1, -0.4, 0.4, 1.2, 2.2, 3.4],
         camera: () => ({ position: ground(KERB.x + 1.6, KERB.z + 7.5, 0.8), lookAt: ground(KERB.x - 0.2, KERB.z, 0.5), fov: 44 })
     },
+    // Seen by another player
+    other: { yaw: east, from: -9, speed: 6, gas: true, at: [-1.75, -1.4, -1, 0, 1.2, 2.2], camera: besideKerb, other: true },
     fast: { yaw: east, from: -34, speed: 16.7, gas: true, at: [-2, -1.4, -0.9, -0.3, 0.3, 0.9, 1.5, 2.1, 2.7, 3.3, 4, 5], camera: besideKerb },
     along: {
         yaw: 0, from: -9, speed: 9, gas: false, at: [-5, -3, -1, 0.5, 2, 3],
@@ -388,9 +390,16 @@ async function kerbs(browser: Browser, options: BrowserContextOptions, prefix: s
     const names = Object.keys(KERB_RUNS).filter(view => want(`${prefix}-${view}`));
     if (!names.length) return;
     activeMap = mapFor();
-    const page = await join(browser, { ...options, viewport: { width: 1280, height: 720 } }, args.get('car') ?? 'bulli');
-    await page.waitForFunction(() => !document.body.classList.contains('in-menu'), undefined, { timeout: 30_000 });
-    await hud(page, false);
+    const player = async (car: string) => {
+        const page = await join(browser, { ...options, viewport: { width: 1280, height: 720 } }, car);
+        await page.waitForFunction(() => !document.body.classList.contains('in-menu'), undefined, { timeout: 30_000 });
+        await hud(page, false);
+        return page;
+    };
+    const page = await player(args.get('car') ?? 'bulli');
+    // The one who drives past while the first looks on
+    const driver = names.some(name => KERB_RUNS[name].other) ? await player('beetle') : null;
+    if (driver) await debug(driver, 'placeLocalCar', MAIN.x, MAIN.z, MAIN.yaw);
     // Every frame as it was drawn, with the car's place in it. This callback
     // runs after the game's, so the canvas still holds the picture
     await page.evaluate(() => {
@@ -399,8 +408,9 @@ async function kerbs(browser: Browser, options: BrowserContextOptions, prefix: s
         const canvas = [...document.querySelectorAll('canvas')].sort((a, b) => b.width * b.height - a.width * a.height)[0];
         const grab = () => {
             if (w.__kerbFrames) {
-                const { x, z, u, body } = w.__bulliDebug.snapshot().v2;
-                w.__kerbFrames.push({ t: performance.now(), x, z, u, body, image: canvas.toDataURL('image/jpeg', 0.92) });
+                const { v2, remotes } = w.__bulliDebug.snapshot();
+                const { x, z, body } = w.__kerbOther ? Object.values(remotes)[0] as any : v2;
+                w.__kerbFrames.push({ t: performance.now(), x, z, u: v2.u, body, image: canvas.toDataURL('image/jpeg', 0.92) });
             }
             requestAnimationFrame(grab);
         };
@@ -410,19 +420,22 @@ async function kerbs(browser: Browser, options: BrowserContextOptions, prefix: s
         const run = KERB_RUNS[name];
         const fx = Math.sin(run.yaw), fz = Math.cos(run.yaw);
         const last = Math.max(...run.at) + 0.6;
+        const at = run.other ? driver! : page;
+        if (run.other) await debug(page, 'placeLocalCar', KERB.x - 4, KERB.z - 14, 0);
         await debug(page, 'setCameraOverride', run.camera());
-        await debug(page, 'placeLocalCar', KERB.x + fx * (run.from - 3), KERB.z + fz * (run.from - 3), run.yaw);
+        await debug(at, 'placeLocalCar', KERB.x + fx * (run.from - 3), KERB.z + fz * (run.from - 3), run.yaw);
         await sleep(1200);
-        await page.evaluate(() => { (window as any).__kerbFrames = []; });
-        await debug(page, 'placeLocalCar', KERB.x + fx * run.from, KERB.z + fz * run.from, run.yaw, run.speed);
-        if (run.gas) await page.keyboard.down('w');
+        await page.evaluate(other => { const w = window as any; w.__kerbOther = other; w.__kerbFrames = []; }, run.other ?? false);
+        await debug(at, 'placeLocalCar', KERB.x + fx * run.from, KERB.z + fz * run.from, run.yaw, run.speed);
+        if (run.gas) await at.keyboard.down('w');
         const there = async () => {
-            const { x, z } = (await debug(page, 'snapshot')).v2;
+            const { x, z } = (await debug(at, 'snapshot')).v2;
             return (x - KERB.x) * fx + (z - KERB.z) * fz;
         };
         for (let i = 0; i < 200 && await there() < last; i++) await sleep(30);
+        if (run.other) await sleep(400);
         const frames = await page.evaluate(() => { const w = window as any, frames = w.__kerbFrames; w.__kerbFrames = null; return frames; }) as any[];
-        await page.keyboard.up('w');
+        await at.keyboard.up('w');
         const along = (frame: any) => (frame.x - KERB.x) * fx + (frame.z - KERB.z) * fz;
         const placed = frames.findIndex(frame => Math.abs(along(frame) - run.from) < 1.5);
         const driven = frames.slice(Math.max(0, placed));
@@ -431,8 +444,10 @@ async function kerbs(browser: Browser, options: BrowserContextOptions, prefix: s
             fs.writeFileSync(path.join(out, `${prefix}-${name}-${String(i).padStart(2, '0')}.jpg`), Buffer.from(best.image.split(',')[1], 'base64'));
         });
         fs.writeFileSync(path.join(out, `${prefix}-${name}.json`), JSON.stringify(driven.map(({ image: _image, ...rest }) => ({ ...rest, along: along(rest) }))));
+        if (run.other) await debug(at, 'placeLocalCar', MAIN.x, MAIN.z, MAIN.yaw);
         log(`${prefix}-${name}: ${driven.length} frames, ${(driven.at(-1).u * 3.6).toFixed(0)} km/h at the end`);
     }
+    await driver?.context().close();
     await page.context().close();
 }
 
