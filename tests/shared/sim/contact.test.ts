@@ -588,6 +588,27 @@ describe('v2 contact budgets and bookkeeping', () => {
         expect(c.state.z).toBe(5);
     });
 
+    it('lets a car that spins on the spot hit its neighbour with its nose, and takes from its spin', () => {
+        const hit = (yawRate: number) => {
+            const world = createFlatWorld();
+            const a = spawnCar(world, 'a', 'bulli', 0, 0, 0);
+            const { colliderOffset, colliderRadius } = a.params;
+            // Its left neighbour stands half a length ahead, 1 cm too close
+            const b = spawnCar(world, 'b', 'bulli', 2 * colliderRadius - 0.01, 2 * colliderOffset, 0);
+            a.state.yawRate = yawRate;
+            resolveContact(a, b);
+            return { a: a.state, b: b.state };
+        };
+        // To the left: the nose moves at 3 rad/s · 0.7 m into the neighbour
+        const into = hit(3);
+        expect(into.b.vx).toBeGreaterThan(0.5);
+        expect(into.a.vx).toBeCloseTo(-into.b.vx, 9);
+        expect(into.a.yawRate).toBeLessThan(3);
+        // To the right: away from it
+        const away = hit(-3);
+        expect([away.b.vx, away.a.vx, away.a.yawRate]).toEqual([0, 0, -3]);
+    });
+
     it('moves neither a kinematic first car nor pushes it out', () => {
         const world = createFlatWorld();
         const proxy = spawnCar(world, 'a', 'bulli', 0, 0, 0);

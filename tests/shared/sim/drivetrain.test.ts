@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { BTN_BOOST, DT, SIM_TUNING as T, V_ABS } from '../../../src/shared/sim/constants.js';
 import { engineTorque, gearSpeed, GEARS } from '../../../src/shared/sim/drivetrain.js';
+import { createGroundWorld } from '../../../src/shared/sim/scenarios.js';
+import { resetTuning } from '../../../src/shared/sim/tuning.js';
 import type { CarClassId, SimCar } from '../../../src/shared/sim/types.js';
 import { createVehicleParams, CAR_CLASS_IDS, VEHICLE_CLASSES } from '../../../src/shared/sim/vehicleClasses.js';
-import { createLongWorld, drive, forwardSpeed, spawnCar, speedOf } from './helpers.js';
+import { createLongWorld, drive, forwardSpeed, restoreTuningAfterEach, spawnCar, speedOf } from './helpers.js';
 
 // Engine, gears and boost (docs/sim-v3-design.md, 5). The targets are the
 // ones the cars were drawn up with: top speeds of 47-55 m/s, 0-100 km/h in
@@ -76,6 +78,22 @@ describe('sprint', () => {
         expect(at4.bulli).toBeGreaterThan(at4.pickup);
     });
 
+    it('stays in the gear that carries it up a long grade instead of hunting between two', () => {
+        // 12 % for 40 s, too steep for the Pickup's top gear: it climbs in
+        // third and never gets slower again (changing up there costs 3 m/s,
+        // then it changes back down)
+        const grade = createGroundWorld((_x, z) => 0.12 * z, [], [], 4000);
+        const car = spawnCar(grade, 'a', 'pickup', 0, -3000, 0);
+        let changes = 0, fastest = 0;
+        drive(car, grade, 40 * 60, { throttle: 255 }, () => {
+            if (car.events.gearShift >= 0) changes++;
+            fastest = Math.max(fastest, speedOf(car));
+        });
+        expect(car.state.gear).toBe(3);
+        expect(changes).toBe(2);
+        expect(speedOf(car)).toBeGreaterThan(fastest - 0.1);
+    });
+
     it('squats while accelerating', () => {
         const car = start('bulli');
         drive(car, world, 60, { throttle: 255 });
@@ -84,15 +102,26 @@ describe('sprint', () => {
 });
 
 describe('lifting off', () => {
+    restoreTuningAfterEach();
+
     it('brakes with the engine: harder in a low gear, and it stops in the end', () => {
-        const slowing = (speed: number) => {
-            const car = start('bulli', speed);
-            drive(car, world, 60, {});
-            return speed - speedOf(car);
+        // Speed lost in half a second to the engine alone, without the drag
+        const engine = (speed: number) => {
+            const rolled = (brake: number) => {
+                T.ENGINE_BRAKE = brake;
+                const car = start('bulli', speed);
+                drive(car, world, 30, {});
+                return speedOf(car);
+            };
+            const shipped = T.ENGINE_BRAKE;
+            return rolled(0) - rolled(shipped);
         };
-        expect(slowing(12)).toBeGreaterThan(0.5);
-        expect(slowing(12)).toBeLessThan(2.5);
-        expect(slowing(12)).toBeGreaterThan(slowing(30) - 0.6 * (slowing(30)));
+        expect(engine(12)).toBeGreaterThan(0.3);
+        expect(engine(12)).toBeLessThan(1.5);
+        expect(engine(30)).toBeGreaterThan(0.1);
+        resetTuning();
+        expect(engine(12)).toBeGreaterThan(1.3 * engine(30));
+        resetTuning();
         const car = start('beetle', 10);
         drive(car, world, 20 * 60, {});
         expect([car.state.vx, car.state.vy, car.state.vz]).toEqual([0, 0, 0]);

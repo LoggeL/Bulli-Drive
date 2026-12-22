@@ -122,6 +122,28 @@ describe('cornering with full keys', () => {
             expect(angle(40), classId).toBeLessThan(0.7 * angle(20));
         }
     });
+
+    it('answers a small steer less at speed too, where the tyres are far from their limit', () => {
+        for (const classId of CAR_CLASS_IDS) {
+            const angle = (speed: number) => {
+                const car = start(classId, speed);
+                drive(car, world, 20, { throttle: 100, steer: 13 });
+                return car.state.steerAngle;
+            };
+            expect(angle(40), classId).toBeGreaterThan(0.002);
+            expect(angle(40), classId).toBeLessThan(0.45 * angle(6));
+        }
+    });
+
+    it('keeps the Bulli on its wheels in a long slalom with full keys, a change of side every second', () => {
+        // The swing from side to side adds to the lean: without the steering
+        // that gives way on two wheels it falls over from about 25 m/s on
+        for (const speed of [20, 28, 36, 44]) {
+            const { roll } = run(start('bulli', speed), 480, tick => ({ throttle: 255, steer: Math.floor(tick / 60) % 2 ? -FULL : FULL }));
+            expect(roll, `${speed} m/s`).toBeGreaterThan(8 * DEG);
+            expect(roll, `${speed} m/s`).toBeLessThan(18 * DEG);
+        }
+    });
 });
 
 describe('off the road', () => {
@@ -201,8 +223,8 @@ describe('tipping over', () => {
             drive(car, kerb, 180, {}, () => { most = Math.max(most, Math.abs(car.state.roll)); });
             return most;
         };
-        expect(roll(6)).toBeLessThan(45 * DEG);
-        expect(roll(17)).toBeGreaterThan(roll(6) + 5 * DEG);
+        expect(roll(6)).toBeLessThan(15 * DEG);
+        for (const speed of [12, 14, 17]) expect(roll(speed), `${speed} m/s`).toBeGreaterThan(60 * DEG);
     });
 });
 
