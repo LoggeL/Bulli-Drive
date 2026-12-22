@@ -2,13 +2,13 @@ import * as THREE from 'three';
 import { heightAt } from '../../shared/map/heightfield.js';
 import type { MapData } from '../../shared/map/mapData.js';
 import {
-    cameraStateOf, directPose, fitDistance, SHOWROOM_FRAMING, SHOWROOM_SPOT, showroomPose, TRANSITION, transitionKind, transitionPose,
+    cameraStateOf, fitDistance, SHOWROOM_FRAMING, SHOWROOM_SPOT, showroomPose, TRANSITION, transitionKind, transitionPose,
     type CameraState, type ShowroomFraming, type ShowroomSpot, type TransitionKind
 } from './showroom.js';
 
 // The menu's showroom (docs/ui.md 4.1) and the way from it into the game
 // (6), on the game's own camera and renderer. While the menu is open the
-// own car stands at the head of the pier (it is not in the sim before the
+// own car stands at the map's showroom spot (it is not in the sim before the
 // spawn) and the camera swings slowly round it; the frame is shifted so
 // the car sits in the free stage beside the menu's panels. DRIVE starts
 // the crane: up into the sky, the cut to the spawn, down into the chase
@@ -26,7 +26,7 @@ export interface ShowroomCar {
 }
 
 export interface ShowroomEnv {
-    /** Ground height of the map (the pier deck at the spot); null before the map */
+    /** Ground height at the spot until setSpot brings the map's own; null before the map */
     groundHeight: ((x: number, z: number) => number) | null;
     /** The car stands where the menu puts it: not in the sim yet */
     carFree: () => boolean;
@@ -34,8 +34,6 @@ export interface ShowroomEnv {
     spawned: () => boolean;
     /** The free box the car stands in (the menu's stage), null for the framing's own */
     frame: () => { center: [number, number]; box: [number, number] } | null;
-    /** Where the server will spawn the car, when known (the room's preview) */
-    spawnHint: () => { x: number; z: number } | null;
     reducedMotion: () => boolean;
     lite: boolean;
     /** Phones draw the showroom at most this often (fps); 0 = every frame */
@@ -64,8 +62,6 @@ export class ShowroomCamera {
     // The way into the game
     private transitionKind: TransitionKind | null = null;
     private transitionAt = 0;
-    // The direct flight starts once the spawn is there (or the wait ran out)
-    private flightAt = Infinity;
     private from: CameraState | null = null;
     private cutAt = Infinity;
     private fade: HTMLCanvasElement | null = null;
@@ -83,7 +79,7 @@ export class ShowroomCamera {
         this.invalidate();
     }
 
-    /** Moves the showroom spot when switching maps (preserves default Bulli Bay pier spot if never called). */
+    /** Moves the showroom spot when switching maps (the default map's spot if never called). */
     setSpot(spot: { x: number; z: number; yaw: number }, map?: MapData): void {
         this.spot = { x: spot.x, z: spot.z, yaw: spot.yaw };
         this.spotMap = map ?? null;
@@ -235,9 +231,7 @@ export class ShowroomCamera {
         if (!this.active) return Promise.resolve();
         this.active = false;
         const t = (this.now() - this.startedAt) / 1000;
-        const hint = this.env.spawnHint();
-        const spawnDistance = hint ? Math.hypot(hint.x - this.spot.x, hint.z - this.spot.z) : null;
-        const kind = transitionKind({ reducedMotion: this.env.reducedMotion(), lite: this.env.lite, spawnDistance });
+        const kind = transitionKind({ reducedMotion: this.env.reducedMotion(), lite: this.env.lite });
         this.from = cameraStateOf(showroomPose(t, this.framing(camera), this.deckY(), {
             reducedMotion: this.env.lite || this.env.reducedMotion(),
             spot: this.spot,
@@ -245,7 +239,6 @@ export class ShowroomCamera {
         }));
         this.transitionKind = kind;
         this.transitionAt = this.now();
-        this.flightAt = Infinity;
         this.cutAt = Infinity;
         this.fadeAt = Infinity;
         this.stillTaken = false;
@@ -303,18 +296,6 @@ export class ShowroomCamera {
                 this.apply(camera, this.read(chase));
                 if (now - this.fadeAt >= TRANSITION.fade * 1000 + 30) this.finish(camera, chase);
                 return;
-            case 'direct': {
-                // Waits at the showroom for the spawn, at most as long as the crane would
-                if (!spawned) {
-                    this.apply(camera, from);
-                    return;
-                }
-                if (this.flightAt === Infinity) this.flightAt = now;
-                const flight = (now - this.flightAt) / 1000;
-                this.apply(camera, directPose(flight, from, this.read(chase)));
-                if (flight >= TRANSITION.direct) this.finish(camera, chase);
-                return;
-            }
             default: {
                 if (this.cutAt === Infinity && t >= TRANSITION.rise && spawned) this.cutAt = t;
                 this.apply(camera, transitionPose(t, from, this.read(chase), this.cutAt));
@@ -328,7 +309,6 @@ export class ShowroomCamera {
         if (!this.transitionKind) return 0;
         const t = (this.now() - this.transitionAt) / 1000;
         if (this.transitionKind === 'fade') return this.fadeAt === Infinity ? Infinity : TRANSITION.fade - (this.now() - this.fadeAt) / 1000;
-        if (this.transitionKind === 'direct') return this.flightAt === Infinity ? Infinity : TRANSITION.direct - (this.now() - this.flightAt) / 1000;
         return this.cutAt === Infinity ? Infinity : this.cutAt + TRANSITION.descend - t;
     }
 

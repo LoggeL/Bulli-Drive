@@ -114,6 +114,8 @@ export interface MapDescriptor {
     discoveryCount: number;
     previewImage: string;
     featured?: boolean;
+    // Where the menu parks the car: on a hard surface, a landscape behind it
+    // over the camera's whole swing (tests/client/showroomSpots.test.ts)
     showroomSpot: { x: number; z: number; yaw: number };
     atmosphere: MapAtmosphereSpec;
 }
@@ -132,7 +134,8 @@ export const MAP_REGISTRY: Readonly<Record<MapId, MapDescriptor>> = {
         hasDiscoveries: true,
         discoveryCount: 4,
         previewImage: '/ui/map-bulli-bay.webp',
-        showroomSpot: { x: -350, z: -17, yaw: 1.5708 },
+        // The pier, heading out to sea: beach, town and hills behind the car
+        showroomSpot: { x: -743, z: -22.55, yaw: 4.7 },
         atmosphere: {
             biome: 'coastal',
             // Spring on the Pacific: the sun sets due west over the sea
@@ -165,7 +168,8 @@ export const MAP_REGISTRY: Readonly<Record<MapId, MapDescriptor>> = {
         hasDiscoveries: true,
         discoveryCount: 4,
         previewImage: '/ui/map-alpen-pass.webp',
-        showroomSpot: { x: -320, z: 460, yaw: 0.4 },
+        // A bend of the pass road above the village, snowy peaks behind the car
+        showroomSpot: { x: -124, z: 214, yaw: 1.31 },
         atmosphere: {
             biome: 'alpine',
             // A clear morning at the end of the ski season
@@ -198,7 +202,8 @@ export const MAP_REGISTRY: Readonly<Record<MapId, MapDescriptor>> = {
         hasDiscoveries: true,
         discoveryCount: 3,
         previewImage: '/ui/map-stunt-forge.webp',
-        showroomSpot: { x: 0, z: -130, yaw: 0 },
+        // The floor of the stunt bowl, red quarry walls and mountains behind the car
+        showroomSpot: { x: -100, z: -19, yaw: 4.45 },
         atmosphere: {
             biome: 'quarry',
             // Dust in the air of a dry afternoon
@@ -232,7 +237,8 @@ export const MAP_REGISTRY: Readonly<Record<MapId, MapDescriptor>> = {
         discoveryCount: 22,
         previewImage: '/ui/map-logge-forge.webp',
         featured: true,
-        showroomSpot: { x: 0, z: 58, yaw: Math.PI },
+        // The forge plaza, Die Esse and palms behind the car
+        showroomSpot: { x: -30, z: 4, yaw: 5.6 },
         atmosphere: {
             biome: 'forge',
             // A long summer evening over the island

@@ -293,12 +293,12 @@ body.in-menu #killfeed {
 }
 
 .map-card-thumb.loaded {
-    opacity: 0.62;
+    opacity: 0.82;
 }
 
 .map-card:hover .map-card-thumb.loaded,
 .map-card[aria-checked="true"] .map-card-thumb.loaded {
-    opacity: 0.84;
+    opacity: 0.96;
     transform: scale(1.06);
 }
 
@@ -306,7 +306,7 @@ body.in-menu #killfeed {
     position: absolute;
     inset: 0;
     pointer-events: none;
-    background: linear-gradient(180deg, rgba(14, 16, 19, 0.56) 0%, rgba(14, 16, 19, 0.35) 42%, rgba(14, 16, 19, 0.9) 100%);
+    background: linear-gradient(180deg, rgba(14, 16, 19, 0.6) 0%, rgba(14, 16, 19, 0.36) 32%, rgba(14, 16, 19, 0.7) 56%, rgba(14, 16, 19, 0.92) 100%);
 }
 
 .map-card-top,
@@ -342,7 +342,7 @@ body.in-menu #killfeed {
 .map-card-progress {
     font: 600 10px/1 var(--ui-font-display);
     letter-spacing: 0.06em;
-    color: rgba(243, 235, 221, 0.84);
+    color: var(--ui-paper);
     font-variant-numeric: tabular-nums;
     text-shadow: 0 1px 4px rgba(0, 0, 0, 0.8);
 }

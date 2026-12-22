@@ -138,7 +138,6 @@ describe('ShowroomCamera.setSpot & ChaseCamera dynamic feel', () => {
             carFree: () => true,
             spawned: () => false,
             frame: () => null,
-            spawnHint: () => null,
             reducedMotion: () => true,
             lite: false,
             maxFps: 0,
@@ -157,7 +156,7 @@ describe('ShowroomCamera.setSpot & ChaseCamera dynamic feel', () => {
         expect(car.group.position.y).toBeCloseTo(expectedY, 5);
         expect(car.group.position.z).toBeCloseTo(spot.z, 5);
         expect(car.angle).toBeCloseTo(spot.yaw, 5);
-        // Camera sits ~10 m in front of the new spot, not back at Bulli Bay pier (-745, -18)
+        // Camera sits ~10 m in front of the new spot, not back at Bulli Bay's pier
         expect(Math.hypot(camera.position.x - spot.x, camera.position.z - spot.z)).toBeCloseTo(10, 2);
     });
 

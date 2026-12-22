@@ -21,7 +21,6 @@ import {
     switchLocalCar, updateRaceCamera
 } from './ui/gameSession.js';
 import { ShowroomCamera } from './camera/ShowroomCamera.js';
-import { spawnHintFor } from './camera/showroom.js';
 import { netDriver } from './net/netDriver.js';
 import { groundHeight } from './world/ground.js';
 import { updatePalms } from './world/palms.js';
@@ -128,7 +127,6 @@ function init(): void {
             carFree: () => !netDriver.prediction?.spawned,
             spawned: () => !netDriver.prediction || netDriver.prediction.spawned,
             frame: menuCarFrame,
-            spawnHint: () => spawnHintFor(state.room?.kind, menuChoice().mode, state.preview),
             reducedMotion: () => !!reducedMotion?.matches,
             lite,
             maxFps: lightingTier() === 'desktop' ? 0 : 30

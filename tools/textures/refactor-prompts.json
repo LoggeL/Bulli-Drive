@@ -256,39 +256,5 @@
       "quality": "medium",
       "prompt": "Flat 90-degree top-down orthographic wooden kitchen tabletop Kniffel dice game medallion (edge-to-edge square design, zero perspective tilt). Warm natural honey-oak wood planks inlaid with a crisp circular cream-and-gold tabletop ring displaying six stylized white-and-black dice pip faces (1 through 6 pips) arranged evenly around the perimeter, surrounding a neat vintage cream paper Kniffel scorecard square at center reading \"KNIFFEL · 63+ BONUS\" with neat red ink checkmarks. Tactile warm flat top-down graphic."
     }
-  ],
-  "ui": [
-    {
-      "id": "map-bulli-bay",
-      "size": "1536x864",
-      "outWidth": 800,
-      "outHeight": 450,
-      "quality": "medium",
-      "prompt": "Photorealistic cinematic wide-angle 16:9 driving game vista of a sunlit California coastal town bay at golden hour sunset. A classic red-and-white vintage VW T1 Samba camper bus driving down a sweeping palm-lined ocean boulevard overlooking sparkling turquoise ocean waves, golden beach, wooden pier, white cliffside lighthouse, and warm stucco coastal town buildings. Warm golden sunset light, crisp natural depth, no text, no HUD, no logos, no watermark"
-    },
-    {
-      "id": "map-alpen-pass",
-      "size": "1536x864",
-      "outWidth": 800,
-      "outHeight": 450,
-      "quality": "medium",
-      "prompt": "Photorealistic cinematic wide-angle 16:9 driving game vista of a breathtaking European alpine mountain pass at crisp alpenglow sunset. Winding cleared dark asphalt hairpin switchback road climbing snowy mountain slopes past a cozy timber alpine chalet, ski gondola pylons, snow-frosted evergreen pines, and a gleaming frozen blue alpine lake below dramatic jagged pink-lit snow summits. Crisp clear mountain air, cinematic golden-pink sunset lighting, no text, no HUD, no watermark"
-    },
-    {
-      "id": "map-stunt-forge",
-      "size": "1536x864",
-      "outWidth": 800,
-      "outHeight": 450,
-      "quality": "medium",
-      "prompt": "Photorealistic cinematic wide-angle 16:9 driving game vista of a sunlit ochre sandstone quarry and rallycross stunt park in warm late-afternoon amber light. Dramatic terraced red-ochre quarry cliffs enclosing a sweeping brushed-concrete stunt bowl, dramatic wooden and steel mega jump ramps, curving dusty gravel rally tracks with warm backlit dust trails, and red-and-white racing barriers. Crisp motorsport atmosphere, rich dynamic shadows, no text, no HUD, no watermark"
-    },
-    {
-      "id": "map-logge-forge",
-      "size": "1536x864",
-      "outWidth": 800,
-      "outHeight": 450,
-      "quality": "medium",
-      "prompt": "Photorealistic cinematic wide-angle 16:9 driving game vista of an atmospheric twilight coastal discovery island (Forge Island) lit by glowing molten-ember sunset on the horizon and deep indigo twilight sky above. A monumental dark-steel glowing ember anvil archway rises over a central dark cobblestone plaza, flanked on the right peninsula by glowing purple-and-cyan arcade beacons and a tall illuminated glass bubble reactor tower, and on the left by a warm glowing harbor pier and snow-capped alpine summit ridge. Breathtaking high-craft stylized-photoreal game landmark vista, no text, no HUD, no watermark"
-    }
   ]
 }

@@ -5,7 +5,7 @@
 //
 // Usage:
 //   node tools/textures/generate-refactor.mjs                       # all groups
-//   node tools/textures/generate-refactor.mjs --group=biomes        # biomes | billboards | ui
+//   node tools/textures/generate-refactor.mjs --group=biomes        # biomes | billboards
 //   node tools/textures/generate-refactor.mjs --only=alpine_snow,sign_lmf_welcome
 //   node tools/textures/generate-refactor.mjs --concurrency=4
 import { spawn } from 'node:child_process';
@@ -25,7 +25,7 @@ const args = Object.fromEntries(process.argv.slice(2).map(a => {
     return [k, v ?? true];
 }));
 
-const groups = args.group ? String(args.group).split(',') : ['biomes', 'billboards', 'ui'];
+const groups = args.group ? String(args.group).split(',') : ['biomes', 'billboards'];
 const only = args.only ? new Set(String(args.only).split(',')) : null;
 const concurrency = Math.max(1, Number(args.concurrency ?? 4));
 const force = Boolean(args.force);

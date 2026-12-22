@@ -27,7 +27,7 @@ Die Ladezeiten haben wir lokal auf einem M5 Pro gemessen (Resource Timing, Deskt
 
 ## 2. Leitidee und visuelle Sprache
 
-**„Showroom am Pier“.** Das Menü ist kein Formular vor einem Farbverlauf. Das echte Spiel rendert dahinter das gewählte Auto, das in der Abendsonne am Kopf des Piers von Bulli Bay steht. Die Bedienelemente liegen als ruhiges Glas-Overlay darüber. Auch der Ladebildschirm zeigt dieses Bild, allerdings vorgerendert. Beim Übergang vom Loader ins Menü wird das Standbild dadurch nur lebendig, das Layout springt nicht.
+**„Showroom am Pier“.** Das Menü ist kein Formular vor einem Farbverlauf. Das echte Spiel rendert dahinter das gewählte Auto an einem schönen Platz der gewählten Karte, beim ersten Besuch auf dem Pier von Bulli Bay. Die Bedienelemente liegen als ruhiges Glas-Overlay darüber. Auch der Ladebildschirm zeigt dieses Bild, allerdings vorgerendert. Beim Übergang vom Loader ins Menü wird das Standbild dadurch nur lebendig, das Layout springt nicht.
 
 Mockups als Stilreferenz (Codex-imagegen, Originale unter `/private/tmp/claude-501/gfx/ui/mockup-*.png`):
 
@@ -60,7 +60,7 @@ Bewusst abweichend von den Mockups:
 | Radius | 12 px Panels, 10 px Karten, Pille für den Start-Button | |
 | Bewegung | 180–240 ms `cubic-bezier(.2,.7,.2,1)` | Mit `prefers-reduced-motion` nur Überblendungen, keine Kamerafahrt |
 
-Damit der Text auch vor dem hellen Sonnenuntergang lesbar bleibt, liegt auf dem Desktop links ein Scrim (Verlauf von 55 % Ink auf 0) und auf dem Handy unten ein Sheet mit 80 % Ink. Die Kontraste prüfen wir am hellsten Bildbereich der Key-Art.
+Damit der Text auch vor hellem Himmel lesbar bleibt, liegt auf dem Desktop links ein Scrim (Verlauf von 55 % Ink auf 0) und auf dem Handy unten ein Sheet mit 80 % Ink. Die Kontraste prüfen wir am hellsten Bildbereich der Key-Art.
 
 **Schrift:** Barlow und Barlow Semi Condensed (SIL OFL). Wir liefern sie selbst aus unter `public/fonts/` als Latin-Subset in WOFF2, zusammen etwa 60 KB. Zwei Schnitte werden vorgeladen (`<link rel=preload>`), dazu kommt `font-display: swap`. So hängt nichts mehr an Google Fonts. Der Schriftzug „BULLI DRIVE“ ist ein inline-SVG aus Pfaden, damit er beim ersten Paint steht und keine Schrift nachgeladen werden muss. Die Pfade erzeugt `tools/ui/wordmark.mjs` einmalig aus dem Font (opentype.js in `tools/`). Das echte VW-Logo bleibt am Auto (Nutzerentscheidung), in den Schriftzug kommt es nicht.
 
@@ -72,7 +72,7 @@ Die HUD-Typografie (Righteous/Quicksand) ist nicht Teil dieses Auftrags. Wir gle
 
 ```
 ┌──────────────────────────────────────────────────────────────┐
-│ [Key-Art: Pier im Abendlicht, Bulli im Anschnitt, vollflächig]│
+│ [Key-Art: Bulli auf dem Pier, Strand und Stadt, vollflächig] │
 │                                                              │
 │  BULLI DRIVE                         (Wortmarke, SVG)        │
 │                                                              │
@@ -125,7 +125,7 @@ Heute verschwindet der Loader, sobald die Welt gebaut ist. Texturen und Modelle 
 
 ### 3.3 Key-Art
 
-**Entscheidung:** Die Key-Art ist ein echtes In-Engine-Render und kein KI-Bild. Sie zeigt dieselbe Einstellung wie das erste Showroom-Bild: Pier-Kopf, Bulli in Sea Green (der Lack eines ersten Besuchs, D28), Kamera auf der Orbit-Startpose, Sonnenuntergang aus `map.json`. Das hat drei Gründe:
+**Entscheidung:** Die Key-Art ist ein echtes In-Engine-Render und kein KI-Bild. Sie zeigt dieselbe Einstellung wie das erste Showroom-Bild: Pier, Bulli in Sea Green (der Lack eines ersten Besuchs, D28), Kamera auf der Startpose des Schwenks, das Licht der Menüstunde von Bulli Bay (`atmosphere.hour`, 15 Uhr). Das hat drei Gründe:
 
 1. Der Wechsel vom Loader zum Menü ist dann eine Überblendung zwischen zwei fast gleichen Bildern (400 ms), kein Schnitt.
 2. Karte, Licht und Grading stimmen automatisch mit dem Spiel überein.
@@ -135,10 +135,10 @@ Wir erzeugen sie mit `tools/ui/keyart.ts`. Das Skript nutzt die Infrastruktur vo
 
 | Datei | Layout | Aufnahme | Größe |
 |---|---|---|---|
-| `keyart-1920.webp` | Desktop | 1920×1080 CSS-px bei DPR 2, Desktop-Tier (HDRI), auf 1920×1080 verkleinert | 94 KB (≤ 250) |
-| `keyart-portrait.webp` | Handy hoch | 390×750 bei DPR 2 (zwischen iPhone in Safari 390×664 und Pixel 7 412×839), Handy-Tier | 37 KB (≤ 120) |
-| `keyart-phone-landscape.webp` | Handy quer (`max-height: 520px`) | 844×390 bei DPR 2 (iPhone 13 quer), Handy-Tier | 39 KB (≤ 120) |
-| `keyart-lite-*.webp` | dieselben drei in Lite (`?lite=1`) | wie oben | 57 / 30 / 25 KB |
+| `keyart-1920.webp` | Desktop | 1920×1080 CSS-px bei DPR 2, Desktop-Tier (HDRI), auf 1920×1080 verkleinert | 122 KB (≤ 250) |
+| `keyart-portrait.webp` | Handy hoch | 390×750 bei DPR 2 (zwischen iPhone in Safari 390×664 und Pixel 7 412×839), Handy-Tier | 44 KB (≤ 120) |
+| `keyart-phone-landscape.webp` | Handy quer (`max-height: 520px`) | 844×390 bei DPR 2 (iPhone 13 quer), Handy-Tier | 50 KB (≤ 120) |
+| `keyart-lite-*.webp` | dieselben drei in Lite (`?lite=1`) | wie oben | 79 / 38 / 37 KB |
 
 Dazu kommt der Blur-Platzhalter (≤ 1,5 KB, aus der Desktop-Aufnahme). Ein Unit-Test prüft Größen und Maße (Abschnitt 10). Welche Variante eine Seite zeigt, entscheidet das Inline-Skript nach dem `<picture>`: Die Quellen tragen die Media-Queries der Menü-Layouts, und bei Lite nimmt es die `lite-`-Dateien. Seine Lite-Entscheidung spiegelt `render/safeMode.ts` (Link > Einstellung > Trouble-Timer), ein Unit-Test vergleicht beide über eine Tabelle. Im Hochformat sitzt das Bild mit `object-position: 50% 30%`, damit das Auto auf einem iPhone in Safari (390×664) dort steht, wo das Menü es hinstellt.
 
@@ -172,9 +172,18 @@ Aufnahmen vorher und nachher: `/private/tmp/claude-501/gfx/ui/before/` und `/pri
 
 ### 4.1 Showroom
 
-- **Ort:** Die Karte bekommt einen neuen POI `showroom` in `pois.json` mit Stellplatz, Hero-Gierwinkel und Kameradaten, am Kopf des Piers (−700…−760, −20). Die Sonne steht West-Nordwest über dem Pazifik und fällt als Streiflicht von hinten seitlich ein, dahinter liegen Meer und Pier-Restaurant. Die Scout-Aufnahmen `pier.png` und `lookout.png` (unter `/private/tmp/claude-501/gfx/ui/scout/`) zeigen, dass der Aussichtspunkt zu leer wirkt. Der Pier trägt als Motiv.
+- **Ort:** Jede Karte hat einen Stellplatz mit Gierwinkel, `showroomSpot` in `src/shared/map/registry.ts` (D40). Er liegt auf festem Belag, die Sonne der Menüstunde steht auf der Seite der Kamera, und hinter dem Auto liegt über den ganzen Schwenk Landschaft:
+
+  | Karte | Platz | Hinter dem Auto |
+  |---|---|---|
+  | Bulli Bay | auf dem Pier, Front zum Meer (−743/−22,55) | Strand, Stadt, Hügel |
+  | Portes du Bulli | Kehre der Passstraße über dem Dorf (−124/214) | Wiesen, Tannen, Schneeberge |
+  | Kiesgrube Stunt Park | Boden der Arena (−100/−19) | rote Grubenwände, Berge |
+  | Logge's Discovery World | Platz der Schmiede (−30/4) | Die Esse, Palmen |
+
+  `tests/client/showroomSpots.test.ts` prüft alle Karten für jeden Abstand (7–15 m) und den ganzen Schwenk: fester, ebener Boden, Kamera frei von Geländern, Masten und Wänden, nichts zwischen Kamera und Auto, 30 m hinter dem Auto keine Wand und kein kahler Hang, keine Baumkrone über der Kamera. Verschiebt jemand auf der Karte etwas in den Weg, schlägt der Test an.
 - **Das Auto:** Es ist das eigene Auto (`state.bulli`) vor `ready`. Es fährt nicht und wird nicht simuliert, es steht nur lokal auf dem Showroom-Platz. Andere Spieler sehen es nicht, weil der Server es erst beim Spawn setzt. Wechselt man das Auto, wird der Wagen in 250 ms getauscht: Er senkt sich 0,3 m ab, kurzes Ausblenden, der neue kommt. Im Karussell wird das nächste Modell schon vorgewärmt.
-- **Kamera:** Neue Klasse `ShowroomCamera`. Die Posen berechnet eine reine Funktion `showroomPose(t, params)`, damit sie testbar ist. Die Kamera schwingt pendelnd ±35° um den Hero-Winkel (Dreiviertel von vorn), bei 6,5 m Abstand, 1,35 m Höhe und 35° FOV, mit einer Periode von 40 s. Sie macht bewusst keine volle Umrundung, damit das Gegenlicht und der Pier im Bild bleiben. `camera.setViewOffset` verschiebt das Auto aus der UI: auf dem Desktop in die rechten 60 %, auf dem Handy hoch in die oberen 55 %.
+- **Kamera:** Neue Klasse `ShowroomCamera`. Die Posen berechnet eine reine Funktion `showroomPose(t, params)`, damit sie testbar ist. Die Kamera schwingt vom Hero-Winkel (Dreiviertel von vorn) 30° zur Front und zurück (D18), bei 7–15 m Abstand (D19), 1,4 m Höhe und 35° FOV, mit einer Periode von 40 s. Sie macht bewusst keine volle Umrundung, damit Licht und Landschaft im Bild bleiben. `camera.setViewOffset` verschiebt das Auto aus der UI: auf dem Desktop in die rechten 60 %, auf dem Handy hoch in die oberen 55 %.
 - **Kosten:** Auf Handys zeichnet der Showroom mit höchstens 30 fps, auf dem Desktop voll. Draw Calls und Dreiecke bleiben im Budget des Tiers (Desktop ≤ 300 Calls/1,2 Mio. Dreiecke, Handy ≤ 150/500 k), gemessen mit der neuen Screenshot-Ansicht `showroom`. Das Rendern hinter einem verdeckenden Menü entfällt, weil das Menü nicht mehr verdeckt.
 - **Andere Spieler** fahren sichtbar vorbei, wenn sie in der Nähe sind (Remote-Autos wie im Spiel). Das belebt die Szene. Die Nametags der anderen blenden wir im Menü aus.
 
@@ -210,6 +219,7 @@ Das linke Panel ist 360 px breit und vertikal zentriert. Autoreihe und Werte lie
 | **Name** | Sichtbares Label „Driver name“. Der gespeicherte Name wird vorbelegt (`bulli-player-name`), maximal 20 Zeichen. Enter startet. |
 | **Autowahl** | Karussell mit fünf Karten. Die Renderings sind neu, im Dreiviertel-Profil mit 320×180 bei 2×, als WebP je ≤ 20 KB, gerendert aus den Blender-Skripten (`tools/ui/menu-renders.mjs`). Sie tragen den Werkslack, das Menü zeigt sie deshalb entsättigt im Papierton (D30). Sie laden erst, wenn das Menü erscheint, und blenden dann ein. Die heutigen 52×32-Icons bleiben für die Race-Lobby. Der Wechsel tauscht das 3D-Auto (4.1). Namen in der UI: Bulli, Beetle, Pickup, 356, Type 181. Die IDs (`bulli`, `beetle`, `pickup`, `sport`, `jeep`) bleiben. |
 | **Werte** | Topspeed in km/h (`topSpeed`·3,6: Bulli 180, Beetle 173, Pickup 169, 356 198, 181 176), Beschleunigung als Balken (`accel`, 8,0–11,0 m/s²) und Masse in kg (900–2000). Die Balken zeigen `0,35 + 0,65·(v − min)/(max − min)` über die fünf Klassen, damit kein Auto leer aussieht. Alles kommt aus `VEHICLE_CLASSES` und wird nirgends kopiert. Dazu kommt eine Zeile Charakter („Balanced, a little playful“, aus den Kommentaren der Klassen übernommen). |
+| **Karte** | Vier Kacheln mit Bild, Name und Fundstand. Die Bilder sind Aufnahmen aus dem Spiel im Licht der Menüstunde, mit dem typischsten Motiv der Karte: Pier und Stadt, Passstraße, Rampe in der Arena, Die Esse (D41). `tools/ui/map-cards.ts` erzeugt `public/ui/map-<id>.webp` (800×450, ≤ 60 KB). Ein Verlauf dunkelt sie hinter den Texten ab. |
 | **Lack** | Acht Chips, Radiogruppe (Abschnitt 5). Vorausgewählt ist der zuletzt gewählte Lack, beim ersten Besuch Sea Green, der Lack der Key-Art (D28). |
 | **Modus** | Drei Karten mit Radiogruppe: **Party**: „Coins, powerups, shooting – bump everyone.“ **Free Roam**: „Drive anywhere. Win stars at ramps, drift zones and speed traps.“ (auf Handys nur der zweite Satz; alle vier Karten haben Rampen, Driftzonen und Blitzer) **Race**: „6 tracks, lobby with bots. Time trial from the room menu.“ Bei gewähltem Race erscheint der Hinweis „You start in the race lobby – pick track and bots there.“ Die Wahl merkt sich wie heute `bulli-room-kind`, das Zeitfahren zählt als Race. Beim ersten Besuch ist Free Roam gewählt (`FIRST_MODE` in `menuState.ts`), eine gespeicherte Wahl bleibt. |
 | **DRIVE** | Großer Pillen-Button. Solange die Menü-Phase noch lädt (übrige Autos, Zeitüberschreitungen aus dem Loader), füllt sich der Button von links, und das Label lautet „LOADING 64 %“. In den ersten 0,5 s, während der Loader ausblendet, zeigt er schlicht „DRIVE“ (D31). Ein Klick darauf ist trotzdem erlaubt: Er merkt den Start vor (Label „STARTING…“) und fährt los, sobald alles da ist oder das Timeout abläuft. Ab dem Klick ist die Wahl fest: Das Panel ist `inert` und abgeblendet, Karussell, Lack, Modus, Wischen und Gamepad ändern nichts mehr (D35). Ein zweiter Klick bricht nichts ab. |
@@ -248,11 +258,12 @@ Aufnahmen: `/private/tmp/claude-501/gfx/ui/menu/` (Chromium und WebKit, je Deskt
 | Ton an/aus als Master-Gain | `src/client/effects/sounds.ts` |
 | Menü-Renderings der Autos (Blender, 640×360, je ≤ 20 KB) | `tools/ui/menu-renders.mjs` → `public/icons/car-*-menu.webp` |
 | Key-Art = erstes Menübild (echtes Menü, reduzierte Bewegung, UI ausgeblendet) | `tools/ui/keyart.ts` |
+| Bilder der Kartenkacheln (Aufnahmen aus dem Spiel) | `tools/ui/map-cards.ts` → `public/ui/map-*.webp` |
 | Ansichten `menu`, `menu-phone`, `menu-landscape`, `showroom` mit Draw-Call-Budget | `scripts/screenshots.ts` |
 
-**Ablauf:** `initMenu` baut Karten und Lack-Chips aus den Daten (`MENU_CARS`, `PAINTS`) und stellt die Wahl des letzten Besuchs her. Der Loader gibt das Menü mit dem Ereignis `menushow` frei. Solange das Menü offen ist, stellt `ShowroomCamera` das eigene Auto (vor dem Spawn nicht in der Simulation) an den Pier-Kopf und führt die Spielkamera. Die Verfolgerkamera läuft derweil auf einer eigenen Kamera mit, damit ihre Dämpfung nicht von der Showroom-Pose ausgeht. DRIVE wartet auf die Assets (Beschriftung `LOADING n %`, danach `STARTING…`), schickt Name, Auto, Lack und Modus und dann `ready`. Danach übernimmt der Kran und gibt am Ende die Kamera an die Verfolgerkamera ab. Das HUD blendet in den letzten 0,3 s ein (`body.in-menu`).
+**Ablauf:** `initMenu` baut Karten und Lack-Chips aus den Daten (`MENU_CARS`, `PAINTS`) und stellt die Wahl des letzten Besuchs her. Der Loader gibt das Menü mit dem Ereignis `menushow` frei. Solange das Menü offen ist, stellt `ShowroomCamera` das eigene Auto (vor dem Spawn nicht in der Simulation) auf den Stellplatz der Karte und führt die Spielkamera. Die Verfolgerkamera läuft derweil auf einer eigenen Kamera mit, damit ihre Dämpfung nicht von der Showroom-Pose ausgeht. DRIVE wartet auf die Assets (Beschriftung `LOADING n %`, danach `STARTING…`), schickt Name, Auto, Lack und Modus und dann `ready`. Danach übernimmt der Kran und gibt am Ende die Kamera an die Verfolgerkamera ab. Das HUD blendet in den letzten 0,3 s ein (`body.in-menu`).
 
-**Einpassen statt fester Posen:** Das Auto steht in der freien Fläche neben bzw. über den Bedienelementen (`menuCarFrame`: Bühne ohne Karussell, Wortmarke und Werkzeuge). `fitDistance` rechnet daraus den Kameraabstand. Die Höhe des Autos (0,54 des Bildes bei 8 m und 35°, an der Key-Art gemessen) soll im Querformat 70 % der freien Höhe füllen und höchstens 72 % der freien Breite, mit 1,5 als Breiten-/Höhenverhältnis in der Dreiviertelansicht. Im Hochformat ist die freie Fläche niedrig, dort füllt das Auto 92 % der Höhe und höchstens 62 % der Breite (`fill`, `maxWidth` je Framing). Gemessen: iPhone 13 in Safari (390×664) 45 % der Bildbreite statt vorher 28 %, Pixel 7 49 %. Der Abstand bleibt zwischen 7 und 15 m. Weil der Pier nur 10 m breit ist, dreht `heroAngleFor` weitere Einstellungen mehr nach vorn, damit die Kamera über den ganzen Schwenk mindestens 1,2 m innerhalb des Geländers bleibt (Unit-Test über alle Abstände und den ganzen Schwenk).
+**Einpassen statt fester Posen:** Das Auto steht in der freien Fläche neben bzw. über den Bedienelementen (`menuCarFrame`: Bühne ohne Karussell, Wortmarke und Werkzeuge). `fitDistance` rechnet daraus den Kameraabstand. Die Höhe des Autos (0,54 des Bildes bei 8 m und 35°, an der Key-Art gemessen) soll im Querformat 70 % der freien Höhe füllen und höchstens 72 % der freien Breite, mit 1,5 als Breiten-/Höhenverhältnis in der Dreiviertelansicht. Im Hochformat ist die freie Fläche niedrig, dort füllt das Auto 92 % der Höhe und höchstens 62 % der Breite (`fill`, `maxWidth` je Framing). Gemessen: iPhone 13 in Safari (390×664) 45 % der Bildbreite statt vorher 28 %, Pixel 7 49 %. Der Abstand bleibt zwischen 7 und 15 m. Auf dem 10 m breiten Pier bleibt die Kamera dabei mindestens 0,7 m vor dem Geländer (4.1).
 
 **Gemessen (M5 Pro, GPU, `/?e2e=1`, Menü offen, 2 s):**
 
@@ -265,7 +276,7 @@ Aufnahmen: `/private/tmp/claude-501/gfx/ui/menu/` (Chromium und WebKit, je Deskt
 
 Alles liegt weit im Budget des Tiers (Desktop ≤ 300/1,2 Mio., Handy ≤ 150/500 k). Den Ladevorgang bremst der Showroom nicht: Unter dem deckenden Loader wird nichts gezeichnet. Der Loader verschwindet lokal nach 1,3–1,9 s wie in U1. Der Shader-Warmup kompiliert die erste Showroom-Ansicht, vorher werden Gelände, Kit-Zellen, Palmen und Auto-LODs für genau diese Kamera gesetzt.
 
-**Übergang:** Kran 0,7 s nach oben bis 45 m, Blick 10° über die Bildunterkante in den Himmel, Schnitt beim Spawn, 1,1 s Anflug (Bildfolge `chromium-desktop-drive-*.png`). Mit reduzierter Bewegung und in Lite: Das nächste Showroom-Bild wird nach dem Zeichnen als Standbild festgehalten (`afterRender`), das Auto steht dafür noch am Pier, und das Standbild blendet in 0,3 s über dem ersten Spielbild aus. Jede Übergangsart endet auch ohne Spawn, spätestens 2 s (`maxHold`) nach dem Aufstieg; der Direktflug wartet dafür am Pier (D36).
+**Übergang:** Kran 0,7 s nach oben bis 45 m, Blick 10° über die Bildunterkante in den Himmel, Schnitt beim Spawn, 1,1 s Anflug (Bildfolge `chromium-desktop-drive-*.png`). Mit reduzierter Bewegung und in Lite: Das nächste Showroom-Bild wird nach dem Zeichnen als Standbild festgehalten (`afterRender`), das Auto steht dafür noch auf seinem Stellplatz, und das Standbild blendet in 0,3 s über dem ersten Spielbild aus. Jede Übergangsart endet auch ohne Spawn, spätestens 2 s (`maxHold`) nach dem Aufstieg.
 
 ## 5. Lackfarbe (Protokoll v6)
 
@@ -300,7 +311,7 @@ Ziel ist eine durchgehende Kamerafahrt vom Showroom in die Verfolgerkamera, ohne
 2. **Unsichtbarer Wechsel:** Solange nur Himmel zu sehen ist, springt die Kamera über den Spawn-Punkt, sobald der Server gespawnt hat (`net.spawned`). Blickrichtung und Neigung bleiben dabei gleich. Der Himmel (HDRI oder analytischer Himmel, Nebel, Sonne) hängt nur von der Blickrichtung ab, deshalb ist der Wechsel nicht zu sehen. Dauert der Spawn länger, treibt die Kamera langsam weiter im Himmel. Nach 2 s geht es mit der Vorschau-Position des Servers weiter.
 3. **Anflug (0,7–1,8 s):** Die Kamera sinkt ab und schwenkt mit Ease-out auf die Pose hinter dem Auto. `ChaseCamera` bekommt dafür `startFrom(pose)` und übernimmt mit ihrer normalen Dämpfung. Motor-Sound und HUD blenden in den letzten 300 ms ein.
 
-Liegt der Spawn nahe am Showroom (unter 150 m, gleicher Raum, nur Party und Free Roam: in Race und Zeitfahren ist die Vorschau ein Free-Roam-Platz und der Spieler wird evtl. Zuschauer, D36), entfällt der Himmel. Die Kamera fliegt dann direkt als Hermite-Kurve von der Orbit- zur Verfolgerpose. Mit `prefers-reduced-motion` gibt es keinen Kran: Das letzte Showroom-Bild wird per `createImageBitmap` festgehalten und über 200 ms auf das erste Verfolgerbild überblendet. Die Posen berechnet `transitionPose(t, from, to, cutAt)` als reine Funktion (Test in Abschnitt 10). Das Canvas wird nie geleert, und die Deckkraft der Overlays geht nie über ein Bild ohne gezeichneten Frame.
+Der Kran fährt immer, auch wenn der Spawn nur wenige Meter vom Showroom entfernt ist (D42). Er steigt und sinkt senkrecht. Über dem Showroom und hinter jedem Startplatz von Party und Free Roam ist die Luft frei von Baumkronen, Häusern und Masten, das prüft `showroomSpots.test.ts` auf allen Karten. Mit `prefers-reduced-motion` gibt es keinen Kran: Das letzte Showroom-Bild wird per `createImageBitmap` festgehalten und über 200 ms auf das erste Verfolgerbild überblendet. Die Posen berechnet `transitionPose(t, from, to, cutAt)` als reine Funktion (Test in Abschnitt 10). Das Canvas wird nie geleert, und die Deckkraft der Overlays geht nie über ein Bild ohne gezeichneten Frame.
 
 ## 7. Grafik-Einstellung und Lite
 
@@ -326,9 +337,9 @@ Liegt der Spawn nahe am Showroom (unter 150 m, gleicher Raum, nur Party und Free
 | `src/client/camera/ShowroomCamera.ts` | `showroomPose`, `transitionPose` (rein) und die Klasse |
 | `src/client/ui/menu.css` | Stile für Loader und Menü. Die alten Splash- und Loader-Regeln fliegen aus `style.css` (etwa 400 Zeilen). |
 | `src/shared/paints.ts`; `protocol.ts`; `server/handshake.ts`, `dispatch.ts`, `rooms/Room.ts`, `race/botRoster.ts` | Lack (Abschnitt 5) |
-| `src/shared/maps/bulli-bay/pois.json` | POI `showroom` |
+| `src/shared/map/registry.ts` | Stellplatz je Karte (`showroomSpot`) |
 | `public/ui/keyart-*.webp`, `public/fonts/*.woff2`, `public/icons/car-*-menu.webp` | Assets mit Lizenzen in `LICENSES.md` |
-| `tools/ui/keyart.ts`, `tools/ui/wordmark.mjs`, `tools/ui/keyart-prompt.md` | Erzeugung der Assets |
+| `tools/ui/keyart.ts`, `tools/ui/map-cards.ts`, `tools/ui/wordmark.mjs`, `tools/ui/keyart-prompt.md` | Erzeugung der Assets |
 | `vite.config.ts` | Plugin: Chunk-Größen als `data-size` an den `modulepreload`-Links |
 | `scripts/screenshots.ts` | Neue Ansichten `loader`, `menu`, `menu-phone`, `menu-landscape`, `showroom` für Vorher/Nachher und das Draw-Call-Budget |
 
@@ -392,7 +403,7 @@ Jeder Schritt ist für sich lauffähig und mergebar.
 | # | Entscheidung | Warum |
 |---|---|---|
 | D1 | Key-Art als In-Engine-Render statt KI-Bild; Codex nur als Fallback | Übergang ohne Schnitt, stimmt mit der Karte überein, reproduzierbar |
-| D2 | Showroom am Pier-Kopf, nicht am Aussichtspunkt | Der Aussichtspunkt wirkt im Scout-Bild leer (Parkplatz, Zaun). Am Pier stehen Wasser, Gegenlicht und Wiedererkennung im Bild |
+| D2 | Showroom auf dem Pier, nicht am Aussichtspunkt | Der Aussichtspunkt wirkt im Scout-Bild leer (Parkplatz, Zaun). Am Pier stehen Wasser und Wiedererkennung im Bild |
 | D3 | Übergang über einen Schnitt im Himmel statt Kamerafahrt über die Karte | Der Spawn ist weit weg oder vorab unbekannt (Moduswechsel). Ein Flug über hunderte Meter würde Terrain- und Kit-Streaming mitten im Übergang auslösen |
 | D4 | Loader bleibt, bis das erste Showroom-Bild vollständig ist | Keine untexturierte Welt im Menü. Die Gesamtzeit bis zum Fahren ändert sich nicht, weil das Gate heute schon wartet |
 | D5 | Lack aus einer kuratierten Palette von 8 statt freiem Farbwähler | Passt zum ruhig-naturgetreuen Look, und die Paletten-Hexwerte lassen sich im Lookdev abstimmen |
@@ -403,7 +414,7 @@ Jeder Schritt ist für sich lauffähig und mergebar.
 | D10 | Grafik „High“ ist auch auf Handys wählbar | Die Nutzer entscheiden selbst. Der Rückfall nach Kontextverlust auf Lite bleibt als Sicherheitsnetz |
 | D11 | Kein Sprung und kein Q in Menü- und Hilfetexten | Das Entfernen läuft parallel auf `sim/airborne-no-jump`. Beim Ship rebasen wir darauf und gleichen die HUD-Hinweise (`jump-hint`, `#btn-flip`) dort ab |
 | D12 | Wortmarke unten links im Loader-Panel über dem Balken statt oben links | Oben links liegt in der Key-Art der hellste Himmel. Papierfarbe darauf erreicht auch mit Scrim nur etwa 2:1 Kontrast, auf dem dunklen Deck unten mehr als 7:1 |
-| D13 | Showroom-Platz `(-745, -18)`, Gierwinkel 1,75, Hero-Winkel +0,45 rad, Querformat 8 m/1,4 m/35° mit Auto bei 68 % Breite, Hochformat 10 m/1,6 m/55° mit Auto bei 36 % Höhe | Aus Probe-Renders am Pier-Kopf. Mit 6,5 m füllte das Auto das Bild, und für die UI blieb kein Platz. Das Hochformat braucht mehr FOV, damit der Wagen nicht angeschnitten wird. Ein Unit-Test prüft, dass die Kamera in beiden Formaten auf dem Deck und mindestens 1 m vor dem Geländer steht. U4 übernimmt die Werte aus `camera/showroom.ts` oder legt sie als POI ab |
+| D13 | *(Platz und Gierwinkel ersetzt durch D40, Abstand durch D19)* Showroom-Platz `(-745, -18)`, Gierwinkel 1,75, Hero-Winkel +0,45 rad, Querformat 8 m/1,4 m/35° mit Auto bei 68 % Breite, Hochformat 10 m/1,6 m/55° mit Auto bei 36 % Höhe | Aus Probe-Renders am Pier-Kopf. Mit 6,5 m füllte das Auto das Bild, und für die UI blieb kein Platz. Das Hochformat braucht mehr FOV, damit der Wagen nicht angeschnitten wird. Ein Unit-Test prüft, dass die Kamera in beiden Formaten auf dem Deck und mindestens 1 m vor dem Geländer steht. U4 übernimmt die Werte aus `camera/showroom.ts` oder legt sie als POI ab |
 | D14 | Key-Art-Lack als Farbcode `0x85B5A2`, der durch die heutige Lackabbildung zu Sea Green `#5E8C7A` wird | Bis U3 läuft jede Farbe durch `carPaintColor`. Ab U3 gehen Palettenwerte unverändert durch, dann trägt das Skript `0x5E8C7A` ein. Das Bild bleibt dabei gleich |
 | D15 | Auch Righteous, Quicksand und Permanent Marker selbst ausgeliefert (nicht vorgeladen) | Nur so fällt der Google-Fonts-Link schon in U1 weg, obwohl das alte Menü und das HUD diese Schriften noch nutzen. Permanent Marker verschwindet mit dem alten Splash in U2 |
 | D16 | Stylesheet nicht blockierend (`media="print"` mit Umschalten im `onload`), Größe im `data-size` | Der Loader malt nur mit Inline-CSS. Alles andere liegt bis zu seinem Ende unter ihm, deshalb gibt es kein sichtbares Flackern ohne Stil |
@@ -426,10 +437,13 @@ Jeder Schritt ist für sich lauffähig und mergebar.
 | D33 | `hello.paint` nimmt jede kurze Zeichenkette an, eine unbekannte ID zählt als kein Wunsch (Zufallslack); `setPaint` bleibt streng | Wie `carType`. So ist eine spätere Palettenänderung keine inkompatible Protokolländerung, die jede Seite mit gespeichertem Lack am `hello` scheitern lässt. Kein eigener `PROTOCOL_VERSION`-Bump nötig, weil v6 noch nicht live war und die Nachricht nur toleranter wird |
 | D34 | Die adaptive Auflösung misst keine Frames, solange der Showroom die Bildrate deckelt (`ShowroomCamera.paced`: Handys mit 30 fps, Lite-Standbild) | 30 fps ergeben 33 ms je Frame, mehr als die Schwelle von 20 ms. Nach etwa 30 s im Menü sank die Auflösung auf jedem Handy auf 0,75, und das Kartendetail blieb für die ganze Sitzung auf „mid“ |
 | D35 | Ab DRIVE ist die Wahl fest (Panel `inert`, Setter ignorieren Änderungen) | Während DRIVE auf Sounds und Assets wartet (auf dem Handy mehrere Sekunden), konnte man das Auto wechseln. Gefahren wäre das alte, Menü und Speicher hätten das neue gezeigt |
-| D36 | Spawn-Hinweis nur in Party und Free Roam; der Direktflug wartet höchstens `rise + maxHold` auf den Spawn | In Race und Zeitfahren ist `preview` ein Free-Roam-Platz. Bei etwa jedem vierten Race-Beitritt wurde deshalb der Direktflug gewählt, und ohne Spawn (laufendes Rennen: Zuschauer) hing das Menü für immer, weil der Code die Wartezeit in jedem Frame zurücksetzte |
+| D36 | *(entfallen mit D42)* Spawn-Hinweis nur in Party und Free Roam; der Direktflug wartet höchstens `rise + maxHold` auf den Spawn | In Race und Zeitfahren ist `preview` ein Free-Roam-Platz. Bei etwa jedem vierten Race-Beitritt wurde deshalb der Direktflug gewählt, und ohne Spawn (laufendes Rennen: Zuschauer) hing das Menü für immer, weil der Code die Wartezeit in jedem Frame zurücksetzte |
 | D37 | Die Tab-Reihenfolge bleibt Name → Auto → Lack → Modus → DRIVE, auch wenn sie auf dem Desktop quer über den Bildschirm springt | Sie folgt dem Ablauf „wer, womit, wie, los“ und ist in allen drei Layouts gleich, auch für Gamepad und Screenreader (D22). Eine Reihenfolge nach Desktop-Lage (Name → Modus → DRIVE → Auto → Lack) würde DRIVE vor die Autowahl stellen und auf dem Handy nicht mehr zur sichtbaren Folge passen |
 | D38 | Fortschritt von Kit und Texturen nach Bytes laut Manifest, Zähler je Datei nach dem Abruf (`assets/fetchTally.ts`) | Die Zähler zählten erst nach Dekodieren und Upload und standen dadurch bis kurz vor Schluss auf 0/N. Die Bytes stehen in den Manifesten, die Loader melden `ProgressEvent`s |
 | D39 | Rebase auf #19 (`sim/airborne-no-jump`): Lack als Protokoll v6, Showroom nutzt `bodyGroup` statt `flipGroup`, kein `playJumpSound`, der Jump-Test von #19 prüft die Powerups im neuen About-Dialog | #19 war zuerst live und hat v5 belegt. Alte v5-Tabs bekommen so beim Deploy den Neuladen-Hinweis statt eines abgewiesenen `setPaint` |
+| D40 | Stellplätze je Karte neu gewählt, einzige Quelle ist `showroomSpot` in `registry.ts`; der eigene Platz und der Sonderwinkel für den Pier (`heroAngleFor`) in `camera/showroom.ts` entfallen | Zwei Quellen liefen auseinander: Die Key-Art zeigte den Pier, das Menü eine Hauswand in der Innenstadt. Auf den anderen Karten stand das Auto vor Wänden, vor einem leeren Hang oder in hohem Gras. Auf dem Pier schaut das Auto jetzt zum Meer: Um 15 Uhr steht die Sonne im Westen, vorher lag die sichtbare Seite im Schatten |
+| D41 | Kartenbilder aus dem Spiel statt gemalter Vorschauen | Die Gemälde waren golden und übersättigt und zeigten Karten, die es so nicht gibt. Die Aufnahmen stimmen mit dem Spiel überein und lassen sich nach jeder Änderung neu erzeugen. Weil sie ruhiger sind, liegen sie in den Kacheln mit 82 statt 62 % Deckkraft, dafür ist der Verlauf hinter den Namen kräftiger |
+| D42 | Kein Direktflug mehr, jeder Start nimmt den Kran | Der gerade Flug zu einem nahen Startplatz ging durch Hauswände und das eigene Dach. Der Kran kostet 0,6 s mehr und braucht keinen Spawn-Hinweis |
 
 ## 13. Offene Punkte
 
@@ -461,7 +475,7 @@ Ein Review mit gedrosseltem Netz, frischen Browser-Kontexten und einer eigenen M
 | (5) Karten zeigen feste Farben | Behoben: entsättigt (D30) |
 | (6) HUD zeigt noch Q/Sprung | Erledigt durch #19 (`sim/airborne-no-jump`), auf das dieser Branch rebased ist (D39) |
 | Showroom-Drosselung senkt Auflösung und Kartendetail dauerhaft | Behoben (D34), Tests in `renderQuality.test.ts` und `showroomCamera.test.ts` |
-| Direktflug hängt ohne Spawn, Spawn-Hinweis in Race falsch | Behoben (D36), Tests mit injizierter Uhr in `showroomCamera.test.ts` |
+| Direktflug hängt ohne Spawn, Spawn-Hinweis in Race falsch | Behoben (D36), inzwischen gibt es keinen Direktflug mehr (D42) |
 | Auswahl nach DRIVE änderbar und still überschrieben | Behoben (D35), Test in `menu.test.ts` |
 | Kein Test für `ShowroomCamera`, `loadSteps`, Lack im `hello`, Master-Gain, Idempotenz von `removeLoader` | Behoben: `showroomCamera.test.ts`, `loadSteps.test.ts` (mit `assetGate`), `hello.test.ts`, `sounds.test.ts`, `loadingScreen.test.ts`; jeder mit Mutationsprobe |
 | Lite-Standbild wird nicht neu gezeichnet, wenn Assets nachkommen | Behoben: jede Änderung des Ladestands zeichnet das Standbild neu (`main.ts`) |
