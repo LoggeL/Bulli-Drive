@@ -8,11 +8,11 @@ Seit M4 zeichnet der Client die kuratierte Karte (Details und Abweichungen: [`do
 
 | Bereich | Umsetzung |
 |---|---|
-| Gelände | verschachtelte Ringe um die Kamera (Clipmap, `terrainGrid.ts`), auf der CPU aus `heightAt` gefüllt: jede Ecke liegt auf dem Boden der Sim (4,3 cm Abweichung bei 0,5 m Raster auf dem rauesten befahrbaren Boden, 2,5 cm auf Straßen). Oberflächen aus der gebackenen Schicht als Splat (Sand, nasser Sand, Erde, Kies, Fels, Rasen), Hügel jenseits der Kartendaten |
-| Straßen | Bänder entlang der Kanten mit den Markierungen im Shader (Mittel-, Spur-, Randlinien, Parken, Haltelinien, Zebrastreifen, Stellplätze), Kreuzungsflächen mit runden Ecken, Gehwege und Bordsteine, Plaza-Pflaster; je Belag und 500-m-Block ein Mesh |
-| Meer | eine Ebene bis zum Horizont, Tiefe aus den Höhen (R16UI), Brandung und Flachwasser, weiche Wasserlinie |
+| Gelände | verschachtelte Ringe um die Kamera (Clipmap, `terrainGrid.ts`), auf der CPU aus `heightAt` gefüllt: jede Ecke liegt auf dem Boden der Sim (4,3 cm Abweichung bei 0,5 m Raster auf dem rauesten befahrbaren Boden, 2,5 cm auf Straßen). Gezeichnet werden nur die Sektoren eines Rings, die die Kamera sieht. Farbe und Bewuchs folgen aus Oberfläche, Neigung, Feuchte und Straßenabstand (`groundLayers.ts`, `groundGlsl.ts`), Hügel jenseits der Kartendaten |
+| Straßen | Bänder entlang der Kanten mit den Markierungen im Shader (Mittel-, Spur-, Randlinien, Parken, Haltelinien, Zebrastreifen, Stellplätze), Kreuzungsflächen mit runden Ecken, Gehwege und Bordsteine, Plaza-Pflaster. Asphalt mit gezeichnetem Korn, Rissen und Flecken in zwei Maßstäben, ausgefranster Rand aus Kies, Erde und Gras. Je Belag ein Mesh und ein Draw Call, der Index nennt nur die 250-m-Chunks im Blick (`chunkedMesh.ts`) |
+| Meer | eine Ebene bis zum Horizont, Tiefe aus den Höhen (R16UI). Wellen aus mehreren Richtungen (`seaGlsl.ts`): Was kürzer ist als ein Pixel, macht den Glanz breiter statt Muster zu bilden. Brandung nach Tiefe, Schaum um Pfähle, nasser Sand |
 | Gebäude, Landmarken | das Blender-Kit (`public/models/kit`), je Zelle und LOD zusammengeführt: 250-m-Chunks mit LOD2, 125-m-Viertel mit LOD1, 62,5-m-Achtel mit LOD0. Diner, Tankstelle, Leuchtturm, Wasserturm, Rettungstürme, Lichtmasten, Hafenkräne, Pier |
-| Pflanzen, Requisiten | Palmen und Bäume mit Collidern aus `src/shared`, Streuung ohne Collider im Client (Chaparral, Büsche, Blumen, Strandhafer, Sonnenschirme, Volleyballnetze, Paletten, Briefkästen, Ranch-Zäune), alles instanziert und je Chunk gecullt |
+| Pflanzen, Requisiten | Palmen und Bäume mit Collidern aus `src/shared`; Bäume in sieben Arten als Laubbüschel-Modelle, fern als zur Laufzeit gebackene Bilder (`trees.ts`). Gras, Blumen, Büsche und Steine rund um die Kamera entstehen im Vertex-Shader (`groundCover.ts`). Übrige Streuung ohne Collider im Client (Sonnenschirme, Volleyballnetze, Paletten, Briefkästen, Ranch-Zäune), alles instanziert und je Chunk gecullt |
 | Straßenmöbel | Laternen, Ampelmasten, Hydranten, Bänke und Mülleimer in Downtown, im Park und um den Plaza-Brunnen, mit Collidern aus `src/shared/map/furniture.ts`; nah das G1-Modell, fern ein paar Boxen |
 | Sonne | aus `map.json`: West-Nordwest über dem Pazifik, 17° hoch |
 | Minimap | Karte genordet, Osten rechts (E2) |
@@ -36,7 +36,7 @@ Seit M4 zeichnet der Client die kuratierte Karte (Details und Abweichungen: [`do
 | Mobil hoch (Tier low) | 99 (28) | 406 k |
 | Mobil quer (Tier low) | 126 (28) | 483 k |
 
-Der Render-Test (`tests/e2e-render/phone-tier.spec.ts`) prüft das Handy-Budget an drei festen Punkten und mit sieben fremden Autos.
+Der Render-Test (`tests/e2e-render/phone-tier.spec.ts`) prüft das Handy-Budget an vier festen Punkten und mit sieben fremden Autos, dazu die Farbabstände der Böden. Mehr zu Boden, Pflanzen und Meer: [`docs/sim-v3-design.md`](sim-v3-design.md) 5.6.
 
 ## Grafik-Schritt G1 (alte Stadt)
 

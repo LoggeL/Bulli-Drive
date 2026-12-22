@@ -19,6 +19,7 @@ Channels (docs/world-look.md):
   ground_relief  R G normal x y of eroded slopes, B water runs    tile 900 m
   grass_atlas    R shade, G cut-out, B accent (flower, seed)      4 x 2 cells
   leaf_atlas     R shade, G cut-out, B leaf age, 1 = wood         4 x 4 cells
+  sea_foam       R threshold: foam of density d above 1 - d, G bubbles
 """
 import hashlib
 import io
