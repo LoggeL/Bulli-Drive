@@ -325,12 +325,17 @@ const MODELS: Record<TreeSpecies, Build> = {
         const R = b.shape;
         const H = TREE_SIZE.spruce.height;
         trunk(b, full, H - 0.6, 0.26, 0.03, v3(), BARK.spruce, 0.4);
-        const tone: RGB = [0.04, 0.058, 0.028];
-        const tiers = full ? 17 : 10;
+        const tone: RGB = [0.047, 0.068, 0.033];
+        const tiers = full ? 20 : 13;
+        // Its dark inside: sprays as tall as the tree, crossed on the trunk
+        for (let k = 0; k < 3; k++) {
+            const a = k * Math.PI / 3 + 0.4, reach = TREE_SIZE.spruce.radius * 0.72;
+            b.card(v3(0, 0.7 + (H - 1.6) / 2, 0), v3(Math.cos(a) * reach, 0, Math.sin(a) * reach), v3(0, (H - 1.6) / 2, 0), CELL.spruce[k % 2], tone, p => v3(p.x, 0.6, p.z).normalize(), () => 0.5, 0.2);
+        }
         for (let t = 0; t < tiers; t++) {
             const f = t / (tiers - 1), y = 1.0 + (H - 2.0) * Math.pow(f, 0.94);
             const reach = (TREE_SIZE.spruce.radius + 0.25) * Math.pow(1 - f * 0.95, 0.82);
-            const n = Math.max(3, Math.round((full ? 7 : 6) * (1 - 0.45 * f)));
+            const n = Math.max(3, Math.round((full ? 8 : 6) * (1 - 0.45 * f)));
             for (let k = 0; k < n; k++) {
                 const a = k / n * Math.PI * 2 + t * 1.9 + (R() - 0.5) * 0.5, length = reach * (0.82 + 0.3 * R());
                 const droop = 0.55 - 0.75 * f + (R() - 0.5) * 0.2;
@@ -343,8 +348,8 @@ const MODELS: Record<TreeSpecies, Build> = {
                 const normalAt = (p: V3) => v3(p.x, 0.35 * Math.hypot(p.x, p.z) + 0.25, p.z).normalize();
                 const shadeAt = (p: V3) => 0.34 + 0.78 * Math.min(1, Math.hypot(p.x, p.z) / Math.max(0.35, reach));
                 // A roof of two sprays per branch
-                for (const tilt of full ? [0.75, -0.75] : [R() < 0.5 ? 0.6 : -0.6]) {
-                    const wide = side.clone().multiplyScalar(Math.cos(tilt)).addScaledVector(lift, Math.sin(tilt)).multiplyScalar(length * (full ? 0.36 : 0.5) + 0.12);
+                for (const tilt of [0.7, -0.7]) {
+                    const wide = side.clone().multiplyScalar(Math.cos(tilt)).addScaledVector(lift, Math.sin(tilt)).multiplyScalar(length * (full ? 0.38 : 0.44) + 0.14);
                     b.card(c.clone().addScaledVector(lift, -0.08), wide, along.clone().multiplyScalar(length / 2), CELL.spruce[(k + t) % 2], tone, normalAt, shadeAt, 0.7);
                 }
             }

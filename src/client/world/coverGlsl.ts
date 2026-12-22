@@ -108,6 +108,8 @@ export const GRASS_VERTEX = /* glsl */`
 		grows *= mix( 1.0, step( 0.6, s.y ), uHasSea );
 		float snow = uUseElevSnow > 0.5 ? groundSnow( p, s.y, s.normal.z ) : sb.a;
 		grows *= 1.0 - smoothstep( 0.05, 0.45, snow );
+		// Lake ice
+		grows *= 1.0 - smoothstep( 0.1, 0.4, min( sb.a, sa.g ) );
 		float dice = coverDice();
 		float keep = step( dice, grows ) * coverFade( p, s.rank );
 
@@ -234,7 +236,7 @@ export const STONE_VERTEX = /* glsl */`
 		grows *= smoothstep( 0.4, 0.62, n7.g + 0.12 * n29.a );
 		grows *= mask.b * step( 0.9, edge ) * ( 1.0 - sb.g ) * ( 1.0 - 0.9 * sa.r ) * ( 1.0 - land.g ) * ( 1.0 - sb.b );
 		float snow = uUseElevSnow > 0.5 ? groundSnow( p, s.y, s.normal.z ) : sb.a;
-		grows *= 1.0 - 0.7 * smoothstep( 0.2, 0.7, snow );
+		grows *= ( 1.0 - 0.7 * smoothstep( 0.2, 0.7, snow ) ) * ( 1.0 - smoothstep( 0.1, 0.4, min( sb.a, sa.g ) ) );
 		float dice = coverDice();
 		float keep = step( dice, grows ) * coverFade( p, s.rank );
 		float size = coverDice();

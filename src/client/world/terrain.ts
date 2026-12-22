@@ -43,6 +43,7 @@ const TERRAIN_DECL = (biome: string, lean: boolean) => /* glsl */`
 ${FETCH_FRAGMENT}${GROUND_DECL}
 #define GROUND_${biome.toUpperCase()}
 ${lean ? '#define GROUND_LEAN' : ''}
+#define GROUND_ROCK_GREY ${biome === 'quarry' ? '0.62' : '0.45'}
 varying vec3 vWNormal;
 uniform sampler2D tThatch;
 uniform sampler2D tSand;
@@ -176,7 +177,7 @@ const TERRAIN_COLOR = /* glsl */`
 		vec3 rockFine = mix( texture2D( tRock, vec2( p.x, vWPos.y ) / 4.1 ).rgb, texture2D( tRock, vec2( p.y, vWPos.y ) / 4.1 ).rgb, along );
 		rockColor = mix( rockColor, rockFine, 0.45 );
 		#endif
-		rockColor = mix( rockColor, vec3( dot( rockColor, vec3( 0.3, 0.59, 0.11 ) ) ), 0.45 ) * uRockTint;
+		rockColor = mix( rockColor, vec3( dot( rockColor, vec3( 0.3, 0.59, 0.11 ) ) ), GROUND_ROCK_GREY ) * uRockTint;
 		float beds = texture2D( uNoise, vec2( vWPos.y / 38.0 + n140.r * 0.22, ( p.x - p.y ) / 1300.0 ) ).r;
 		rockColor *= mix( 0.7, 1.24, smoothstep( 0.25, 0.7, beds ) ) * mix( 0.8, 1.15, n140.b ) * ( 1.0 - 0.3 * runs );
 		vec4 crag = texture2D( tRelief, vec2( face.x, face.y * 0.7 ) / 61.0 );

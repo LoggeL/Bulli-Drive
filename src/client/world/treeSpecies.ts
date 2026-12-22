@@ -70,7 +70,7 @@ export interface TreeSpot {
     z: number;
     size: number;
     yaw: number;
-    // Looks 0..1 (tint, slenderness) and the snow on it
+    // Looks 0..1 (tint, slenderness) and the snow on it (1: buried)
     tint: number;
     snow: number;
 }
@@ -89,7 +89,7 @@ export function treeSpots(map: MapData): TreeSpot[] {
         spots.push({
             species, x, y, z, size,
             yaw: (seed % 628) / 100, tint: ((seed >>> 4) % 97) / 96,
-            snow: snowLine === undefined ? 0 : Math.min(1, Math.max(0, (y - snowLine + 6) / 14))
+            snow: snowLine === undefined ? 0 : 0.68 * Math.min(1, Math.max(0, (y - snowLine + 6) / 14))
         });
     }
     return spots;

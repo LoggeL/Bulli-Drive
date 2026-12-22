@@ -5,7 +5,7 @@ import { textureStats, whenWorldTexturesLoaded } from './world/textures.js';
 import { frameStats } from './render/frameStats.js';
 import { models } from './assets/gameModels.js';
 import { groundHeight } from './world/ground.js';
-import { kitStatus, mapDetail, mapScene } from './world/mapScene.js';
+import { kitStatus, mapDetail, mapScene, updateMapScene } from './world/mapScene.js';
 import { palmStats, setPalmImpostorDistance, updatePalms, whenPalmImpostorsReady } from './world/palms.js';
 import { getKTX2Loader } from './assets/gltfLoader.js';
 import type { ModelCacheSnapshot } from './assets/ModelCache.js';
@@ -498,6 +498,8 @@ function patchRenderForCameraOverride(): void {
             focusLightingOn(state.camera, _overrideFocus.set(...pose.lookAt));
             // Palm LOD (near geometry or impostor) for the fixed view as well
             updatePalms(state.camera);
+            // Trees, ground cover, kit and terrain cells as well
+            updateMapScene(state.camera);
             // Car LODs too
             refreshCarLods(state.camera);
         }
