@@ -118,6 +118,16 @@
    "sourceHash": "ee545528d45a5c93",
    "settings": "1:color:512"
   },
+  "generated/sea_foam": {
+   "file": "generated/sea_foam.webp",
+   "kind": "data",
+   "width": 512,
+   "height": 512,
+   "encoding": "webp",
+   "bytes": 105360,
+   "hash": "d66d8ffcd21c5fbe",
+   "source": "tools/textures/landscape.py"
+  },
   "generated/shrubs": {
    "file": "generated/shrubs.ktx2",
    "kind": "color",
@@ -519,6 +529,10 @@
   "leaf_atlas": {
    "texture": "generated/leaf_atlas",
    "note": "4 x 4 leaf clusters: shade, cut-out, leaf age"
+  },
+  "sea_foam": {
+   "texture": "generated/sea_foam",
+   "note": "foam as a threshold of its density, bubbles"
   }
  }
 }

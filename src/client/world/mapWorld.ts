@@ -30,7 +30,7 @@ import { groundUniforms } from './groundGlsl.js';
 import { heightTexture } from './heightMap.js';
 import { createRoads } from './roads.js';
 import { mailboxSpots, ranchFences, scatterDecor, type DecorSpot } from './scatter.js';
-import { createSea } from './sea.js';
+import { createPostFoamMaterial, createSea, postFoamGeometry, postsAt, type WaterPost } from './sea.js';
 import { createTerrainMaterial, createTerrainTextures, groundUnderDecks, TerrainField, type TerrainTextures } from './terrain.js';
 import { TreeField } from './trees.js';
 import { treeSpots } from './treeSpecies.js';
@@ -323,6 +323,43 @@ export class MapWorld {
             this.ensureCell({ level: 0, i, j });
         }
         this.addKitProps();
+        if (this.seaMesh && this.tier !== 'software') this.addPostFoam();
+    }
+
+    // Foam round everything that stands in the water: the pier's piles and
+    // rocks near the shore
+    private addPostFoam(): void {
+        const kit = this.kit!, { hf } = this.map;
+        const level = hf.spec.waterLevel;
+        const seabed = groundUnderDecks(hf);
+        const wet = (x: number, z: number) => heightAt(seabed, x, z) < level - 0.15;
+        const specs: InstanceSpec[] = [];
+        const add = (x: number, z: number, radius: number) => {
+            if (wet(x, z)) specs.push({ matrix: new THREE.Matrix4().makeScale(radius, 1, radius).setPosition(x, level + 0.02, z) });
+        };
+        const posts = new Map<string, WaterPost[]>();
+        for (const instance of this.kitInstances) {
+            if (!instance.piece.startsWith('pier_')) continue;
+            let own = posts.get(instance.piece);
+            if (!own) {
+                const model = kit.pieces.get(instance.piece)?.lods[0];
+                own = model ? postsAt(model.positions, model.index, level - instance.y) : [];
+                posts.set(instance.piece, own);
+            }
+            for (const post of own) {
+                add(instance.x + post.x * instance.uz + post.z * instance.ux, instance.z - post.x * instance.ux + post.z * instance.uz, post.radius);
+            }
+        }
+        for (const rock of this.map.plants) {
+            if (!(rock.kind in ROCK_PIECES) || heightAt(seabed, rock.x, rock.z) < level - 1.2 * rock.size) continue;
+            add(rock.x, rock.z, rock.size * (rock.kind === 'boulder' ? 2.1 : 1.1));
+        }
+        if (!specs.length) return;
+        const foam = new ChunkedInstances(postFoamGeometry(), createPostFoamMaterial(), specs, this.tier === 'desktop' ? 320 : 140, 'sea-post-foam', 0, this.grid);
+        // After the sea it lies on
+        foam.mesh.renderOrder = 3;
+        this.instanced.push(foam);
+        this.kitGroup.add(foam.mesh);
     }
 
     private cellMembers(ref: CellRef): KitInstance[] {
@@ -1033,6 +1070,7 @@ export class MapWorld {
         this.trees?.setQuality(quality.trees);
         this.instanced.forEach(instances => {
             const name = instances.mesh.name;
+            if (name.startsWith('sea')) return;
             if (name.startsWith('furniture')) {
                 const far = name.endsWith('-far');
                 instances.sight = far ? quality.sight.furniture : quality.sight.furnitureNear;

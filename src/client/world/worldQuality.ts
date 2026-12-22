@@ -41,7 +41,7 @@ export const WORLD_QUALITY: Record<WorldDetail, WorldQuality> = {
             grass: { cell: 5, sight: 30, perCell: 250 },
             meadow: { cell: 12, sight: 88, perCell: 300, scale: 1.45 },
             bushes: { cell: 40, sight: 250, perCell: 72 }, bushNear: 70,
-            stones: { cell: 10, sight: 50, perCell: 90 }
+            stones: { cell: 10, sight: 45, perCell: 44 }
         },
         trees: { near: 62, mid: 140, sight: 2400 }
     },

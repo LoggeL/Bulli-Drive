@@ -188,7 +188,9 @@ const EDGE = /* glsl */`
 			float edge = ribbon ? max( vRoadB.x - a, inside - 1.2 ) : inside;
 			float fray = groundFray( p );
 			vec3 stone = uGravel * groundDetail( texture2D( tLoose, p / 1.9 ).rgb, vec3( 0.407, 0.285, 0.179 ) );
-			float loose = 1.0 - smoothstep( -0.1, 0.34, edge + fray * 0.42 - ( grain.r - 0.5 ) * 0.7 );
+			float loose = 1.0 - smoothstep( -0.12, 0.4, edge + fray * 0.7 - ( grain.r - 0.5 ) * 0.8 );
+			// Single stones further in
+			loose = max( loose, smoothstep( 1.12, 1.4, stone.r / uGravel.r ) * ( 1.0 - smoothstep( 0.1, 1.5, edge + fray * 0.6 ) ) );
 			float dust = 1.0 - smoothstep( 0.0, 1.7, edge + fray * 0.8 );
 			float open = 1.0 - town;
 			road = mix( road, uSoil * 0.85, dust * 0.34 * open );
@@ -213,7 +215,7 @@ export const ASPHALT_COLOR = /* glsl */`
 		vec4 grain = roadTile( tGrain, p / 1.28, n9.r );
 		float coarse = texture2D( tGrain, roadTurn( p ) / 6.1 ).r;
 		float tone = mix( 0.076, 0.138, clamp( 0.12 + age * 0.62 + ( n190.r - 0.44 ) * 0.9 + ( n38.g - 0.485 ) * 0.5, 0.0, 1.0 ) );
-		vec3 road = vec3( 1.02, 1.0, 0.965 ) * tone;
+		vec3 road = vec3( 1.0, 1.0, 0.985 ) * tone;
 		road *= mix( 0.88, 1.12, n9.g ) * ( 0.72 + 0.56 * coarse );
 		road *= mix( 1.0, grain.r * 2.0, 0.55 + 0.35 * age );
 		roadTilt = ( grain.gb - 0.5 ) * ( 0.7 + 0.5 * age ) * ( 1.0 - smoothstep( 6.0, 40.0, viewD ) );
@@ -312,8 +314,8 @@ export const CONCRETE_COLOR = /* glsl */`
 			road *= mix( 0.9, 1.07, fract( sin( dot( floor( slab / 5.0 + 0.5 ), vec2( 12.9898, 78.233 ) ) ) * 43758.5 ) );
 			vec4 worn = texture2D( tWear, p / 10.0 );
 			road *= 1.0 - 0.45 * joint - 0.4 * worn.r * smoothstep( 0.55, 0.85, n38.b + n9.r * 0.2 );
-			float stain = smoothstep( 0.55, 0.95, worn.b ) * smoothstep( 0.3, 0.8, n9.a );
-			road = mix( road, road * vec3( 0.5, 0.48, 0.46 ), stain * 0.75 );
+			float stain = smoothstep( 0.5, 1.0, worn.b ) * smoothstep( 0.3, 0.8, n9.r );
+			road = mix( road, road * vec3( 0.62, 0.6, 0.57 ), stain * 0.55 );
 			roadRough -= 0.18 * stain;
 ${PAINT}
 		} else {
@@ -384,7 +386,7 @@ export const WALK_COLOR = /* glsl */`
 			joint = max( joint, roadLine( across - 1.7, 0.018 ) );
 			road *= mix( 1.0, 0.5, joint );
 			// Dirt, gum, leaves
-			road *= 1.0 - 0.22 * smoothstep( 0.4, 0.9, n11.a ) - 0.25 * smoothstep( 0.9, 0.98, n3.a ) * step( 0.2, across );
+			road *= mix( 0.9, 1.06, n3.r ) * ( 1.0 - 0.1 * smoothstep( 0.5, 0.95, texture2D( tWear, p / 4.3 ).b ) - 0.05 * smoothstep( 0.4, 0.9, n11.a ) );
 		} else {
 			// The face of the kerb: scuffed by tyres, dirty at its foot
 			road *= mix( 0.42, 0.82, smoothstep( 0.02, 0.13, across + ( n3.g - 0.49 ) * 0.05 ) );

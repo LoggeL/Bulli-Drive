@@ -25,7 +25,7 @@ export interface GroundClimate {
 
 export const GROUND_CLIMATE: Record<MapAtmosphereSpec['biome'], GroundClimate> = {
     // Late spring on the coast: gold on the ridges, green in the hollows
-    coastal: { green: 0.36, contrast: 1, bushes: 0.62, grass: 1, soil: [0.212, 0.156, 0.104], gravel: [0.265, 0.225, 0.178] },
+    coastal: { green: 0.36, contrast: 1, bushes: 0.74, grass: 1, soil: [0.212, 0.156, 0.104], gravel: [0.265, 0.225, 0.178] },
     alpine: { green: 0.86, contrast: 0.45, bushes: 0.35, grass: 0.9, soil: [0.15, 0.115, 0.08], gravel: [0.21, 0.205, 0.2] },
     quarry: { green: 0.05, contrast: 0.5, bushes: 0.16, grass: 0.16, soil: [0.33, 0.232, 0.15], gravel: [0.36, 0.268, 0.18] },
     forge: { green: 0.5, contrast: 0.85, bushes: 0.5, grass: 1, soil: [0.17, 0.115, 0.08], gravel: [0.17, 0.155, 0.145] }

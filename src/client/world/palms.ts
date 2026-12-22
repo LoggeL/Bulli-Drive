@@ -184,7 +184,7 @@ export interface PalmGeometry {
 export function buildPalm(kind: PalmKind, seed: number, low: boolean, keepRatio = 1): PalmGeometry {
     const R = rng(seed);
     const keep = () => R() < keepRatio;
-    const segments = low ? (kind === 'fan' ? 2 : 3) : (kind === 'fan' ? 5 : 6);
+    const segments = low ? 3 : (kind === 'fan' ? 5 : 6);
     const radial = low ? 6 : 9;
     const trunk = new Batch(`palm-trunk-${kind}`);
     const fronds = new Batch(`palm-fronds-${kind}`);
@@ -223,22 +223,19 @@ export function buildPalm(kind: PalmKind, seed: number, low: boolean, keepRatio 
             if (!keep()) continue;
             leaf(fronds, top.clone().add(new THREE.Vector3(0, -0.15 - (i % 2) * 0.25, 0)), azimuth, -1.38 - R() * 0.1, 0.05, 1.3 + R() * 0.3, 3, [0.42, 0.37, 0.3], 0.05, 0, R());
         }
-        // Green crown: five rings from steep to hanging, most leaves from the
+        // Green crown: a spiral from upright to hanging leaves, most from the
         // two green cells of the atlas, a few yellowing ones low down
-        const crown: [number, number, number, number][] = [
-            [1.35, 7, 2.4, 0.4], [0.98, 11, 2.7, 0.55], [0.6, 14, 2.9, 0.75], [0.2, 15, 3.0, 0.95], [-0.25, 12, 2.8, 1.1]
-        ];
-        crown.forEach(([elevation, count, length, droop], ring) => {
-            for (let i = 0; i < count; i++) {
-                const azimuth = (i / count) * Math.PI * 2 + R() * 0.4 + ring * 0.37;
-                if (!keep()) continue;
-                const cell = ring === 4 && R() < 0.1 ? 2 : (R() < 0.5 ? 0 : 1);
-                const g2 = 0.84 + R() * 0.16;
-                const color: RGB = cell === 2 ? [g2 * 0.8, g2 * 0.78, g2 * 0.62] : [g2 * 0.9, g2 * 1.02, g2 * 0.8];
-                leaf(fronds, top.clone().add(new THREE.Vector3(0, 0.2 - ring * 0.16, 0)), azimuth, elevation + (R() - 0.5) * 0.2, droop,
-                    length + R() * 0.4, cell, color, 0.16, (R() - 0.5) * 0.7, R());
-            }
-        });
+        const leaves = 60;
+        for (let i = 0; i < leaves; i++) {
+            const t = (i + 0.5) / leaves;
+            const azimuth = i * 2.399963 + (R() - 0.5) * 0.5;
+            if (!keep()) continue;
+            const cell = t > 0.8 && R() < 0.22 ? 2 : (R() < 0.5 ? 0 : 1);
+            const g2 = 0.8 + R() * 0.24;
+            const color: RGB = cell === 2 ? [g2 * 0.8, g2 * 0.78, g2 * 0.62] : [g2 * 0.94, g2 * 1.03, g2 * 0.78];
+            leaf(fronds, top.clone().add(new THREE.Vector3(0, 0.25 - t * 0.75, 0)), azimuth, 1.42 - 1.95 * t + (R() - 0.5) * 0.45, 0.35 + 0.75 * t + (R() - 0.5) * 0.3,
+                2.35 + 0.6 * Math.sin(Math.PI * Math.min(1, t * 1.3)) + R() * 0.45, cell, color, 0.16, (R() - 0.5) * 0.9, R());
+        }
         crownRadius = 3.3;
     } else {
         const frond = makeFrond(segments, 1);
@@ -416,8 +413,9 @@ export class PalmField {
 
     private model(kind: PalmKind, low: boolean, capacity: number, level: number): { level: number; model: PalmModel } {
         const { M, tier } = this;
-        // Software WebGL pays for every leaf pixel on the CPU: a sparser crown
-        const geometry = buildPalm(kind, kind === 'fan' ? 3 : 5, low, tier === 'software' ? 0.6 : undefined);
+        // Sparser crowns on phones, and for software WebGL, which pays for
+        // every leaf pixel on the CPU
+        const geometry = buildPalm(kind, kind === 'fan' ? 3 : 5, low, tier === 'software' ? 0.6 : tier === 'mobile' ? 0.8 : 1);
         const trunk = new THREE.InstancedMesh(geometry.trunk, M.trunk, capacity);
         const fronds = new THREE.InstancedMesh(geometry.fronds, kind === 'fan' ? M.fan : M.frond, capacity);
         const model: PalmModel = { geometry, trunk, fronds, casters: 0 };

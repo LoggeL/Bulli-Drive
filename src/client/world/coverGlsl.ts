@@ -118,7 +118,7 @@ export const GRASS_VERTEX = /* glsl */`
 		float drift = textureLod( uNoise, p / 118.0 + 0.7, 0.0 ).g + ( clump - 0.485 ) * 0.35;
 		float which = textureLod( uNoise, p / 390.0 + 0.2, 0.0 ).b;
 		float flower = 0.0;
-		if ( sb.g < 0.4 && dune < 0.3 && coverDice() < smoothstep( 0.6, 0.76, drift ) * 0.62 * uClimate.w ) {
+		if ( sb.g < 0.4 && dune < 0.3 && coverDice() < smoothstep( 0.64, 0.84, drift ) * 0.5 * uClimate.w ) {
 			flower = 1.0;
 			kind = which < 0.42 ? 6.0 : ( which < 0.53 ? 4.0 : 5.0 );
 		}
@@ -156,7 +156,7 @@ export const GRASS_VERTEX = /* glsl */`
 		float d = distance( p, uEye.xz );
 		float root = mix( mix( 0.5, 1.3, position.y ), 1.0, smoothstep( uCover.z * 0.35, uCover.z * 0.95, d ) );
 		vCoverTone = vec4( tone * root * ( 1.0 - 0.2 * land.r ), position.y );
-		vCoverLeaf = kind == 4.0 ? vec3( 0.82, 0.23, 0.015 ) : ( kind == 5.0 ? vec3( 0.17, 0.12, 0.42 ) : ( kind == 6.0 ? vec3( 0.72, 0.52, 0.035 ) : tone * vec3( 1.25, 1.15, 1.0 ) ) );
+		vCoverLeaf = kind == 4.0 ? vec3( 0.68, 0.205, 0.02 ) : ( kind == 5.0 ? vec3( 0.17, 0.13, 0.35 ) : ( kind == 6.0 ? vec3( 0.58, 0.44, 0.05 ) : tone * vec3( 1.25, 1.15, 1.0 ) ) );
 		vec2 atlasCell = vec2( mod( kind, 4.0 ), floor( kind / 4.0 ) );
 		vCoverUv = vec3( ( atlasCell + vec2( clamp( uv.x, 0.012, 0.988 ), clamp( uv.y, 0.02, 0.985 ) ) ) / vec2( 4.0, 2.0 ), smoothstep( 0.25, 0.8, d / uCover.z ) );
 		vec3 coverNormal = normalize( s.normal + vec3( push.x, 0.0, push.y ) * 0.25 );
@@ -182,7 +182,7 @@ export const BUSH_VERTEX = /* glsl */`
 		float dice = coverDice();
 		// In the drifts of the texture the terrain shows far away, and a few
 		// loners along roads and in the open
-		float grows = max( smoothstep( level - 0.12, level + 0.16, blob ), 0.16 * step( dice, 0.3 ) * open * land.b * uClimate.z );
+		float grows = max( smoothstep( level - 0.12, level + 0.16, blob ), 0.26 * step( dice, 0.4 ) * open * land.b * uClimate.z );
 		float snow = uUseElevSnow > 0.5 ? groundSnow( p, s.y, s.normal.z ) : 0.0;
 		grows *= 1.0 - smoothstep( 0.4, 0.8, snow );
 		grows *= mix( 1.0, step( 1.2, s.y ), uHasSea );
@@ -248,8 +248,8 @@ export const STONE_VERTEX = /* glsl */`
 		vec3 coverNormal = normal / vec3( 1.0, 0.7, 0.8 );
 		coverNormal.xz = coverTurn( coverNormal.xz, turn );
 		coverNormal = normalize( coverNormal );
-		vec3 tone = mix( uGravel, vec3( dot( uGravel, vec3( 0.33 ) ) ), 0.35 ) * mix( 0.7, 1.35, coverDice() );
-		vCoverTone = vec4( tone * mix( 0.5, 1.0, smoothstep( -0.5, 0.25, position.y ) ), 1.0 );
+		vec3 tone = mix( uGravel, vec3( dot( uGravel, vec3( 0.33 ) ) ), 0.35 ) * mix( 0.9, 1.6, coverDice() );
+		vCoverTone = vec4( tone * mix( 0.62, 1.0, smoothstep( -0.5, 0.25, position.y ) ), 1.0 );
 		vCoverLeaf = tone;
 		vCoverUv = vec3( 0.0 );
 ${PLACE}

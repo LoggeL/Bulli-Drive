@@ -4,28 +4,34 @@ import type { MapAtmosphereSpec } from '../../shared/map/registry.js';
 import type { RenderTier } from '../effects/renderQuality.js';
 import { HEIGHT_GLSL, heightTexture, heightUniforms } from './heightMap.js';
 import { patchWorldMaterial } from './materials.js';
+import { SEA_COLOR, SEA_DECL, SEA_NORMAL, seaWaves } from './seaGlsl.js';
 import { groundUnderDecks } from './terrain.js';
+import { worldTexture } from './textures.js';
 
 // The Pacific (docs/phase-3-design.md 7): a plane at the water level out to
-// the horizon, one draw call. Its shader reads the depth of the ground
-// under every pixel from the baked heights (R16UI, texelFetch and the
+// the horizon, one draw call. Its shader (seaGlsl.ts) reads the depth of the
+// ground under every pixel from the baked heights (R16UI, texelFetch and the
 // bilinear formula of heightAt, so no float filtering is needed on iOS) for
-// the colour, the transparency of the shallows and the foam of the surf
-// along the beach. Software WebGL gets a plain opaque plane: the terrain
+// the colour, the transparency of the shallows and the surf along the
+// beach. Software WebGL gets a plain opaque plane: the terrain
 // cuts the coast line into it through the depth test.
 
 export const SEA_EXTENT = 16_000;
 
+// Main direction of the waves (towards the coast in the east), their
+// height, strength of the surf
+const COAST_WAVES = new THREE.Vector4(0.94, 0.34, 1, 1);
+const FJORD_WAVES = new THREE.Vector4(0.94, 0.34, 0.6, 0.35);
 
 export function createSea(hf: Heightfield, tier: RenderTier, atmosphere?: MapAtmosphereSpec): THREE.Mesh {
     const geometry = new THREE.PlaneGeometry(SEA_EXTENT, SEA_EXTENT, 1, 1).rotateX(-Math.PI / 2);
     geometry.translate(0, hf.spec.waterLevel, 0);
     const shallowColor = atmosphere && atmosphere.biome !== 'coastal'
         ? new THREE.Color(atmosphere.waterColor)
-        : new THREE.Color(0.08, 0.3, 0.27);
+        : new THREE.Color(0.034, 0.118, 0.106);
     const deepColor = atmosphere && atmosphere.biome !== 'coastal'
         ? new THREE.Color(atmosphere.waterDeepColor)
-        : new THREE.Color(0.012, 0.055, 0.075);
+        : new THREE.Color(0.0075, 0.033, 0.045);
     let material: THREE.Material;
     let hTex: THREE.DataTexture | null = null;
     if (tier === 'software') {
@@ -36,54 +42,19 @@ export function createSea(hf: Heightfield, tier: RenderTier, atmosphere?: MapAtm
     } else {
         const seabed = groundUnderDecks(hf);
         hTex = heightTexture(seabed);
-        const uniforms = {
-            ...heightUniforms(hTex, seabed),
-            uSeaShallow: { value: shallowColor },
-            uSeaDeep: { value: deepColor }
-        };
-        const standard = new THREE.MeshStandardMaterial({
-            color: new THREE.Color(0.02, 0.09, 0.1),
-            roughness: 0.06,
-            metalness: 0,
-            envMapIntensity: 1.0,
-            transparent: true
-        });
+        const standard = new THREE.MeshStandardMaterial({ roughness: 0.1, metalness: 0, envMapIntensity: 1, transparent: true });
         material = patchWorldMaterial(standard, {
-            uniforms,
-            decl: `${HEIGHT_GLSL}\nfloat seaDepth = 0.0;\nfloat seaFoam = 0.0;\nuniform vec3 uSeaShallow;\nuniform vec3 uSeaDeep;`,
-            color: /* glsl */`
-	{
-		float ground = groundAt( vWPos.xz );
-		seaDepth = max( 0.0, vWPos.y - ground );
-		// Turquoise over sand, deep blue green further out (or map-tinted water)
-		diffuseColor.rgb = mix( uSeaShallow, uSeaDeep, smoothstep( 0.4, 7.0, seaDepth ) );
-		// Surf: bands of foam running in, broken up by noise, thickest where it breaks
-		float n = texture2D( uNoise, vWPos.xz / 23.0 + vec2( uTime * 0.01, 0.0 ) ).r;
-		float n2 = texture2D( uNoise, vWPos.xz / 3.7 - vec2( 0.0, uTime * 0.03 ) ).g;
-		// A breaker running up the beach every few seconds, thin lines of
-		// foam behind it, and the wash at the water's edge
-		float wave = sin( seaDepth * 3.0 - uTime * 1.1 + n * 4.0 ) * 0.5 + 0.5;
-		seaFoam = smoothstep( 1.1, 0.1, seaDepth ) * smoothstep( 0.8, 1.0, wave * 0.75 + n2 * 0.4 ) * 0.8;
-		seaFoam = max( seaFoam, smoothstep( 0.22, 0.0, seaDepth ) * smoothstep( 0.35, 0.75, n2 + 0.2 ) * 0.85 );
-		diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.78, 0.82, 0.8 ), seaFoam );
-		// See-through in the shallows, fading in over the first 12 cm: the
-		// wet sand flats lie within centimetres of the water level, where
-		// a hard water line would follow the 2 m cells of the heights
-		diffuseColor.a = clamp( 0.35 + seaDepth * 0.45 + seaFoam, 0.0, 1.0 ) * smoothstep( 0.0, 0.12, seaDepth );
-	}`,
-            rough: 'roughnessFactor = mix( roughnessFactor, 0.55, seaFoam );',
-            normal: /* glsl */`
-	{
-		// Swell and ripples from the noise texture (mip-mapped, so it calms
-		// down with the distance instead of turning into moire)
-		vec2 p = vWPos.xz;
-		vec4 swell = texture2D( uNoise, p / 61.0 + vec2( uTime * 0.004, uTime * 0.0025 ) ) - 0.5;
-		vec4 nz = texture2D( uNoise, p / 9.0 + vec2( uTime * 0.012, uTime * 0.006 ) ) - 0.5;
-		vec4 nz2 = texture2D( uNoise, p / 2.3 - vec2( uTime * 0.02, 0.0 ) ) - 0.5;
-		vec2 g = swell.rg * 0.18 + nz.gb * 0.14 + nz2.rg * 0.06;
-		g *= 1.0 - 0.6 * smoothstep( 120.0, 900.0, length( vWPos - cameraPosition ) );
-		normal = normalize( ( viewMatrix * vec4( normalize( vec3( -g.x, 1.0, -g.y ) ), 0.0 ) ).xyz );
-	}`
+            uniforms: {
+                ...heightUniforms(hTex, seabed),
+                tFoam: { value: worldTexture('generated/sea_foam') },
+                uSeaShallow: { value: shallowColor },
+                uSeaDeep: { value: deepColor },
+                uSeaWaves: { value: !atmosphere || atmosphere.biome === 'coastal' ? COAST_WAVES : FJORD_WAVES }
+            },
+            decl: HEIGHT_GLSL + SEA_DECL(seaWaves(tier === 'mobile')),
+            color: SEA_COLOR,
+            rough: 'roughnessFactor = mix( clamp( seaRough, 0.05, 1.0 ), 0.7, seaFoam );',
+            normal: SEA_NORMAL
         });
     }
     const mesh = new THREE.Mesh(geometry, material);
@@ -96,4 +67,68 @@ export function createSea(hf: Heightfield, tier: RenderTier, atmosphere?: MapAtm
     // After the opaque world (it is see-through in the shallows)
     mesh.renderOrder = 2;
     return mesh;
+}
+
+// ---- Foam round piles and rocks ----
+
+export interface WaterPost {
+    x: number;
+    z: number;
+    radius: number;
+}
+
+/** Where a model stands in water of this height (in its own frame): middle and radius of every separate cut. */
+export function postsAt(positions: ArrayLike<number>, index: ArrayLike<number>, level: number): WaterPost[] {
+    const posts: { x0: number; x1: number; z0: number; z1: number }[] = [];
+    const cut = (x: number, z: number) => {
+        const post = posts.find(p => x > p.x0 - 0.45 && x < p.x1 + 0.45 && z > p.z0 - 0.45 && z < p.z1 + 0.45);
+        if (!post) {
+            posts.push({ x0: x, x1: x, z0: z, z1: z });
+            return;
+        }
+        post.x0 = Math.min(post.x0, x);
+        post.x1 = Math.max(post.x1, x);
+        post.z0 = Math.min(post.z0, z);
+        post.z1 = Math.max(post.z1, z);
+    };
+    for (let t = 0; t < index.length; t += 3) {
+        for (let e = 0; e < 3; e++) {
+            const a = index[t + e] * 3, b = index[t + (e + 1) % 3] * 3;
+            const ya = positions[a + 1] - level, yb = positions[b + 1] - level;
+            if (ya < 0 === yb < 0) continue;
+            const s = ya / (ya - yb);
+            cut(positions[a] + (positions[b] - positions[a]) * s, positions[a + 2] + (positions[b + 2] - positions[a + 2]) * s);
+        }
+    }
+    return posts.map(p => ({ x: (p.x0 + p.x1) / 2, z: (p.z0 + p.z1) / 2, radius: Math.max(p.x1 - p.x0, p.z1 - p.z0) / 2 }));
+}
+
+/** A collar of foam on the water round a post of radius 1 (scaled per instance): drawn after the sea. */
+export function postFoamGeometry(): THREE.BufferGeometry {
+    return new THREE.RingGeometry(0.8, 8, 20, 1).rotateX(-Math.PI / 2);
+}
+
+export function createPostFoamMaterial(): THREE.Material {
+    const material = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8, metalness: 0, envMapIntensity: 0.7, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
+    return patchWorldMaterial(material, {
+        uniforms: { tFoam: { value: worldTexture('generated/sea_foam') } },
+        vertexDecl: 'varying vec3 vPost;',
+        // Radius in posts, and where in the swell
+        vertex: 'vPost = vec3( position.xz, uTime * 1.3 + instanceMatrix[ 3 ].x * 0.35 + instanceMatrix[ 3 ].z * 0.1 );',
+        decl: 'varying vec3 vPost;\nuniform sampler2D tFoam;',
+        color: /* glsl */`
+	{
+		float r = length( vPost.xy );
+		float swell = 0.5 + 0.5 * sin( vPost.z );
+		// A tight collar, and a wake on the side the waves run to
+		float lee = 0.5 + 0.5 * vPost.x / max( r, 0.01 );
+		float reach = 2.2 + 1.3 * swell + 3.8 * lee * lee;
+		float density = ( 1.0 - smoothstep( 1.0, reach, r ) ) * ( 0.75 + 0.35 * swell );
+		vec2 lace = texture2D( tFoam, vWPos.xz / 1.9 - uTime * vec2( 0.05, 0.01 ) ).rg;
+		float soft = clamp( length( vWPos - cameraPosition ) / 90.0, 0.2, 1.0 );
+		diffuseColor.rgb = vec3( 0.74, 0.77, 0.76 );
+		diffuseColor.a = clamp( ( lace.r - 1.0 + density ) / soft + 0.5 * density, 0.0, 1.0 ) * smoothstep( 0.0, 0.1, density ) * lace.g;
+	}`,
+        normal: 'normal = normalize( ( viewMatrix * vec4( 0.0, 1.0, 0.0, 0.0 ) ).xyz );'
+    });
 }

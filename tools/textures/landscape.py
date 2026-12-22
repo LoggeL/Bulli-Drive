@@ -518,6 +518,28 @@ def leaf_atlas():
     return image(*np.moveaxis(np.concatenate(rows[::-1], 0), -1, 0))
 
 
+# --- Sea ----------------------------------------------------------------------
+
+def sea_foam():
+    """Foam as a threshold map: where the value lies above 1 - d, foam of density d covers the water (so it covers the
+    share d): a net of strings round holes at two scales. Fine bubbles in the second channel."""
+    rng = np.random.default_rng(131)
+    n = 512
+    y, x = np.mgrid[0:n, 0:n].astype(float)
+    warp = [tile_noise(n, 6, 4, rng) * 60, tile_noise(n, 6, 4, rng) * 60]
+    height = np.zeros((n, n))
+    for count, weight, width in ((60, 1.0, 13.0), (420, 0.55, 5.5), (2600, 0.3, 2.6)):
+        d, _ = voronoi(n, rng.random((count, 2)) * n)
+        net = 1 / (1 + ((d[..., 1] - d[..., 0]) / width) ** 2)
+        height = np.maximum(height, ndimage.map_coordinates(net, [y + warp[0], x + warp[1]], order=1, mode='grid-wrap') * weight)
+    height += 0.75 * tile_noise(n, 4, 5, rng, 0.62)
+    # Evenly spread values: density is coverage
+    rank = np.empty(n * n)
+    rank[np.argsort(height.ravel(), kind='stable')] = np.linspace(0, 1, n * n)
+    d, _ = voronoi(n, rng.random((9000, 2)) * n)
+    return image(rank.reshape(n, n), 1 - smooth(0.4, 3.2, d[..., 0]) * 0.4, np.full((n, n), 0.5))
+
+
 # --- Files -------------------------------------------------------------------------
 
 TEXTURES = {
@@ -525,6 +547,7 @@ TEXTURES = {
     'road_wear': (road_wear, 82, 'fine cracks, crazed cracks, stains'),
     'ground_cover': (ground_cover, 90, 'bushes from above: height, normal x y'),
     'ground_relief': (ground_relief, 92, 'eroded slopes: normal x y, water runs'),
+    'sea_foam': (sea_foam, 88, 'foam as a threshold of its density, bubbles'),
     'grass_atlas': (grass_atlas, None, '4 x 2 tufts: shade, cut-out, accent'),
     'leaf_atlas': (leaf_atlas, None, '4 x 4 leaf clusters: shade, cut-out, leaf age')
 }
