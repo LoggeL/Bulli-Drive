@@ -28,7 +28,7 @@ import { BUSH_CELL, createBushMaterial, leafBushGeometry } from './bushes.js';
 import { GroundCover } from './groundCover.js';
 import { groundUniforms } from './groundGlsl.js';
 import { heightTexture } from './heightMap.js';
-import { createRoads } from './roads.js';
+import { createRoads, showRoads } from './roads.js';
 import { mailboxSpots, ranchFences, scatterDecor, type DecorSpot } from './scatter.js';
 import { createPostFoamMaterial, createSea, postFoamGeometry, postsAt, type WaterPost } from './sea.js';
 import { createTerrainMaterial, createTerrainTextures, groundUnderDecks, TerrainField, type TerrainTextures } from './terrain.js';
@@ -946,6 +946,8 @@ export class MapWorld {
         const { x, z } = camera.position;
         this.terrain.update(x, z);
         const key = this.view.update(camera);
+        this.terrain.look(camera);
+        showRoads(this.roadsGroup, x, z, this.quality.roads);
         for (const instances of this.instanced) instances.update(this.view, key, x, z);
         this.updateKit(x, z);
         this.trees?.update(camera);

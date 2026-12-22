@@ -184,7 +184,7 @@ export const BUSH_VERTEX = /* glsl */`
 		float dice = coverDice();
 		// In the drifts of the texture the terrain shows far away, and a few
 		// loners along roads and in the open
-		float grows = max( smoothstep( level - 0.12, level + 0.16, blob ), 0.26 * step( dice, 0.4 ) * open * land.b * uClimate.z );
+		float grows = max( smoothstep( level - 0.12, level + 0.16, blob ) * step( 0.004, want ), 0.26 * step( dice, 0.4 ) * open * land.b * uClimate.z );
 		float snow = uUseElevSnow > 0.5 ? groundSnow( p, s.y, s.normal.z ) : 0.0;
 		grows *= 1.0 - smoothstep( 0.4, 0.8, snow );
 		grows *= mix( 1.0, step( 1.2, s.y ), uHasSea );

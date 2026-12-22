@@ -26,6 +26,8 @@ export interface CoverLayerSpec {
     perCell: number;
     // Size of the plants (grass)
     scale?: number;
+    // Only in the open country, not between houses and on lawns
+    open?: boolean;
 }
 
 export interface CoverQuality {
@@ -67,6 +69,9 @@ export function maxCoverCells(size: number, sight: number): number {
 // grid points: cells there are not drawn at all
 const BLOCK = 4;
 
+// What a block may carry (bits)
+export const GROWS = { any: 1, open: 2, bushes: 4 } as const;
+
 export class GrowthMap {
     readonly cols: number;
     private readonly grows: Uint8Array;
@@ -86,19 +91,23 @@ export class GrowthMap {
                 const k = j * width + i;
                 if (data[layer * 2 + k * 4] < edge || data[layer * 2 + k * 4 + 2] < 40) continue;
                 if (wet && heightOffset + hf.q[k] * heightScale < 0.4) continue;
-                this.grows[Math.floor(j / BLOCK) * this.cols + Math.floor(i / BLOCK)] = 1;
+                // Layer 3 (groundLayers.ts): G town, B wild land. Between
+                // two grid points both are blended, so any trace counts
+                const town = data[layer * 3 + k * 4 + 1], wild = data[layer * 3 + k * 4 + 2];
+                this.grows[Math.floor(j / BLOCK) * this.cols + Math.floor(i / BLOCK)] |=
+                    GROWS.any | (town < 128 ? GROWS.open : 0) | (wild > 0 ? GROWS.bushes : 0);
             }
         }
     }
 
-    /** Whether anything can grow in the square from (x, z) with this side; beyond the map: nothing. */
-    any(x: number, z: number, side: number): boolean {
+    /** Whether `what` (GROWS) can grow in the square from (x, z) with this side; beyond the map: nothing. */
+    any(x: number, z: number, side: number, what: number = GROWS.any): boolean {
         const { originX, originZ } = this.hf.spec;
         const rows = this.grows.length / this.cols;
         const i0 = Math.max(0, Math.floor((x - originX) / this.size)), i1 = Math.min(this.cols - 1, Math.floor((x + side - originX) / this.size));
         const j0 = Math.max(0, Math.floor((z - originZ) / this.size)), j1 = Math.min(rows - 1, Math.floor((z + side - originZ) / this.size));
         for (let j = j0; j <= j1; j++) {
-            for (let i = i0; i <= i1; i++) if (this.grows[j * this.cols + i]) return true;
+            for (let i = i0; i <= i1; i++) if (this.grows[j * this.cols + i] & what) return true;
         }
         return false;
     }
@@ -190,7 +199,7 @@ class CoverLayer {
 
     constructor(
         name: string, model: THREE.BufferGeometry, material: THREE.Material, private readonly spec: CoverLayerSpec,
-        private readonly field: GroundCover, range: THREE.Vector4, depth: THREE.Material | null
+        private readonly field: GroundCover, range: THREE.Vector4, depth: THREE.Material | null, what: number
     ) {
         const g = new THREE.InstancedBufferGeometry();
         for (const [key, attribute] of Object.entries(model.attributes)) g.setAttribute(key, attribute);
@@ -208,7 +217,7 @@ class CoverLayer {
         this.mesh.receiveShadow = true;
         this.mesh.castShadow = depth !== null;
         if (depth) this.mesh.customDepthMaterial = depth;
-        this.accept = (cx, cz) => this.field.sees(cx, cz, spec.cell);
+        this.accept = (cx, cz) => this.field.sees(cx, cz, spec.cell, what);
     }
 
     update(x: number, z: number): void {
@@ -254,7 +263,8 @@ export class GroundCover {
             const uniforms = { ...shared, uCover: { value: range }, ...(options.atlas ? { tAtlas: options.atlas } : {}) };
             const material = this.material(uniforms, vertex, options, `#define COVER_SCALE ${(spec.scale ?? 1).toFixed(2)}\n`);
             const depth = options.shadow && options.atlas ? this.depthMaterial(uniforms, vertex) : null;
-            const layer = new CoverLayer(name, model, material, spec, this, range, depth);
+            const what = vertex === BUSH_VERTEX ? GROWS.bushes : spec.open ? GROWS.open : GROWS.any;
+            const layer = new CoverLayer(name, model, material, spec, this, range, depth, what);
             this.layers.push(layer);
             this.group.add(layer.mesh);
         };
@@ -306,9 +316,9 @@ export class GroundCover {
         return material;
     }
 
-    /** Whether the cell from (cx, cz) is in the frustum and has plants. */
-    sees(cx: number, cz: number, size: number): boolean {
-        if (!this.growth.any(cx, cz, size)) return false;
+    /** Whether the cell from (cx, cz) is in the frustum and may carry `what` (GROWS). */
+    sees(cx: number, cz: number, size: number, what: number): boolean {
+        if (!this.growth.any(cx, cz, size, what)) return false;
         const { center } = this.sphere;
         center.set(cx + size / 2, 0, cz + size / 2);
         center.y = heightAt(this.hf, center.x, center.z);

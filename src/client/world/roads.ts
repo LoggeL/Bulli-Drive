@@ -177,6 +177,23 @@ export function roadBlock(x: number, z: number, originX = -1000, originZ = -1000
     return j * 4 + i;
 }
 
+/** How far the blocks of a layer are drawn (m); layers without an entry always. */
+export type RoadSight = Partial<Record<RoadLayer, number>>;
+
+/** Shows the blocks within their layer's sight of (x, z): beyond it the earth under them, painted by the terrain, stands for them. */
+export function showRoads(group: THREE.Group, x: number, z: number, sight: RoadSight): void {
+    for (const child of group.children) {
+        const far = sight[child.userData.layer as RoadLayer];
+        if (far === undefined) {
+            child.visible = true;
+            continue;
+        }
+        const { min, max } = (child as THREE.Mesh).geometry.boundingBox!;
+        const dx = Math.max(min.x - x, 0, x - max.x), dz = Math.max(min.z - z, 0, z - max.z);
+        child.visible = dx * dx + dz * dz <= far * far;
+    }
+}
+
 /** The roads, lots and sidewalks of the map: one mesh per layer and block. */
 export function createRoads(
     net: RoadNetwork,
@@ -200,6 +217,7 @@ export function createRoads(
         for (const [block, arrays] of splitByChunk(layers[layer], blockOf)) {
             const mesh = new THREE.Mesh(toGeometry(arrays), material);
             mesh.name = `road-${layer}-${block}`;
+            mesh.userData.layer = layer;
             mesh.receiveShadow = true;
             // Only the curbs would cast, and only a sliver: not worth the pass
             mesh.castShadow = false;

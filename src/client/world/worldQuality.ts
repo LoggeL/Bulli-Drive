@@ -2,6 +2,7 @@ import type { RenderTier } from '../effects/renderQuality.js';
 import type { CoverQuality } from './groundCover.js';
 import type { CellDistances } from './kitCells.js';
 import { TERRAIN_GRID } from './terrain.js';
+import type { RoadSight } from './roads.js';
 import type { TerrainGridConfig } from './terrainGrid.js';
 import type { TreeQuality } from './trees.js';
 
@@ -19,6 +20,8 @@ export interface WorldQuality {
     detail: WorldDetail;
     terrain: TerrainGridConfig;
     kit: CellDistances;
+    // Sight of the road layers (m); without an entry a layer is always drawn
+    roads: RoadSight;
     // Sight per instanced kind (m); street furniture, rocks and rails have
     // their full model up to the near distance, a lighter one beyond
     sight: { trees: number; scatter: number; rocks: number; rocksNear: number; rails: number; railsNear: number; furniture: number; furnitureNear: number };
@@ -35,6 +38,7 @@ export const WORLD_QUALITY: Record<WorldDetail, WorldQuality> = {
         detail: 'high',
         terrain: TERRAIN_GRID.high,
         kit: { lod0: 60, lod1: 180, sight: 4000, hysteresis: 8, shadowReach: 110, nearLod: 0 },
+        roads: {},
         sight: { trees: 1200, scatter: 260, rocks: 700, rocksNear: 95, rails: 900, railsNear: 60, furniture: 300, furnitureNear: 70 },
         scatter: 1,
         cover: {
@@ -49,6 +53,7 @@ export const WORLD_QUALITY: Record<WorldDetail, WorldQuality> = {
         detail: 'mid',
         terrain: TERRAIN_GRID.mid,
         kit: { lod0: 45, lod1: 140, sight: 1600, hysteresis: 8, shadowReach: 90, nearLod: 0 },
+        roads: { walk: 1000 },
         sight: { trees: 700, scatter: 180, rocks: 450, rocksNear: 60, rails: 500, railsNear: 40, furniture: 220, furnitureNear: 50 },
         scatter: 0.75,
         cover: {
@@ -65,11 +70,12 @@ export const WORLD_QUALITY: Record<WorldDetail, WorldQuality> = {
         // Phones: LOD1 up close (no cornices), LOD2 beyond (design 10); the
         // near cells are the small ones, so fewer pieces cast shadows
         kit: { lod0: 50, lod1: 110, sight: 650, hysteresis: 6, shadowReach: 60, nearLod: 1, midLod: 2 },
+        roads: { walk: 420, pavers: 420, dirt: 700, gravel: 700, sand: 700 },
         sight: { trees: 500, scatter: 120, rocks: 300, rocksNear: 45, rails: 320, railsNear: 0, furniture: 160, furnitureNear: 35 },
         scatter: 0.55,
         cover: {
             grass: { cell: 5, sight: 18, perCell: 110, scale: 1.1 },
-            meadow: { cell: 10, sight: 52, perCell: 84, scale: 1.55 },
+            meadow: { cell: 10, sight: 52, perCell: 84, scale: 1.55, open: true },
             bushes: { cell: 40, sight: 130, perCell: 40 }, bushNear: 28,
             stones: null
         },
@@ -82,6 +88,7 @@ export const WORLD_QUALITY: Record<WorldDetail, WorldQuality> = {
         // cells up to the sight of 220 m (design 10), where a CPU
         // rasterizer pays for every vertex
         kit: { lod0: -1, lod1: 250, sight: 220, hysteresis: 6, shadowReach: 0, nearLod: 2 },
+        roads: {},
         sight: { trees: 220, scatter: 60, rocks: 160, rocksNear: 0, rails: 200, railsNear: 0, furniture: 90, furnitureNear: 0 },
         scatter: 0.3,
         cover: null,

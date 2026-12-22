@@ -9,8 +9,8 @@ import { FETCH_FRAGMENT, GROUND_DECL, groundTexture, groundUniforms } from './gr
 import { buildGroundLayers, type GroundLayers } from './groundLayers.js';
 import { patchWorldMaterial } from './materials.js';
 import {
-    createLevelArrays, fillLevelIndex, fillLevelVertices, horizonHeight, levelCentre, levelSpacing, levelSquare,
-    type HeightFn, type LevelArrays, type TerrainGridConfig
+    cellSectors, createLevelArrays, fillLevelIndex, fillLevelVertices, horizonHeight, levelCentre, levelSpacing, levelSquare,
+    sectorRange, SECTORS, sortIndexBySector, viewWedge, type HeightFn, type LevelArrays, type TerrainGridConfig, type Wedge
 } from './terrainGrid.js';
 import { worldTexture } from './textures.js';
 
@@ -349,6 +349,11 @@ interface Level {
     spacing: number;
     arrays: LevelArrays;
     mesh: THREE.Mesh;
+    // The rings: the index sorted by sector, twice, with the first index of
+    // every sector, and how near to the centre the ring begins (m)
+    sorted: Uint32Array | null;
+    starts: Uint32Array;
+    inner: number;
     cx: number | null;
     cz: number | null;
     // Centre of the level inside at the last index fill
@@ -411,6 +416,9 @@ export class TerrainField {
     private readonly meshHeight: HeightFn;
     private readonly levels: Level[] = [];
     private readonly scratch: Float64Array;
+    private readonly sectors: Uint8Array;
+    private readonly wedge: Wedge = { from: 0, width: 0 };
+    private readonly range: [number, number] = [0, 0];
     // Rebuilds since the start (e2e hook, tests)
     rebuilds = 0;
 
@@ -423,6 +431,7 @@ export class TerrainField {
         this.meshHeight = horizonHeight((x, z) => heightAt(decks, x, z), frame);
         const m = 2 * config.half + 3;
         this.scratch = new Float64Array(m * m);
+        this.sectors = cellSectors(config.half);
         for (let l = 0; l < config.levels; l++) {
             const arrays = createLevelArrays(config.half);
             const geometry = new THREE.BufferGeometry();
@@ -432,7 +441,10 @@ export class TerrainField {
             geometry.setAttribute('position', position);
             geometry.setAttribute('normal', normal);
             geometry.setAttribute('uv', uv);
-            geometry.setIndex(new THREE.BufferAttribute(arrays.index, 1).setUsage(THREE.DynamicDrawUsage));
+            // The first level lies under the camera and is drawn whole, the
+            // rings round it sorted by direction (terrainGrid.ts)
+            const sorted = l > 0 ? new Uint32Array(arrays.index.length * 2) : null;
+            geometry.setIndex(new THREE.BufferAttribute(sorted ?? arrays.index, 1).setUsage(THREE.DynamicDrawUsage));
             geometry.setDrawRange(0, 0);
             const mesh = new THREE.Mesh(geometry, material);
             mesh.name = `terrain-${l}`;
@@ -442,7 +454,7 @@ export class TerrainField {
             mesh.frustumCulled = false;
             mesh.matrixAutoUpdate = false;
             this.group.add(mesh);
-            this.levels.push({ spacing: levelSpacing(config, l), arrays, mesh, cx: null, cz: null, innerX: null, innerZ: null });
+            this.levels.push({ spacing: levelSpacing(config, l), arrays, mesh, sorted, starts: new Uint32Array(SECTORS + 1), inner: 0, cx: null, cz: null, innerX: null, innerZ: null });
         }
     }
 
@@ -467,19 +479,38 @@ export class TerrainField {
                 geometry.attributes.normal.needsUpdate = true;
                 geometry.attributes.uv.needsUpdate = true;
             }
+            rebuilt++;
+            // The first level has no hole, so its index never changes
+            if (!inner && level.arrays.indexCount) continue;
             const hole = inner ? levelSquare(inner.spacing, half, inner.cx!, inner.cz!) : null;
             fillLevelIndex(level.spacing, half, cx, cz, hole, level.arrays);
+            if (hole && level.sorted) {
+                sortIndexBySector(level.arrays, half, this.sectors, level.sorted, level.starts);
+                level.inner = Math.min(hole.maxX - cx, cx - hole.minX, hole.maxZ - cz, cz - hole.minZ);
+            }
             level.innerX = inner?.cx ?? null;
             level.innerZ = inner?.cz ?? null;
             geometry.index!.needsUpdate = true;
             geometry.setDrawRange(0, level.arrays.indexCount);
-            rebuilt++;
         }
         this.rebuilds += rebuilt;
         return rebuilt;
     }
 
-    /** Triangles drawn by all levels. */
+    /** Leaves out the directions of the rings that the camera does not see (its matrices up to date, after update()). */
+    look(camera: THREE.Camera): void {
+        const wedge = (camera as THREE.PerspectiveCamera).isPerspectiveCamera
+            ? viewWedge(camera.projectionMatrix.elements, camera.projectionMatrixInverse.elements, camera.matrixWorld.elements, this.wedge) : null;
+        const { x, z } = camera.position;
+        for (const level of this.levels) {
+            if (!level.sorted || level.cx === null || level.cz === null) continue;
+            const dx = x - level.cx, dz = z - level.cz;
+            sectorRange(level.starts, wedge, Math.sqrt(dx * dx + dz * dz), level.inner, level.spacing, this.range);
+            level.mesh.geometry.setDrawRange(this.range[0], this.range[1]);
+        }
+    }
+
+    /** Triangles of all levels, in view or not. */
     triangles(): number {
         return this.levels.reduce((sum, level) => sum + level.arrays.indexCount / 3, 0);
     }
