@@ -129,10 +129,11 @@ export function plantFits(ctx: PlantContext, x: number, z: number, r: number, co
     if (heightAt(ctx.hf, x, z) < ctx.hf.spec.waterLevel + PLANT_MIN_HEIGHT) return false;
     const surface = surfaceAt(ctx.hf, x, z);
     if (surface === SURFACE.water || surface === SURFACE.wetSand || surface === SURFACE.ice) return false;
-    // Paved ground beyond the roads (the banks of a flood channel)
-    if (surface === SURFACE.concrete || surface === SURFACE.asphalt) return false;
+    // Paved ground beyond the roads (the banks of a flood channel); a street
+    // palm stands in the sidewalk, whose cells are paved too
+    if (corridor && (surface === SURFACE.concrete || surface === SURFACE.asphalt)) return false;
     // Open gravel is worked ground (a quarry's floor and haul ways)
-    if (surface === SURFACE.gravel) return false;
+    if (corridor && surface === SURFACE.gravel) return false;
     if (groundGrade(ctx.hf, x, z) > maxGrade) return false;
     if (corridor && insideCorridor(ctx.net, x, z, PLANT_CORRIDOR_MARGIN + r)) return false;
     for (const area of ctx.areas) if (!clearOfArea(area, x, z, PLANT_AREA_MARGIN + r)) return false;

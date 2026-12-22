@@ -12,6 +12,8 @@
     {"id":"dunes","zone":"dunes","name":"Dunes","label":[-650,-470],"polygon":[[-700,-600],[-650,-600],[-600,-500],[-585,-345],[-690,-345]]},
     {"id":"north-cliffs","zone":"cliffs","name":"North Cliffs","label":[-760,-950],"polygon":[[-860,-990],[-860,-600],[-700,-600],[-650,-600],[-560,-700],[-560,-990]]},
     {"id":"south-cliffs","zone":"cliffs","name":"South Cliffs","label":[-700,950],"polygon":[[-800,760],[-800,990],[-560,990],[-560,760]]},
+    {"id":"airfield","zone":"wild","name":"Old Airfield","label":[-355,-430],"polygon":[[-545,-440],[-545,-270],[-200,-270],[-160,-440]]},
+    {"id":"quarry","zone":"wild","name":"Granite Quarry","label":[400,340],"polygon":[[235,170],[560,140],[560,355],[235,355]]},
     {"id":"plaza","zone":"park","name":"Plaza","polygon":[[-385,-125],[-385,-28],[-315,-28],[-315,-125]]},
     {"id":"palm-park","zone":"park","name":"Palm Park","polygon":[[-305,-14],[-305,85],[-235,85],[-235,-14]]},
     {"id":"cannery-lot","zone":"arena","name":"Cannery Lot","polygon":[[-260,520],[-260,660],[-80,660],[-80,520]]}

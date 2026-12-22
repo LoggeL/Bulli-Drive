@@ -214,6 +214,11 @@ describe('plantFits', () => {
         for (const surface of [SURFACE.concrete, SURFACE.asphalt, SURFACE.gravel]) expect(on(surface), `surface ${surface}`).toBe(false);
         for (const surface of [SURFACE.grass, SURFACE.dirt, SURFACE.rock]) expect(on(surface), `surface ${surface}`).toBe(true);
     });
+
+    it('lets a street palm stand in a paved sidewalk', () => {
+        const hf = makeHeightfield(() => 1, () => ZONE.downtown, () => SURFACE.asphalt);
+        expect(plantFits({ ...ctx, hf }, 0, 6.2, PLANT_COLLIDERS.palm.r, false)).toBe(true);
+    });
 });
 
 describe('plantFits on slopes', () => {

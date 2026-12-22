@@ -39,7 +39,7 @@ export const RoadProfileSchema = v.strictObject({
     // gentler ones a car can drive up and down. `surface` paves the slopes
     // cut into the ground (the concrete banks of a flood channel)
     bank: v.optional(v.strictObject({
-        run: v.pipe(v.number(), v.minValue(1), v.maxValue(8)),
+        run: v.pipe(v.number(), v.minValue(0.3), v.maxValue(8)),
         surface: v.optional(RoadSurfaceSchema)
     })),
     // 0..1, looks only (patches, cracks, tyre tracks)
