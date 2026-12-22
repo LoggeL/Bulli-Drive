@@ -14,6 +14,8 @@ export interface RemotePlayer {
     healthBarFill?: HTMLElement;
     shieldMesh?: THREE.Mesh;
     powerups: { ghost: { active: boolean; timer: number }; shield: { active: boolean; timer: number } };
+    // A car of the open world's traffic, not a player
+    traffic?: boolean;
     updateNametag(): void;
     honk(): void;
     dispose(): void;

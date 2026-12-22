@@ -225,7 +225,8 @@ export function updateRemoteCars(dt: number, now: number, alpha: number): void {
         }
         car.throttle = input.throttle / 255;
         car.boosting = (view.flags & CAR_BOOSTING) !== 0;
-        car.visible = remote.bodyGroup.visible;
+        // Traffic far off is not drawn on phones (net/trafficCars.ts)
+        car.visible = remote.bodyGroup.visible && remote.group.visible;
         // The wheels stand where the ground is under this pose
         car.wheels = look.probe(car.params, currentSimWorld());
         for (const wheel of car.wheels) (wheel as WheelContact).slip = wheel.contact ? car.skid / 255 : 0;

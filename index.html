@@ -454,6 +454,10 @@
         <div class="codex-progress-track" aria-hidden="true">
             <div id="codex-progress-fill" class="codex-progress-fill"></div>
         </div>
+        <div id="codex-tabs" class="codex-tabs" role="tablist" aria-label="Codex pages" hidden>
+            <button type="button" class="codex-tab" role="tab" data-tab="discoveries" aria-selected="true">Discoveries</button>
+            <button type="button" class="codex-tab" role="tab" data-tab="activities" aria-selected="false">Activities</button>
+        </div>
         <div id="codex-filters" class="codex-filters" role="group" aria-label="Filter discoveries"></div>
         <div class="dialog-body codex-body">
             <div id="codex-list" class="codex-list"></div>
@@ -663,6 +667,10 @@
             <span id="discovery-toast-count" class="discovery-toast-count"></span>
         </div>
 
+        <!-- Open world activities (activities/hud.ts): attempt, result and combo at the top centre, the next one at the radar -->
+        <div id="activity-hud"></div>
+        <div id="activity-hint" aria-hidden="true" hidden></div>
+
         <div id="drive-meter" role="meter" aria-label="Boost" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
             <!-- Phones: in place of the dial -->
             <div id="phone-gauge" aria-hidden="true">
@@ -744,7 +752,7 @@
                 </button>
                 <button type="button" class="room-settings" id="room-codex" hidden>
                     <svg class="ui-icon" aria-hidden="true"><use href="#icon-compass"></use></svg>
-                    <span>Discoveries</span>
+                    <span>Codex</span>
                     <span id="room-codex-count" class="room-codex-count"></span>
                 </button>
                 <button type="button" class="room-settings" id="room-settings">

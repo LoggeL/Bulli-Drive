@@ -13,7 +13,7 @@ import type {
     ServerMessage
 } from '../../shared/protocol.js';
 import {
-    CAR_GHOST, CAR_IDLE, CAR_LAGGY, CAR_MEGA, CAR_SHIELD, CAR_TURBO,
+    CAR_GHOST, CAR_IDLE, CAR_LAGGY, CAR_MEGA, CAR_SHIELD, CAR_TRAFFIC, CAR_TURBO,
     COMPACT_BYTES, INPUT_FROZEN, INPUT_HIDDEN, SELF_BLOCK_BYTES, SNAPSHOT_HEADER_BYTES,
     modsToBits, stateFlags, writeCompactCar, writeSelfBlock, writeSnapshotHeader,
     type InputPacket
@@ -55,6 +55,8 @@ export const SLOT_REUSE_DELAY_MS = 5000;
  * input of its car for tick T instead of the input buffer.
  */
 export interface BotController {
+    // A car of the open world's traffic (docs/sim-v3-design.md, 5)
+    traffic?: true;
     drive(member: RoomMember, car: SimCar, tick: number, out: VehicleInput): void;
 }
 
@@ -126,7 +128,9 @@ const DEBUG_PLACE_MAX_SPEED = 60;
 // Room-wide options (server/index.ts sets them from the environment)
 export const roomOptions = {
     // debugPlace is accepted only in the e2e server (E2E=1)
-    allowDebugPlace: false
+    allowDebugPlace: false,
+    // Traffic cars of a Free Roam room (config.ts TRAFFIC_CARS), 0 = none
+    trafficCars: 0
 };
 
 function carClass(session: Session): CarClassId {
@@ -300,7 +304,8 @@ export abstract class Room {
             carType: carClass(session),
             profile: session.profile,
             ready: member.ready,
-            ...(member.bot ? { bot: true } : {})
+            ...(member.bot ? { bot: true } : {}),
+            ...(member.bot?.traffic ? { traffic: true } : {})
         };
     }
 
@@ -741,7 +746,8 @@ export abstract class Room {
         return stateFlags(car.state)
             | (mods.turbo ? CAR_TURBO : 0) | (mods.mega ? CAR_MEGA : 0)
             | (mods.ghost ? CAR_GHOST : 0) | (mods.shield ? CAR_SHIELD : 0)
-            | (m.idle ? CAR_IDLE : 0) | (m.laggy ? CAR_LAGGY : 0);
+            | (m.idle ? CAR_IDLE : 0) | (m.laggy ? CAR_LAGGY : 0)
+            | (m.bot?.traffic ? CAR_TRAFFIC : 0);
     }
 
     private sendSnapshots(T: number): void {

@@ -1,5 +1,7 @@
 /* The main menu (docs/ui.md 4) */
 @import "./ui/menu.css";
+/* The open world activities */
+@import "./activities/activities.css";
 
 /* ==========================================================================
    BULLI DRIVE — Retro California Surf Aesthetic
@@ -2209,39 +2211,26 @@ canvas {
         background: #FF5A4D;
     }
 
-    /* The bolt of the boost button names the bar; the light of a drift
-       hangs under the pane */
-    #boost-meter-label {
+    /* The bolt of the boost button names the bar. A drift lights the pane
+       instead of a word: messages of the activities come up right below it */
+    #boost-meter-label,
+    #drift-indicator {
         display: none;
+    }
+
+    #drive-meter {
+        transition: border-color 0.15s, box-shadow 0.15s;
+    }
+
+    #drive-meter.drifting {
+        border-color: var(--sunset-gold);
+        box-shadow: 0 0 10px rgba(255, 213, 79, 0.55);
     }
 
     #boost-meter {
         height: 8px;
-    }
-
-    #drift-indicator {
-        position: absolute;
-        top: calc(100% + 2px);
-        left: 0;
-        right: 0;
-    }
-
-    /* Over the bright evening sky: full opacity, bold, a dark halo */
-    #boost-meter-label,
-    #drift-indicator {
-        font-size: 0.66rem;
-        font-weight: 700;
-        opacity: 1;
-        text-shadow: 0 0 3px rgba(0, 0, 0, 0.85), 0 1px 2px rgba(0, 0, 0, 0.9), 0 0 8px rgba(0, 0, 0, 0.45);
-    }
-
-    #boost-meter {
         background: rgba(0, 0, 0, 0.6);
         box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
-    }
-
-    #drift-indicator {
-        opacity: 0;
     }
 }
 
