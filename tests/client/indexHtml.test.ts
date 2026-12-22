@@ -144,6 +144,9 @@ describe('the menu and help texts', () => {
         expect([...page.querySelectorAll('.mode-option')].map(o => [o.getAttribute('data-room'), o.getAttribute('role')])).toEqual([
             ['party', 'radio'], ['freeroam', 'radio'], ['race', 'radio']
         ]);
+        // The page shows a first visit's choice before the menu's code runs
+        expect([...page.querySelectorAll('.mode-option[aria-checked="true"]')].map(o => o.getAttribute('data-room'))).toEqual(['freeroam']);
+        expect(page.querySelector('#splash-screen')?.getAttribute('data-mode')).toBe('freeroam');
         expect(page.querySelector('#menu-live')?.getAttribute('aria-live')).toBe('polite');
     });
 });

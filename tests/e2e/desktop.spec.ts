@@ -62,7 +62,7 @@ test('loads, joins, drives and survives a lost WebGL context on the desktop', as
     expect(albedo).toMatchObject({ width: 512, height: 512, compressed: true, mipmaps: 10, colorSpace: 'srgb' });
 
     // ---- Join ----
-    const myId = await joinFromSplash(player, 'E2E Solo');
+    const myId = await joinFromSplash(player, 'E2E Solo', 'party');
 
     // The three.js canvas fills the window and keeps rendering the scene
     const canvas = page.locator('body > canvas');

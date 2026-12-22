@@ -5,7 +5,7 @@ import { activityStore } from '../../activities/store.js';
 import type { CarClassId } from '../../../shared/sim/types.js';
 import { carAnnouncement, carStats, CAR_NAMES } from './carStats.js';
 import {
-    IDLE_PAD, loadMenuChoice, MENU_CARS, MENU_MAPS, navigate, padMenuActions, readPadMenu, saveMenuChoice, stepCar,
+    FIRST_MODE, IDLE_PAD, loadMenuChoice, MENU_CARS, MENU_MAPS, navigate, padMenuActions, readPadMenu, saveMenuChoice, stepCar,
     type MenuAction, type MenuChoice, type MenuMode, type MenuRow, type MenuStorage, type PadMenuState
 } from './menuState.js';
 import { listenOwnPaint } from './paintSync.js';
@@ -57,7 +57,7 @@ const SHOW_SETTLE_MS = 500;
 let root: HTMLElement | null = null;
 let hooks: MenuHooks | null = null;
 let storage: MenuStorage = null;
-let choice: MenuChoice = { car: 'bulli', paint: 'sea', map: DEFAULT_MAP_ID, mode: 'party', name: '' };
+let choice: MenuChoice = { car: 'bulli', paint: 'sea', map: DEFAULT_MAP_ID, mode: FIRST_MODE, name: '' };
 let row: MenuRow = 'name';
 let open = false;
 let starting = false;

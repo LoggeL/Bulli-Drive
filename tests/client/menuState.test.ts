@@ -22,9 +22,9 @@ const throwing: MenuStorage = {
 const base: MenuChoice = { car: 'bulli', paint: 'sea', map: 'bulli-bay', mode: 'party', name: 'Ada' };
 
 describe('the choice of the last visit', () => {
-    it('is the Bulli in Sea Green on Bulli Bay in the Party without a name on a first visit', () => {
-        expect(loadMenuChoice(memory())).toEqual({ car: 'bulli', paint: 'sea', map: 'bulli-bay', mode: 'party', name: '' });
-        expect(loadMenuChoice(null)).toEqual({ car: 'bulli', paint: 'sea', map: 'bulli-bay', mode: 'party', name: '' });
+    it('is the Bulli in Sea Green in the open world of Bulli Bay without a name on a first visit', () => {
+        expect(loadMenuChoice(memory())).toEqual({ car: 'bulli', paint: 'sea', map: 'bulli-bay', mode: 'freeroam', name: '' });
+        expect(loadMenuChoice(null)).toEqual({ car: 'bulli', paint: 'sea', map: 'bulli-bay', mode: 'freeroam', name: '' });
     });
 
     it('comes back from the keys the game used before the menu, plus paint and map', () => {
@@ -36,8 +36,12 @@ describe('the choice of the last visit', () => {
 
     it('falls back value by value when something is invalid, and when the storage throws', () => {
         const storage = memory({ 'bulli-car-type': 'tank', 'bulli-paint': 'neon', 'bulli-map-id': 'mars', 'bulli-room-kind': 'deathmatch', 'bulli-player-name': 'Kalle' });
-        expect(loadMenuChoice(storage)).toEqual({ car: 'bulli', paint: 'sea', map: 'bulli-bay', mode: 'party', name: 'Kalle' });
-        expect(loadMenuChoice(throwing)).toEqual({ car: 'bulli', paint: 'sea', map: 'bulli-bay', mode: 'party', name: '' });
+        expect(loadMenuChoice(storage)).toEqual({ car: 'bulli', paint: 'sea', map: 'bulli-bay', mode: 'freeroam', name: 'Kalle' });
+        expect(loadMenuChoice(throwing)).toEqual({ car: 'bulli', paint: 'sea', map: 'bulli-bay', mode: 'freeroam', name: '' });
+    });
+
+    it('keeps the Party for whoever played it last', () => {
+        expect(loadMenuChoice(memory({ 'bulli-room-kind': 'party' })).mode).toBe('party');
     });
 
     it('shows a time trial played last as Race', () => {

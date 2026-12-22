@@ -3,7 +3,7 @@ import { DEFAULT_MAP_ID, isMapId, mapDescriptor } from '../../shared/map/registr
 import { sendToServer } from '../network/socket.js';
 import { state } from '../state.js';
 import { openCodex } from './codex.js';
-import { STORAGE_KEYS } from './menu/menuState.js';
+import { FIRST_MODE, STORAGE_KEYS } from './menu/menuState.js';
 import { openSettings } from './menu/settingsDialog.js';
 
 // Party, Free Roam, Race or Time Trial across all 4 playable maps: the mode &
@@ -29,13 +29,13 @@ let pendingSwitch: { kind: RoomKind; mapId?: MapId } | null = null;
 let lockedUntil = 0;
 let unlockTimer = 0;
 
-/** The mode this browser played last (localStorage), Party by default. */
+/** The mode this browser played last (localStorage), the open world by default. */
 export function preferredRoomKind(): RoomKind {
     try {
         const saved = localStorage.getItem(STORAGE_KEY);
-        return isRoomKind(saved) ? saved : DEFAULT_ROOM_KIND;
+        return isRoomKind(saved) ? saved : FIRST_MODE;
     } catch {
-        return DEFAULT_ROOM_KIND;
+        return FIRST_MODE;
     }
 }
 

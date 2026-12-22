@@ -260,7 +260,7 @@
 
     <!-- Main menu (docs/ui.md 4; ui/menu/menu.ts, ui/menu.css): the game
          draws the showroom behind it, the car at the head of the pier -->
-    <div id="splash-screen" class="menu hidden" role="region" aria-label="Main menu" data-mode="party">
+    <div id="splash-screen" class="menu hidden" role="region" aria-label="Main menu" data-mode="freeroam">
         <div class="menu-stage" aria-hidden="true"></div>
         <div class="menu-scrim" aria-hidden="true"></div>
         <div class="menu-panel">
@@ -301,13 +301,13 @@
             <div class="menu-field menu-modes">
                 <span class="menu-label" id="mode-selector-label">Mode</span>
                 <div class="mode-selector-row" role="radiogroup" aria-labelledby="mode-selector-label">
-                    <button type="button" class="mode-option" role="radio" aria-checked="true" data-room="party">
+                    <button type="button" class="mode-option" role="radio" aria-checked="false" data-room="party">
                         <span class="mode-name">Party</span>
                         <span class="mode-desc">Coins, powerups, shooting – bump everyone.</span>
                     </button>
-                    <button type="button" class="mode-option" role="radio" aria-checked="false" data-room="freeroam">
+                    <button type="button" class="mode-option" role="radio" aria-checked="true" data-room="freeroam">
                         <span class="mode-name">Free Roam</span>
-                        <span class="mode-desc">Cruise the bay. Bumping allowed.</span>
+                        <span class="mode-desc">Drive anywhere. Win stars at ramps, drift zones and speed traps.</span>
                     </button>
                     <button type="button" class="mode-option" role="radio" aria-checked="false" data-room="race">
                         <span class="mode-name">Race</span>
@@ -740,7 +740,7 @@
                 </button>
                 <button type="button" class="room-option" data-room="freeroam">
                     <span class="mode-name">FREE ROAM</span>
-                    <span class="mode-desc">Cruise the world, bumping allowed</span>
+                    <span class="mode-desc">Win stars at ramps, drift zones and speed traps</span>
                 </button>
                 <button type="button" class="room-option" data-room="race">
                     <span class="mode-name">RACE</span>

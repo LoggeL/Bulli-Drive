@@ -1427,7 +1427,7 @@ body.in-menu #killfeed {
     }
 
     #splash-screen[data-mode="freeroam"] .menu-modes::after {
-        content: 'Cruise the bay. Bumping allowed.';
+        content: 'Win stars at ramps, drift zones and speed traps.';
     }
 
     #splash-screen[data-mode="race"] .menu-modes::after {
