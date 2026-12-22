@@ -3,7 +3,11 @@ import { FetchTally } from '../assets/fetchTally.js';
 import type { RenderTier } from '../effects/renderQuality.js';
 import { getKTX2Loader } from '../assets/gltfLoader.js';
 import { kitGlassBlocks, numberWindows, shiftWindows, type NumberedWindow } from '../render/kitGlass.js';
+import { dressWalls, findWalls, kitWallBlocks, type WallCorners } from '../render/kitWalls.js';
 import { patchWorldMaterial } from './materials.js';
+import { worldTexture } from './textures.js';
+import { wallParts } from './wallParts.js';
+import { downtownFloors, wallHeight, type WallPlan } from './wallPlan.js';
 
 // The building kit of the curated map (tools/models/buildings, public/models/kit,
 // docs/phase-3-design.md A23, A24, A41): one meshopt GLB per group, three
@@ -27,6 +31,8 @@ export interface KitPieceData {
     lods: KitGeometry[];
     // Switch distances of the category (m): LOD0 → 1, LOD1 → 2
     lodDistances: number[];
+    // Downtown: the side and rear walls of every LOD (render/kitWalls.ts)
+    walls?: WallCorners[];
 }
 
 export interface KitCatalog {
@@ -102,10 +108,15 @@ function extractLod(lod: THREE.Object3D, pieceInverse: THREE.Matrix4): KitGeomet
     return out;
 }
 
+// The painted signs on downtown's walls, asked for with the first downtown
+// group; until then, and where they fail to load, no wall has any paint
+const wallSigns: THREE.IUniform<THREE.Texture | null> = { value: null };
+
 function kitMaterial(source: THREE.MeshStandardMaterial, tier: RenderTier): THREE.Material {
-    // Windows are numbered by whole turns of the atlas (render/kitGlass.ts)
+    // Windows are numbered by whole turns of the atlas (render/kitGlass.ts),
+    // walls tell by them where they are (render/kitWalls.ts)
     for (const map of [source.map, source.normalMap, source.aoMap, source.roughnessMap, source.metalnessMap, source.emissiveMap]) {
-        if (map) map.wrapS = THREE.RepeatWrapping;
+        if (map) map.wrapS = map.wrapT = THREE.RepeatWrapping;
     }
     if (tier === 'software') {
         const lambert = new THREE.MeshLambertMaterial({
@@ -133,7 +144,10 @@ function kitMaterial(source: THREE.MeshStandardMaterial, tier: RenderTier): THRE
     material.name = 'kit_atlas';
     // Walls cast from their sunny faces (see materials.ts, the facades)
     material.shadowSide = THREE.FrontSide;
-    return patchWorldMaterial(material, { macro: 0.05, macroScale: 25, ...kitGlassBlocks(true) });
+    const glass = kitGlassBlocks(true), walls = kitWallBlocks(wallSigns);
+    return patchWorldMaterial(material, {
+        macro: 0.05, macroScale: 25, ...glass, decl: glass.decl + walls.decl, color: glass.color + walls.color, uniforms: walls.uniforms
+    });
 }
 
 /**
@@ -193,6 +207,9 @@ export async function openKit(
             .finally(() => tally.fetched(group.file));
         const source = addPieces(scene, pieces);
         if (!source) throw new Error(`kit: no material in ${group.file}`);
+        if (tier !== 'software' && Object.keys(group.pieces).some(downtownFloors)) {
+            wallSigns.value ??= worldTexture('generated/wall_signs', { repeat: false });
+        }
         // One material for all groups: the first one's, with the shared atlas
         catalog ??= {
             pieces,
@@ -225,18 +242,25 @@ function addPieces(scene: THREE.Object3D, pieces: Map<string, KitPieceData>): TH
     const inverse = new THREE.Matrix4();
     scene.updateMatrixWorld(true);
     scene.traverse(object => {
-        const extras = object.userData as { kit_piece?: string; category?: string; lod_distances?: number[] };
+        const extras = object.userData as { kit_piece?: string; category?: string; lod_distances?: number[]; footprint?: Footprint };
         if (!extras.kit_piece) return;
         inverse.copy(object.matrixWorld).invert();
         const lods: KitGeometry[] = [];
-        let windows: NumberedWindow[] | undefined;
         for (let l = 0; l < 3; l++) {
             const lod = object.getObjectByName(`${extras.kit_piece}_lod${l}`);
             const arrays = lod ? extractLod(lod, inverse) : null;
-            if (!arrays) continue;
-            const numbered = numberWindows(arrays, windows);
+            if (arrays) lods.push(arrays);
+        }
+        const floors = downtownFloors(extras.kit_piece), { footprint } = extras;
+        let walls: WallCorners[] | undefined;
+        if (floors && footprint) {
+            for (let l = 1; l < lods.length; l++) lods[l] = withSideWindows(lods[l], lods[0], footprint, l > 1);
+            walls = lods.map(lod => findWalls(lod, footprint, wallHeight(floors)));
+        }
+        let windows: NumberedWindow[] | undefined;
+        for (const lod of lods) {
+            const numbered = numberWindows(lod, windows);
             windows ??= numbered;
-            lods.push(arrays);
         }
         object.traverse(child => {
             const mesh = child as THREE.Mesh;
@@ -245,11 +269,70 @@ function addPieces(scene: THREE.Object3D, pieces: Map<string, KitPieceData>): TH
         if (lods.length) {
             pieces.set(extras.kit_piece, {
                 id: extras.kit_piece, category: extras.category ?? 'building', lods,
-                lodDistances: extras.lod_distances ?? [60, 180]
+                lodDistances: extras.lod_distances ?? [60, 180], walls
             });
         }
     });
     return source;
+}
+
+interface Footprint { minX: number; maxX: number; minZ: number; maxZ: number }
+
+// How deep the kit sets its panes and doors into a wall at most, and how far
+// before the wall the coarser models show them
+const PANE_DEPTH = 0.4, PANE_PROUD = 0.03;
+
+/**
+ * A coarser model of a downtown house with the windows, shop windows and
+ * doors of the finest one's sides, flat on the wall. The kit leaves them out
+ * (and at LOD2 those of the rear as well), so phones, which draw LOD1 up
+ * close, saw a corner house as a bare box.
+ */
+export function withSideWindows(lod: KitGeometry, finest: KitGeometry, footprint: Footprint, rear: boolean): KitGeometry {
+    const { positions: P, normals: N, uvs: UV, index } = finest;
+    // Shop fronts, windows, doors: the lower half of the atlas, without signs, palette and awnings
+    const picture = (i: number) => UV[i * 2 + 1] > 0.5 && (UV[i * 2 + 1] < 0.75 || UV[i * 2] < 0.5);
+    const plane = (i: number): [axis: number, at: number] | null => {
+        const inside = (depth: number) => depth > -0.01 && depth < PANE_DEPTH;
+        if (N[i * 3] > 0.9 && inside(footprint.maxX - P[i * 3])) return [0, footprint.maxX + PANE_PROUD];
+        if (N[i * 3] < -0.9 && inside(P[i * 3] - footprint.minX)) return [0, footprint.minX - PANE_PROUD];
+        if (rear && N[i * 3 + 2] < -0.9 && inside(P[i * 3 + 2] - footprint.minZ)) return [2, footprint.minZ - PANE_PROUD];
+        return null;
+    };
+    const taken = new Map<number, number>();
+    const vertices: number[] = [], triangles: number[] = [];
+    const first = lod.positions.length / 3;
+    for (let t = 0; t < index.length; t += 3) {
+        const corners = [index[t], index[t + 1], index[t + 2]];
+        if (!corners.every(i => picture(i) && plane(i))) continue;
+        for (const i of corners) {
+            let own = taken.get(i);
+            if (own === undefined) {
+                own = first + vertices.length;
+                taken.set(i, own);
+                vertices.push(i);
+            }
+            triangles.push(own);
+        }
+    }
+    if (!triangles.length) return lod;
+    const join = (own: Float32Array, from: Float32Array, size: number): Float32Array => {
+        const out = new Float32Array(own.length + vertices.length * size);
+        out.set(own);
+        vertices.forEach((i, k) => out.set(from.subarray(i * size, (i + 1) * size), own.length + k * size));
+        return out;
+    };
+    const out: KitGeometry = {
+        positions: join(lod.positions, P, 3), normals: join(lod.normals, N, 3), uvs: join(lod.uvs, UV, 2), colors: join(lod.colors, finest.colors, 3),
+        index: new Uint32Array(lod.index.length + triangles.length)
+    };
+    out.index.set(lod.index);
+    out.index.set(triangles, lod.index.length);
+    vertices.forEach((i, k) => {
+        const [axis, at] = plane(i)!;
+        out.positions[(first + k) * 3 + axis] = at;
+    });
+    return out;
 }
 
 // ---- Placing and merging ----
@@ -263,6 +346,8 @@ export interface KitInstance {
     // Local +z axis in the world (unit)
     ux: number;
     uz: number;
+    // Downtown: how its side and rear walls look and what hangs on them
+    walls?: WallPlan;
 }
 
 /**
@@ -272,15 +357,20 @@ export interface KitInstance {
  */
 export function mergeKit(catalog: KitCatalog, instances: readonly KitInstance[], lod: number, shadowLod = lod): THREE.BufferGeometry | null {
     let vertices = 0, indices = 0, drawn = 0;
-    const parts: { geometry: KitGeometry; instance: KitInstance }[] = [];
+    const parts: { geometry: KitGeometry; instance: KitInstance; walls?: WallCorners }[] = [];
     for (const level of shadowLod > lod ? [lod, shadowLod] : [lod]) {
         for (const instance of instances) {
             const piece = catalog.pieces.get(instance.piece);
             if (!piece) continue;
-            const geometry = piece.lods[Math.min(level, piece.lods.length - 1)];
-            parts.push({ geometry, instance });
-            vertices += geometry.positions.length / 3;
-            indices += geometry.index.length;
+            const l = Math.min(level, piece.lods.length - 1);
+            const add = (geometry: KitGeometry, walls?: WallCorners) => {
+                parts.push({ geometry, instance, walls });
+                vertices += geometry.positions.length / 3;
+                indices += geometry.index.length;
+            };
+            add(piece.lods[l], piece.walls?.[l]);
+            const fittings = instance.walls && wallParts(instance.walls, l);
+            if (fittings) add(fittings);
         }
         if (level === lod) drawn = indices;
     }
@@ -289,7 +379,7 @@ export function mergeKit(catalog: KitCatalog, instances: readonly KitInstance[],
     const uvs = new Float32Array(vertices * 2), colors = new Float32Array(vertices * 3);
     const index = vertices > 65535 ? new Uint32Array(indices) : new Uint16Array(indices);
     let v = 0, t = 0;
-    for (const { geometry, instance } of parts) {
+    for (const { geometry, instance, walls } of parts) {
         // Local x axis (uz, -ux), local z axis (ux, uz)
         const cx = instance.uz, sx = -instance.ux, cz = instance.ux, sz = instance.uz;
         const n = geometry.positions.length / 3;
@@ -306,6 +396,7 @@ export function mergeKit(catalog: KitCatalog, instances: readonly KitInstance[],
         }
         uvs.set(geometry.uvs, v * 2);
         shiftWindows(uvs, v, v + n, instance.x, instance.z);
+        if (walls && instance.walls) dressWalls(uvs, v, walls, instance.walls.floors, new Map(instance.walls.faces.map(face => [face.side, face.look])));
         colors.set(geometry.colors, v * 3);
         for (let i = 0; i < geometry.index.length; i++) index[t++] = v + geometry.index[i];
         v += n;

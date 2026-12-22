@@ -101,7 +101,8 @@ float kitBox( vec2 p, vec4 box, float soft ) {
 }
 void kitWindow( vec2 uv ) {
 	float turns = floor( uv.x );
-	if ( turns < 1.0 ) return;
+	// None, or those of a wall (kitWalls.ts)
+	if ( turns < 1.0 || turns >= 64.0 ) return;
 	kitRandom = fract( sin( turns * 12.9898 + 4.1 ) * 43758.5453 );
 	vec2 at = vec2( uv.x - turns, uv.y );
 	if ( at.y < 0.75 ) {

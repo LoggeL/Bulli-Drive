@@ -554,28 +554,32 @@ TEXTURES = {
 }
 
 
-def main(names):
+def write(name, picture, quality, note, source='tools/textures/landscape.py'):
+    """Saves a picture as public/textures/generated/<name>.webp (quality None: lossless) with its manifest entry."""
     manifest_path = OUT / 'manifest.json'
+    buffer = io.BytesIO()
+    if quality is None:
+        picture.save(buffer, 'WEBP', lossless=True, quality=100, method=6)
+    else:
+        picture.save(buffer, 'WEBP', quality=quality, method=6)
+    data = buffer.getvalue()
+    file = f'generated/{name}.webp'
+    (OUT / file).write_bytes(data)
+    manifest = json.loads(manifest_path.read_text())
+    manifest['textures'][f'generated/{name}'] = {
+        'file': file, 'kind': 'data', 'width': picture.width, 'height': picture.height, 'encoding': 'webp',
+        'bytes': len(data), 'hash': hashlib.sha256(data).hexdigest()[:16], 'source': source
+    }
+    manifest['generated'][name] = {'texture': f'generated/{name}', 'note': note}
+    manifest['textures'] = dict(sorted(manifest['textures'].items()))
+    manifest_path.write_text(json.dumps(manifest, indent=1, ensure_ascii=False) + '\n')
+    print(f'{file}: {picture.width} x {picture.height}, {len(data) / 1024:.0f} KB')
+
+
+def main(names):
     for name in names or TEXTURES:
         draw, quality, note = TEXTURES[name]
-        picture = draw()
-        buffer = io.BytesIO()
-        if quality is None:
-            picture.save(buffer, 'WEBP', lossless=True, quality=100, method=6)
-        else:
-            picture.save(buffer, 'WEBP', quality=quality, method=6)
-        data = buffer.getvalue()
-        file = f'generated/{name}.webp'
-        (OUT / file).write_bytes(data)
-        manifest = json.loads(manifest_path.read_text())
-        manifest['textures'][f'generated/{name}'] = {
-            'file': file, 'kind': 'data', 'width': picture.width, 'height': picture.height, 'encoding': 'webp',
-            'bytes': len(data), 'hash': hashlib.sha256(data).hexdigest()[:16], 'source': 'tools/textures/landscape.py'
-        }
-        manifest['generated'][name] = {'texture': f'generated/{name}', 'note': note}
-        manifest['textures'] = dict(sorted(manifest['textures'].items()))
-        manifest_path.write_text(json.dumps(manifest, indent=1, ensure_ascii=False) + '\n')
-        print(f'{file}: {picture.width} x {picture.height}, {len(data) / 1024:.0f} KB')
+        write(name, draw(), quality, note)
 
 
 if __name__ == '__main__':
