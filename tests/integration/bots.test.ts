@@ -109,7 +109,8 @@ describe.each([
             }
         }
         a.manualInput.throttle = 0;
-        await s.waitFor(() => speed(b) < 0.2 && b.seen.get(a.playerId!) !== undefined, 10_000, 'B to come to rest');
+        // Rolling out of 10 m/s takes a car without gas or brake up to 12 s
+        await s.waitFor(() => speed(b) < 0.2 && b.seen.get(a.playerId!) !== undefined, 20_000, 'B to come to rest');
 
         expect(contactAt, `no contact event on both sides: ${JSON.stringify([a.stats.contacts, b.stats.contacts])}`).toBeGreaterThan(0);
         const aContact = a.stats.contacts.find(c => c.other === b.playerId)!;

@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { SURFACE } from '../../../src/shared/map/types.js';
 import { createSimCar } from '../../../src/shared/sim/vehicle.js';
-import { createVehicleParams } from '../../../src/shared/sim/vehicleClasses.js';
+import { createVehicleParams, frontReach } from '../../../src/shared/sim/vehicleClasses.js';
 import { JunctionBook } from '../../../src/shared/traffic/junctions.js';
 import { carGap, nearMiss, NearMissWatch, relativeSpeed } from '../../../src/shared/traffic/nearMiss.js';
 import { ignoreBoostPads, placeOnLane } from '../../../src/shared/traffic/placing.js';
@@ -152,17 +152,21 @@ describe('near miss', () => {
 
     it('measures the gap between two cars and their speed against each other', () => {
         const a = createSimCar('a', 'bulli'), b = createSimCar('b', 'bulli');
-        // Side by side, 3.5 m apart, driving against each other: circles of 1.3 m
+        // Side by side, 3.5 m apart, driving against each other: circles of 1.3 m,
+        // their middles 0.12 m ahead of each
         b.state.x = 3.5;
         b.state.yaw = Math.PI;
         a.state.vz = 10;
         b.state.vz = -14;
-        expect(carGap(a, b)).toBeCloseTo(0.9, 6);
+        expect(carGap(a, b)).toBeCloseTo(Math.hypot(3.5, 0.24) - 2.6, 6);
         expect(relativeSpeed(a, b)).toBeCloseTo(24, 9);
-        // Nose to tail: the circles sit 0.7 m before and behind the middle
+        // Nose to nose: each reaches 0.12 + 1.16 + 1.3 m ahead, and tail to
+        // tail 0.24 m less
         b.state.x = 0;
         b.state.z = 6;
-        expect(carGap(a, b)).toBeCloseTo(6 - 1.4 - 2.6, 6);
+        expect(carGap(a, b)).toBeCloseTo(6 - 2 * 2.58, 6);
+        b.state.z = -6;
+        expect(carGap(a, b)).toBeCloseTo(6 - 2 * 2.34, 6);
     });
 
     it('reports a pass once, when it is over, and none after a touch', () => {
@@ -236,7 +240,7 @@ describe('placing', () => {
             sim.step(6 * 60, () => {
                 if (signalPhase(signalSeconds(sim.scene.tick), west.axis) !== 'red') return;
                 expect(driver.route[0]).toBe(west.index);
-                front = Math.max(front, driver.station + car.params.colliderOffset + car.params.colliderRadius - west.stopAt);
+                front = Math.max(front, driver.station + frontReach(car.params) - west.stopAt);
             });
             set++;
             expect(front).toBeLessThan(0.5);

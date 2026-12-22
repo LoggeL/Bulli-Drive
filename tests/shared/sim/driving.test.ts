@@ -180,6 +180,53 @@ describe('cornering with full keys', () => {
     });
 });
 
+describe('catching a slide', () => {
+    // A driver with keys: sees the car 0.23 s late, steers against a slide
+    // beyond 14° and lets go once it is seen to be over
+    function flick(classId: CarClassId, speed: number, profile: AssistProfile): number {
+        const car = start(classId, speed, profile);
+        const seen: number[] = [];
+        let against = false, calm = 0, tick = 0;
+        for (; tick < 80 + 480 && calm < 30; tick++) {
+            const beta = slipAngle(car.state) / DEG;
+            seen.push(beta);
+            const late = seen[Math.max(0, tick - 14)];
+            if (Math.abs(late) > 14) against = true;
+            else if (Math.abs(late) < 6) against = false;
+            const steer = tick < 40 ? FULL : tick < 80 ? -FULL : against ? Math.sign(late) * FULL : 0;
+            drive(car, world, 1, { throttle: 255, steer });
+            calm = tick >= 80 && Math.abs(beta) < 5 ? calm + 1 : 0;
+        }
+        // Seconds from the end of the flick until it stays below 5°
+        return (tick - calm - 80) / 60;
+    }
+
+    it('is over at once after a right-left at 115 km/h, also with opposite lock held too long', () => {
+        for (const classId of CAR_CLASS_IDS) {
+            for (const profile of PROFILES) {
+                for (const speed of [29, 32, 36]) {
+                    expect(flick(classId, speed, profile), `${classId} ${profile} at ${speed} m/s`).toBeLessThan(1.5);
+                }
+            }
+        }
+    });
+
+    it('leaves a drift in a bend to the driver: with opposite lock at 15 m/s it swings back as fast as without the help', () => {
+        const back = (help: number) => {
+            const own = T.CATCH_DAMP;
+            T.CATCH_DAMP = help;
+            const car = start('sport', 15);
+            drive(car, world, 40, { throttle: 255, steer: FULL, buttons: BTN_HANDBRAKE });
+            const from = slipAngle(car.state);
+            drive(car, world, 25, { throttle: 255, steer: -FULL });
+            T.CATCH_DAMP = own;
+            return [from, slipAngle(car.state)];
+        };
+        expect(Math.abs(back(T.CATCH_DAMP)[0])).toBeGreaterThan(20 * DEG);
+        expect(back(T.CATCH_DAMP)).toEqual(back(0));
+    });
+});
+
 describe('off the road', () => {
     it('belongs to the Typ 181: it loses the least grip, speed and time on grass and sand', () => {
         for (const surface of [SURFACE.grass, SURFACE.sand]) {
@@ -245,6 +292,20 @@ describe('tipping over', () => {
         };
         expect(slide(1)).toBeLessThan(15 * DEG);
         expect(slide(2.5)).toBeGreaterThan(80 * DEG);
+    });
+
+    it('stays on its wheels sliding sideways over the kerb of a street, 12 cm high, at 20 m/s', () => {
+        const kerb = createGroundWorld(x => x > 4 ? 0.12 : 0);
+        for (const classId of CAR_CLASS_IDS) {
+            for (const speed of [15, 18, 20]) {
+                const car = spawnCar(kerb, 'a', classId, 0, 0, 0);
+                car.state.vx = speed;
+                let most = 0;
+                drive(car, kerb, 180, {}, () => { most = Math.max(most, Math.abs(car.state.roll)); });
+                expect(car.state.x, `${classId} at ${speed} m/s`).toBeGreaterThan(5);
+                expect(most, `${classId} at ${speed} m/s`).toBeLessThan(30 * DEG);
+            }
+        }
     });
 
     it('trips over a kerb it slides into sideways, if it is fast', () => {

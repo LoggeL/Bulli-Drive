@@ -7,8 +7,8 @@
       "id": "quarry-rallycross",
       "name": "Quarry Rallycross",
       "kind": "circuit",
-      "laps": 3,
-      "trackVersion": 1,
+      "laps": 2,
+      "trackVersion": 2,
       "route": [
         "rim-1",
         "rim-2",

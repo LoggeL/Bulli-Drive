@@ -9,6 +9,7 @@ import type { RandomSource } from '../math/rng.js';
 import { forwardSpeed, steerForAngle, StuckWatch, wrapAngle } from '../race/pursuit.js';
 import { BTN_HANDBRAKE, DT, SIM_HZ } from '../sim/constants.js';
 import type { SimCar, VehicleInput } from '../sim/types.js';
+import { frontReach, hullReach } from '../sim/vehicleClasses.js';
 import type { JunctionBook } from './junctions.js';
 import type { Lane, LaneGraph } from './laneGraph.js';
 import { ACCEL, DECEL, DECEL_MAX, STANDSTILL_GAP, steerLimit, stopSpeed, TIME_GAP, travelTime } from './rules.js';
@@ -405,7 +406,7 @@ export class TrafficDriver {
         a.car = null;
         a.gap = Infinity;
         const reach = Math.min(SCAN_MAX, SCAN_BASE + Math.max(0, u) * Math.max(0, u) / (2 * DECEL));
-        const front = car.params.colliderOffset + car.params.colliderRadius;
+        const front = frontReach(car.params);
         for (let i = 0; i < scene.cars.length; i++) {
             const other = scene.cars[i], o = other.state;
             if (other === car || other.mods.ghost) continue;
@@ -419,10 +420,11 @@ export class TrafficDriver {
 
     private consider(other: SimCar, seconds: number, front: number, reach: number, car: SimCar, scene: TrafficScene, traffic: boolean): void {
         const o = other.state, a = this.ahead;
-        const fx = Math.sin(o.yaw), fz = Math.cos(o.yaw), offset = other.params.colliderOffset;
+        const fx = Math.sin(o.yaw), fz = Math.cos(o.yaw), shift = other.params.bodyShift, offset = other.params.colliderOffset;
         let gap = Infinity, speed = 0, min = Infinity, max = -Infinity, near = Infinity, hit = false;
         for (let end = -1; end <= 1; end += 2) {
-            const x = o.x + fx * offset * end + o.vx * seconds, z = o.z + fz * offset * end + o.vz * seconds;
+            const at = shift + offset * end;
+            const x = o.x + fx * at + o.vx * seconds, z = o.z + fz * at + o.vz * seconds;
             if (!this.project(x, z, reach, scene.graph)) continue;
             const v = o.vx * this.wtx + o.vz * this.wtz;
             const oncoming = traffic && fx * this.wtx + fz * this.wtz < -0.5;
@@ -487,7 +489,7 @@ export class TrafficDriver {
         if (lane.kind === 'junction' || this.route.length < 2) return Infinity;
         const curve = lanes[this.route[1]];
         if (curve.kind !== 'junction') return Infinity;
-        const front = car.params.colliderOffset + car.params.colliderRadius * 0.6;
+        const front = frontReach(car.params) - car.params.colliderRadius * 0.4;
         const distance = lane.stopAt - this.station - front;
         const braking = u * u / (2 * DECEL);
         // ... and braking as hard as one does for a light that changes
@@ -541,7 +543,7 @@ export class TrafficDriver {
     private nextLineSpeed(car: SimCar, u: number, scene: TrafficScene): number {
         const lanes = scene.graph.lanes;
         const reach = u * u / (2 * DECEL) + 6, hard = u * u / (2 * DECEL_MAX * 0.6);
-        let start = lanes[this.route[0]].length - this.station - car.params.colliderOffset - car.params.colliderRadius * 0.6;
+        let start = lanes[this.route[0]].length - this.station - frontReach(car.params) + car.params.colliderRadius * 0.4;
         for (let i = 1; i < this.route.length - 1 && start < reach; i++) {
             const lane = lanes[this.route[i]], distance = start + lane.stopAt;
             start += lane.length;
@@ -643,13 +645,13 @@ export class TrafficDriver {
 
     private roomBehind(car: SimCar, scene: TrafficScene): boolean {
         const s = car.state, fx = Math.sin(s.yaw), fz = Math.cos(s.yaw);
-        const reach = car.params.colliderOffset + car.params.colliderRadius;
+        const reach = hullReach(car.params);
         for (let i = 0; i < scene.cars.length; i++) {
             const other = scene.cars[i];
             if (other === car) continue;
             const dx = other.state.x - s.x, dz = other.state.z - s.z;
             const back = -(dx * fx + dz * fz), across = Math.abs(dx * fz - dz * fx);
-            if (back > 0 && back < reach + other.params.colliderOffset + other.params.colliderRadius + 1.2 && across < 2.6) return false;
+            if (back > 0 && back < reach + hullReach(other.params) + 1.2 && across < 2.6) return false;
         }
         return true;
     }

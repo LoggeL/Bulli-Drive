@@ -4,6 +4,7 @@ import { DT, SIM_TUNING } from '../../../src/shared/sim/constants.js';
 import { resolveContact } from '../../../src/shared/sim/contact.js';
 import { createFlatWorld, findScenario, runScenario, type ScenarioRun } from '../../../src/shared/sim/scenarios.js';
 import { copyVehicleState, createVehicleState, type SimCar, type VehicleState } from '../../../src/shared/sim/types.js';
+import { VEHICLE_CLASSES } from '../../../src/shared/sim/vehicleClasses.js';
 import { stepWorld } from '../../../src/shared/sim/world.js';
 import { DEG, slipAngle, spawnCar, speedOf } from './helpers.js';
 
@@ -23,10 +24,9 @@ function overlap(a: SimCar, b: SimCar): number {
     let worst = -Infinity;
     for (const sa of [1, -1]) {
         for (const sb of [1, -1]) {
-            const ax = a.state.x + sa * a.params.colliderOffset * Math.sin(a.state.yaw);
-            const az = a.state.z + sa * a.params.colliderOffset * Math.cos(a.state.yaw);
-            const bx = b.state.x + sb * b.params.colliderOffset * Math.sin(b.state.yaw);
-            const bz = b.state.z + sb * b.params.colliderOffset * Math.cos(b.state.yaw);
+            const alongA = a.params.bodyShift + sa * a.params.colliderOffset, alongB = b.params.bodyShift + sb * b.params.colliderOffset;
+            const ax = a.state.x + alongA * Math.sin(a.state.yaw), az = a.state.z + alongA * Math.cos(a.state.yaw);
+            const bx = b.state.x + alongB * Math.sin(b.state.yaw), bz = b.state.z + alongB * Math.cos(b.state.yaw);
             worst = Math.max(worst, a.params.colliderRadius + b.params.colliderRadius - Math.hypot(ax - bx, az - bz));
         }
     }
@@ -366,8 +366,8 @@ describe('v2 contact rules', () => {
 // Circle centres of a car: front, rear
 function centres(car: SimCar): [number, number][] {
     const { x, z, yaw } = car.state;
-    const c = car.params.colliderOffset;
-    return [[x + c * Math.sin(yaw), z + c * Math.cos(yaw)], [x - c * Math.sin(yaw), z - c * Math.cos(yaw)]];
+    const { bodyShift, colliderOffset } = car.params;
+    return [bodyShift + colliderOffset, bodyShift - colliderOffset].map(at => [x + at * Math.sin(yaw), z + at * Math.cos(yaw)]);
 }
 
 // Runs two cars at each other at fixed speeds until they first touch and
@@ -457,7 +457,7 @@ describe('v2 contact budgets and bookkeeping', () => {
     function headOn(first: 'pickup' | 'beetle', second: 'pickup' | 'beetle', speed = 10) {
         const world = createFlatWorld();
         const a = spawnCar(world, 'a', first, 0, 0, 0, speed);
-        const gap = a.params.colliderOffset + a.params.colliderRadius;
+        const gap = a.params.bodyShift + a.params.colliderOffset + a.params.colliderRadius;
         const b = spawnCar(world, 'b', second, 0, gap + 1.2, Math.PI);
         b.state.vx = 0;
         b.state.vz = 0;
@@ -572,11 +572,13 @@ describe('v2 contact budgets and bookkeeping', () => {
 
     it('separates cars along the line between them when two circles coincide', () => {
         const world = createFlatWorld();
-        // a's front circle (z = -1.4 + 0.7) sits exactly on b's rear circle (0 - 0.7)
-        const a = spawnCar(world, 'a', 'bulli', 0, -1.4, 0);
+        // a's front circle sits exactly on b's rear circle, the length between
+        // the circles further on
+        const apart = 2 * VEHICLE_CLASSES.bulli.colliderOffset;
+        const a = spawnCar(world, 'a', 'bulli', 0, -apart, 0);
         const b = spawnCar(world, 'b', 'bulli', 0, 0, 0);
         resolveContact(a, b);
-        expect(a.state.z).toBeLessThan(-1.4);
+        expect(a.state.z).toBeLessThan(-apart);
         expect(b.state.z).toBeGreaterThan(0);
         expect(a.state.x).toBe(0);
         // Two cars on the same spot: pushed apart along x
@@ -599,7 +601,7 @@ describe('v2 contact budgets and bookkeeping', () => {
             resolveContact(a, b);
             return { a: a.state, b: b.state };
         };
-        // To the left: the nose moves at 3 rad/s · 0.7 m into the neighbour
+        // To the left: the nose moves at 3 rad/s · 1.3 m into the neighbour
         const into = hit(3);
         expect(into.b.vx).toBeGreaterThan(0.5);
         expect(into.a.vx).toBeCloseTo(-into.b.vx, 9);

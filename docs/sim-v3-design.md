@@ -120,7 +120,7 @@ Je Karte dreimal 20 simulierte Minuten mit 13 Autos und verschiedenen Startwerte
 
 **Neu auf Bulli Bay.** Die Orte aus 5.3 sind bestückt: Blitzer auf der Landebahn und der County Road, Tempozonen Mission Channel, Skyline Drive und Backridge Trail, Driftzonen Skyline Grade, Rattlesnake und Quarry Haul, Sprünge an `canal-leap`, `quarry-kicker` und `dune-leap`. Zeitfahrten führen über Flugplatz-Rattlesnake, County Road-Hafen, Küste, Knoll Cut, Backridge und einmal um die ganze Karte. Tafeln und Radkappen liegen unter anderem im Steinbruch, am Leuchtturm, im Rattlesnake Canyon, zwischen den Hangars und im Kanal unter dem Sprung. Gegen Leerlauf stehen Blitzer in der Mission Street und auf der County Road (Farm Straight), Tafeln am East Ranch Trail, am Backridge Trail und in den Wohnstraßen am Hang. Ziellos gefahren sind damit 5 % der Zeit Strecken von über 30 s ohne Ereignis (vorher 14 %), die längste dauert 64 s (vorher 114 s).
 
-**Sterne.** `scripts/activities-calibrate.ts` fährt jede Aktivität mit allen fünf Klassen ohne Boost. Ein und zwei Sterne richten sich nach dem zweitlangsamsten Auto, drei nach dem besten. Mit einem anderen Auto braucht man dafür meist den Boost. Die Anteile stehen in `tools/activities/calibrate.ts`. Ein Sprung über eine Lücke nennt mit `clear` die kürzeste Weite, die hinüberreicht (`canal-leap` 28 m), darunter gibt es keinen Stern. In Driftzonen ist der erste Stern in Zehnern gesetzt und niedrig angelegt (18 % der Probefahrt). Die Driftwerte im Repo rechnen mit 15 % weniger Punkten, als die Probefahrt heute erreicht, wegen der geplanten Dämpfung beim Gegenlenken.
+**Sterne.** `scripts/activities-calibrate.ts` fährt jede Aktivität mit allen fünf Klassen ohne Boost. Ein und zwei Sterne richten sich nach dem zweitlangsamsten Auto, drei nach dem besten. Mit einem anderen Auto braucht man dafür meist den Boost. Die Anteile stehen in `tools/activities/calibrate.ts`. Ein Sprung über eine Lücke nennt mit `clear` die kürzeste Weite, die hinüberreicht (`canal-leap` 31 m), darunter gibt es keinen Stern. In Driftzonen ist der erste Stern in Zehnern gesetzt und niedrig angelegt (18 % der Probefahrt). Die Driftwerte im Repo rechnen mit 15 % weniger Punkten, als die Probefahrt heute erreicht, wegen der geplanten Dämpfung beim Gegenlenken.
 
 **Regeln.** Alles startet beim Durchfahren, ohne Taste. Blitzer und Zonen gelten in beiden Richtungen, außer mit `oneWay` (Rampe oder Boost-Pad im Weg). In der Driftzone geht die laufende Kette bei Wandkontakt verloren, das schon Gutgeschriebene bleibt. Ein Sprung zählt nur mit sauberer Landung. Der Flug endet, sobald ein Rad oder die Karosserie aufsetzt, ein Überschlag am Boden verdirbt die Landung und löscht die Kombo. Knapp vorbei ist ein Abstand unter 1,2 m zwischen den Karosserien, auch bei Verkehrsautos (`src/shared/traffic/nearMiss.ts`). Die Kombo verbindet Drift, Sprung, knappes Vorbeifahren, Windschatten und Topspeed und zahlt 2,5 s nach der letzten Aktion aus, ein Unfall löscht sie.
 
@@ -156,7 +156,7 @@ Die Schwellen im Repo stammen aus der Vierrad-Physik (5.4). Nach der Änderung d
 **Grenzen.**
 
 - Die Probefahrten nutzen einen einfachen Fahrer, von Hand sind die Schwellen nicht nachgefahren.
-- `canal-leap`: Hinter der Landung bleiben rund 38 m bis zur Wand bei (-310, 302). Wer nicht bremst oder in die Dock Street einlenkt, prallt dagegen und verliert die Kombo.
+- `canal-leap`: Der Auslauf ist seit 5.8 frei, wer mit Stern landet und voll bremst, steht vor der ersten Wand. Wer mit 82-98 km/h zu kurz springt, kann sich an der Südböschung noch überschlagen (Zahlen in 5.8).
 - `quarry-kicker`: Wer von `quarry-haul` zu schnell in die Rutsche einbiegt, rutscht mit Bulli und Pickup seitlich ab.
 - `dune-leap`: Der gerade Anlauf ist nur 55 m lang, mehr als etwa 80 km/h sind ohne Boost nicht zu erreichen.
 - Driftzonen, erster bewusster Versuch ohne Übung (nachgebildeter Fahrer mit Handbremse): In Quarry Haul, Summit Switchback und Skyline Grade bringt nur etwa jeder zweite einen Stern, in den übrigen Zonen auf Bulli Bay drei von vier und mehr. Meist ist das Auto zu schnell für die erste Kehre.
@@ -208,12 +208,12 @@ Gerechnet als Wurfparabel mit 9,81 m/s² ohne Federung und Luftwiderstand. „Au
 
 | Sprung | Rampe (x, z), Richtung | Tempo | Weite | Aufprall |
 | --- | --- | --- | --- | --- |
-| `canal-leap`, über den Kanal, Anlauf auf der 3rd Avenue | (-310, 223,5), Süden (yaw 0) | 100-130 km/h | 35-55 m | 7-8 m/s |
+| `canal-leap`, über den Kanal, Anlauf auf der 3rd Avenue | (-310, 221), Süden (yaw 0) | 100-130 km/h | 35-55 m | 7-8 m/s |
 | `quarry-kicker`, aus dem Steinbruch | (293, 246), Westen (yaw -π/2) | 80-130 km/h | 24-54 m | 7-9 m/s |
 | `dune-leap`, die Dünen hinab | (-664, -586), Süden (yaw 0) | 60-130 km/h | 20-78 m | 6-10 m/s |
 | `chaparral-flat`, versetzt | (-110, -656), Westen (yaw -π/2) | 60-130 km/h | 12-42 m | 4-7 m/s |
 
-`canal-leap` verlangt Tempo. Bei 60 km/h landet das Auto im Kanal, bei 80 km/h schlägt es mit rund 20 m/s in die Gegenböschung. `chaparral-flat` stand vorher bei (-146, -644). Dort endete der Flug mit echter Schwerkraft ab 110 km/h in einem Gegenhang.
+`canal-leap` verlangt Tempo. Die Rampe steht 2,5 m weiter nördlich als zuerst geplant und eben mit der Avenue, Sterne gibt es ab 31, 39 und 48 m. Bei 60 km/h landet das Auto im Kanal, bei 80 km/h schlägt es mit rund 20 m/s in die Gegenböschung. `chaparral-flat` stand vorher bei (-146, -644). Dort endete der Flug mit echter Schwerkraft ab 110 km/h in einem Gegenhang.
 
 #### Kuppen
 
@@ -241,6 +241,8 @@ Alle sind optional. Die drei anderen Karten backen byte-gleich.
 | `rockSlope` | `base.json` | Neigung, ab der Fels erscheint |
 | Tag `noTraffic` | Kante | der Verkehr legt dort keine Spuren an |
 | Tag `noLots` | Kante | keine Gebäude an der Straße |
+| `landing` | Sprung in `pois.json` | Länge der freigehaltenen Landezone in m (85-250, sonst 85) |
+| `surface: concrete` | Region in `base.json` | befestigte Fläche außerhalb der Straßen |
 
 Wilde Pflanzen wachsen nicht auf Beton, Asphalt und Schotter. Palmen im Gehweg sind davon ausgenommen.
 
@@ -270,6 +272,25 @@ Wilde Pflanzen wachsen nicht auf Beton, Asphalt und Schotter. Palmen im Gehweg s
 
 **Fahrhilfen.** Ab 3–6 m/s lenken die Räder nur so weit ein, wie die Reifen folgen. Rutscht die Hinterachse, drehen sie in die Fahrtrichtung. Gemessen wird der Schräglauf der **Hinterachse**, nicht der Schwimmwinkel am Schwerpunkt: Der liegt in einer engen langsamen Kurve schon ohne Rutschen bei 10°. ABS und Traktionshilfe sind Schlupfgrenzen im Reifen. `touch` hilft stärker als `standard`.
 
+**Fangen mit Gegenlenken.** Wer mit Tasten gegenlenkt, hält 0,2–0,3 s zu lange. Früher schwang das Auto dann auf die andere Seite, der Käfer bei 115 km/h noch nach 8 s zwischen ±20°. Jetzt dämpft `stabilityYaw` die Schräglaufrate zusätzlich (`CATCH_DAMP`), solange gegen den Rutsch gelenkt wird. Der Anteil wächst stetig mit dem Lenkeinschlag, mit dem Schräglauf in `CATCH_LEAD` = 0,2 s (5° bis 12°) und mit dem Quadrat des Tempos zwischen 16 und 28 m/s. Darunter und bei gezogener Handbremse wirkt nichts: Die Drifts der engen Kurven gehören dem Spieler. Beide Werte haben Regler unter „Assists“.
+
+Zeit außer Kontrolle auf der ganzen Straße in %, nachgebildeter Spieler mit 230 ms Reaktion, 16 Fahrten je Auto, vorher → nachher:
+
+| | Bulli | Pritsche | 356 | Käfer | Typ 181 |
+| --- | --- | --- | --- | --- | --- |
+| County Road, Tasten, mit Gegenlenken | 12 → 1 | 2 → 0 | 30 → 7 | 32 → 3 | 21 → 2 |
+| County Road, Tasten, ohne | 2 → 1 | 1 → 0 | 9 → 3 | 8 → 1 | 3 → 1 |
+| County Road, Daumen | 5 → 1 | 0 → 0 | 22 → 4 | 21 → 1 | 12 → 1 |
+| Skyline Drive, Tasten, mit Gegenlenken | 17 → 6 | 5 → 5 | 18 → 0 | 24 → 4 | 17 → 3 |
+| Skyline Drive, Tasten, ohne | 5 → 6 | 4 → 4 | 7 → 0 | 7 → 1 | 4 → 3 |
+| Skyline Drive, Daumen | 5 → 5 | 6 → 5 | 11 → 0 | 20 → 3 | 3 → 3 |
+| nach Rechts-links bei 115 km/h unter 5° nach | 2,8 → 0,5 s | 0,3 → 0,3 s | 0,2 → 0,2 s | 8,7 → 0,3 s | 6,2 → 0,4 s |
+| Punkte in den Drift-Zonen, beste Fahrweise | −4 % | −8 % | −13 % | −4 % | ±0 % |
+
+**Hülle.** Die beiden Kollisionskreise enden vorn und hinten an den Stoßstangen der Modelle (auf 3 cm). `x, z` ist der Schwerpunkt, die Karosserie liegt davor oder dahinter: `bodyShift` ist ihre Mitte, `colliderOffset` der Abstand der Kreise davon. `hullReach` und `frontReach` geben die Reichweite. An den Ecken ist die Karosserie eckiger als die Kreise: Bei schrägem Kontakt steht sie bis 0,18 m (Typ 181: 0,29 m) in der Wand.
+
+**Reset.** Er führt auf die zuletzt befahrene Straße, wenn sie höchstens 100 m entfernt ist, sonst auf die nächste. `SimCar.lastRoad` merkt sie, nachgesehen wird nur beim Wechsel in ein anderes 4-m-Feld (`world.roadUnder`). Der Merker steht nicht im `VehicleState`: Die Vorhersage führt ihn im Verlauf mit wie den der Boost-Pads. So weit rutscht ein Auto am Skyline Drive höchstens den Hang hinunter; mit 60 m landete dort jeder siebte Reset auf der Straße unten.
+
 **In der Luft.** Ohne Eingabe bleibt der Drehimpuls erhalten. Lenken dreht die Nase, mit Handbremse rollt das Auto, Bremsen senkt die Nase. Gas richtet das Auto an der Flugbahn aus, auch seitlich, sonst landet es nach einer schräg genommenen Kante quer.
 
 **Überschlag.** Ein Auto kann umkippen und rutscht dann aus. Liegt es 1,5 s lang fast still auf der Seite oder dem Dach, richtet es sich sanft auf. Gelingt das nicht (eingeklemmt), wird es nach gut 4 s zurückgesetzt.
@@ -281,12 +302,12 @@ Wilde Pflanzen wachsen nicht auf Beton, Asphalt und Schotter. Palmen im Gehweg s
 | 0–100 km/h | 7,6 s | 8,0 s | 5,1 s | 6,8 s | 7,3 s |
 | Topspeed (Ziel) | 49,6 (50) | 46,7 (47) | 54,8 (55) | 47,8 (48) | 48,8 (49) m/s |
 | mit Boost | 70 | 67 | 75 | 68 | 69 m/s |
-| 100–0 km/h | 34,1 m | 33,8 m | 28,9 m | 31,5 m | 33,9 m |
-| quer bei 20 / 40 m/s, Mittel | 0,99 / 1,09 g | 0,99 / 1,07 g | 1,20 / 1,32 g | 1,13 / 1,19 g | 1,03 / 1,10 g |
-| Rollen in der Kurve bei 40 m/s | 8,6° | 4,4° | 2,7° | 5,6° | 7,4° |
-| Rollen im harten Slalom | 12,5° | 6,5° | 3,5° | 7,3° | 10,3° |
+| 100–0 km/h | 34,1 m | 33,8 m | 28,9 m | 31,5 m | 33,8 m |
+| quer bei 20 / 40 m/s, Mittel | 0,99 / 1,09 g | 0,99 / 1,07 g | 1,20 / 1,32 g | 1,13 / 1,19 g | 1,03 / 1,11 g |
+| Rollen in der Kurve bei 40 m/s | 8,6° | 4,4° | 2,7° | 5,6° | 6,7° |
+| Rollen im harten Slalom | 11,3° | 5,5° | 3,2° | 6,6° | 7,2° |
 
-Der Bulli bleibt in jeder Kurve und im Slalom auf den Rädern. Rutscht er quer gegen einen Bordstein, kippt er etwa ab 10 m/s. Auf 50 % Steigung steht jedes Auto still (unter 1 cm in 10 s).
+Der Bulli bleibt in jeder Kurve und im Slalom auf den Rädern. Rutscht er quer gegen eine Stufe von 25 cm, kippt er etwa ab 10 m/s. Über einen Bordstein von 12 cm kippt bis 17 m/s kein Auto, bis 20 m/s nur Bulli und Pritsche in 4 % der Fälle. Auf 50 % Steigung steht jedes Auto still (unter 1 cm in 10 s).
 
 **Kosten** (`npm run perf:sim`, 32 Autos je Tick, gleiche Last auf dem Rechner):
 
@@ -308,9 +329,9 @@ Auf einem Handy ist das nicht gemessen.
 - **Autos von außen bewegen.** Wer `vx, vz` selbst setzt (Testhaken, Aufsetzen mit Tempo), ruft danach `matchWheels(state, params)` auf. Sonst stehen die Räder und das Auto bremst.
 - **`driftKick`** meldet keinen Impuls mehr, sondern wie viel Boost der beendete Drift gebracht hat (0..1).
 - **Entfernt:** `integrateForces`, `stepVertical`, `effectiveSuspension`, `driftKickTier`, `driftKickSpeed`, `supportHeight`.
-- **Schwerkraft 9,81 statt 15.** Sprünge gehen weiter, scharfe Kuppen heben ab etwa 90 km/h ab. `G_TIRE`, `G_SLOPE` und `DRIVE_EXP` liest die Sim nicht mehr, nur noch `race/racingLine.ts` und `map/drivability.ts`.
+- **Schwerkraft 9,81 statt 15.** Sprünge gehen weiter, scharfe Kuppen heben ab etwa 90 km/h ab. `G_TIRE`, `G_SLOPE` und `DRIVE_EXP` gibt es nicht mehr, Rennlinie und Fahrbarkeit rechnen mit `sim/limits.ts` (5.8).
 
-**Offen: Rennen und Streckenprüfung.** Rennlinie, Fahrbarkeit und Kartenprüfung rechnen noch mit dem alten Modell. Rot sind deshalb `tests/shared/race`, `tests/shared/map/drivability`, `tests/shared/map/multiMap`, `tests/tools/map` (`bulliBay`, `driveTrack`, `validateMap`), `tests/server/timeTrial` und sechs Fälle in `tests/server/raceRoom`. Bei der Abstimmung fallen auch echte Kartenfehler an: sieben Kurven, die für ihre Entwurfsgeschwindigkeit nun knapp zu eng sind, und Sprünge, deren Landung bei 130 km/h weiter liegt als die 60 m, die frei gehalten werden.
+**Rennen und Streckenprüfung** sind in 5.8 auf diese Physik abgestimmt.
 
 ### 5.5 Auto: Optik, Effekte, Kamera, Ton, Anzeigen
 
@@ -336,7 +357,7 @@ Auf einem Handy ist das nicht gemessen.
 
 **Ton.** Alles ist beim Start berechnet, es gibt keine Aufnahmen: je Klasse acht Schleifen für den Boxer (vier Drehzahlen, mit und ohne Last), dazu Reifen, Untergrund, Wind, Poltern und Schläge. Von anderen Autos hört man die drei nächsten bis 80 m, mit Richtung und Dopplereffekt. Schaltet eine Klasse bei einer anderen Drehzahl, reicht `VehicleParams.redline`. `public/audio/engine.wav` wird nicht mehr geladen.
 
-**Anzeigen.** Auf dem Handy ersetzt ein Feld mit Gang, km/h, Drehzahl und Boost die alte Boost-Leiste. Ein Drift lässt dort den Rahmen leuchten. Wo es und alle anderen Felder sitzen, steht in 5.8.
+**Anzeigen.** Auf dem Handy ersetzt ein Feld mit Gang, km/h, Drehzahl und Boost die alte Boost-Leiste. Ein Drift lässt dort den Rahmen leuchten. Wo es und alle anderen Felder sitzen, steht in 5.9.
 
 **Ansehen.** `npm run build && npx tsx scripts/carview.ts --out=<ordner> --port=<port>`, mit `--only=drive*` für Anfahren, Vollbremsung, Drift, Sprung und Überschlag in der echten Sim und mit `--traffic --only=traffic*` für Fahrten im Verkehr. `--fake` speist erfundene Werte für einzelne Lagen ein und gehört nicht zum Spiel.
 
@@ -374,7 +395,7 @@ Fahrten entlang der Straßen ohne Verkehr: Bulli Bay höchstens 107 Calls und 39
 - **Zweite Kamera.** Wer die Welt aus einer anderen Kamera zeichnet (Spiegelung, Umgebungsbild, Schattenkaskaden), muss vorher `MapWorld.update(camera)` für sie aufrufen. Gelände, Straßen und Pflanzen enthalten nur, was die letzte Kamera sieht.
 - **Schatten.** Gelände und Straßen werfen keine Schatten. Bäume, Palmen, Leitplanken und Kit-Zellen legen nur nahe oder gröbere Teile in die Schattenkarte (`onBeforeShadow`). Ein eigener Schatten-Pass muss diese Aufrufe erhalten.
 - **Licht.** Die Farben sind als Albedo gewählt (Asphalt 0,08-0,15, trockenes Gras 0,2-0,3) und nicht gegen den warmen Dunst angehoben.
-- **Lücke in der Karte.** Bei `canal-leap` (x -324 bis -294, z 234 bis 238) steht in der gebackenen Oberfläche Gras und etwas Fels in der Kanalböschung. Der Client zeichnet dort Bewuchs, weil die Physik dort auf Gras rechnet. Zu beheben im Bake.
+- **Lücke in der Karte.** Behoben: Die Kanalböschung bei `canal-leap` ist in der gebackenen Oberfläche jetzt Beton.
 
 ### 5.7 Licht, Himmel, Nachbearbeitung
 
@@ -406,7 +427,147 @@ Beschrieben in [`docs/world-look.md`](world-look.md) („Licht, Himmel und Nachb
 - **Leuchtende Farben.** Emission nur so hell wie nötig: Die Tonkurve bleicht reine, helle Farben, aus Rot wird erst Orange, dann Rosa. Additive Effekte mischen im HDR-Ziel lineares Licht (`#ifdef TONE_MAPPING`, `activePost()`).
 - **Nachtfarben.** Bei Mondlicht verlieren dunkle Flächen Farbe. `BULLI_NIGHT_COLOR` (0 bis 1) sagt, wie viel ein Material behält; Autos behalten drei Viertel.
 
-### 5.8 Anzeige, Touch-Knöpfe, Einstieg
+### 5.8 Rennen und Bots
+
+**Grenzen des Autos.** `src/shared/sim/limits.ts` rechnet aus den `VehicleParams`, was ein Auto je Tempo, Belag und Steigung schafft: Querbeschleunigung, Bremse, Antrieb. Rennlinie, Fahrbarkeit und Kartenprüfung nutzen dieselben Funktionen, eigene Zahlen haben sie nicht mehr. `npx tsx scripts/sim-drive.ts --only=limits` misst sie in der Sim nach: Kurven 0,90-1,12 der Rechnung, Bremse ±5 %, Antrieb ±0,7 m/s², auf Asphalt, Schotter, Sand und Eis. Die Rennlinie plant mit 0,85 des Kurvengrips und 0,8 der Bremse.
+
+**Ideallinie.** `drivingLine.ts` misst den Platz neben der Straßenmitte (Belag, Wände, Rampen) und legt außen-innen-außen hinein. Liegt eine Kurve auf einer Kuppe, die dem Auto mindestens 30 % seines Gewichts nimmt, plant der Bot mit der Last, die den Reifen bleibt. Sonst bremst der Plan vor Kuppen nur, wenn die Strecke innerhalb der nächsten 0,9 s Flug abbiegt (vorher 0,6 s, mit 9,81 fliegt ein Auto länger). Die leichten Bots nutzen von der Ideallinie 30 %, die mittleren 70 %, die schweren alles.
+
+**Stufen.** Sie unterscheiden sich in Tempo (0,82, 0,92 und 0,98 des Plans), Linie, Blick voraus, Ruhe am Lenkrad, Reaktionszeit und Start. Boost, Windschatten und Handbremse nutzen mittel und schwer. Allein auf der Strecke ist leicht 10 bis 14 % langsamer als mittel und mittel 3 bis 10 % langsamer als schwer.
+
+**Kein Gummiband.** Vor dem Start gleicht das Feld drei Viertel des Klassenunterschieds aus (`CLASS_LEVELLING`), dazu kommt eine Tagesform von ±1,5 %. Danach ändert sich das Tempo nur noch langsam und zufällig (±1,5 bis ±4 %) und nie nach dem Abstand zu anderen.
+
+**Verkehr im Rennen.** Bots überholen auf der näheren freien Seite mit 3,3 m Abstand von Mitte zu Mitte und ziehen rechtzeitig heraus. Ist kein Platz, folgen sie und bremsen, statt aufzufahren. Wer mehr als 2 m neben seine Linie gerät, fährt in Kurven nach dem langsameren Plan der Straßenmitte.
+
+**Handbremse.** Nur in Kehren unter 14 m Radius auf festem Belag, höchstens 10 Ticks. Mehr davon kostete im Versuch 1 bis 2,5 % Zeit, auf losem Boden brachte sie nie etwas.
+
+**Start.** Nach 5 s liegt ein perfekter Start 5 bis 7 m vor einem normalen, ein zu früher 5 bis 7 m dahinter. `launch.ts` blieb deshalb unverändert.
+
+**Zeiten allein auf der Strecke** (Sekunden, Median aus 3 Startwerten, `npx tsx scripts/race-sim.ts --solo --seeds=3`):
+
+| Strecke | Stufe | Bulli | Pritsche | Sport | Käfer | Jeep | Resets |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `downtown-loop` | leicht | 180,2 | 182,1 | 163,0 | 173,2 | 179,8 | 0 |
+|  | mittel | 163,8 | 166,4 | 148,1 | 158,6 | 163,8 | 0 |
+|  | schwer | 156,1 | 158,0 | 140,2 | 150,4 | 156,1 | 0 |
+| `coast-sprint` | leicht | 79,3 | 80,4 | 72,2 | 77,2 | 79,4 | 0 |
+|  | mittel | 70,5 | 71,3 | 63,8 | 68,7 | 71,3 | 0 |
+|  | schwer | 68,3 | 69,1 | 62,7 | 66,6 | 69,2 | 0 |
+| `hill-sprint` | leicht | 101,1 | 102,4 | 89,1 | 96,8 | 100,5 | 0 |
+|  | mittel | 91,6 | 93,9 | 81,3 | 88,3 | 91,5 | 0 |
+|  | schwer | 89,2 | 91,3 | 79,0 | 86,1 | 89,0 | 0 |
+| `harbor-circuit` | leicht | 213,8 | 215,0 | 197,5 | 205,5 | 210,6 | 0 |
+|  | mittel | 190,3 | 191,5 | 172,3 | 183,5 | 187,2 | 0 |
+|  | schwer | 177,3 | 178,5 | 159,5 | 170,4 | 175,2 | 0 |
+| `dune-rally` | leicht | 115,6 | 115,6 | 107,7 | 110,2 | 105,3 | 0 |
+|  | mittel | 105,5 | 104,4 | 95,3 | 98,9 | 94,4 | 0 |
+|  | schwer | 100,0 | 100,1 | 91,0 | 95,0 | 90,0 | 0 |
+| `grand-tour` | leicht | 227,4 | 229,9 | 207,7 | 219,2 | 223,2 | 0 |
+|  | mittel | 205,9 | 208,6 | 185,6 | 199,3 | 202,1 | 0 |
+|  | schwer | 196,2 | 198,2 | 176,4 | 189,3 | 192,3 | 0 |
+| `alpen-touge-descent` | leicht | 207,8 | 209,7 | 188,6 | 200,6 | 207,5 | 0 |
+|  | mittel | 183,3 | 185,3 | 166,4 | 177,1 | 183,2 | 0 |
+|  | schwer | 171,1 | 173,5 | 153,7 | 165,2 | 171,1 | 0 |
+| `gipfel-climb` | leicht | 162,1 | 164,5 | 146,6 | 156,2 | 158,7 | 0 |
+|  | mittel | 145,9 | 148,3 | 131,3 | 140,7 | 143,2 | 0 |
+|  | schwer | 137,7 | 140,3 | 123,9 | 132,6 | 135,2 | 0 |
+| `frozen-lake-drift` | leicht | 248,3 | 251,0 | 233,7 | 241,1 | 229,8 | 0 |
+|  | mittel | 218,2 | 220,2 | 204,9 | 211,5 | 201,5 | 0 |
+|  | schwer | 198,4 | 199,6 | 185,8 | 191,7 | 183,5 | 0 |
+| `quarry-rallycross` | leicht | 286,8 | 288,4 | 261,0 | 276,7 | 278,6 | 0 |
+|  | mittel | 256,2 | 258,2 | 233,4 | 247,2 | 248,5 | 0 |
+|  | schwer | 241,3 | 243,4 | 219,4 | 233,2 | 234,4 | 0 |
+| `bowl-sprint` | leicht | 102,6 | 103,1 | 93,4 | 99,2 | 99,3 | 0 |
+|  | mittel | 93,4 | 93,8 | 84,8 | 89,8 | 90,1 | 0 |
+|  | schwer | 89,4 | 90,4 | 81,3 | 86,5 | 86,3 | 0 |
+| `forge-grand-circuit` | leicht | 246,6 | 250,3 | 222,0 | 238,1 | 247,3 | 0 |
+|  | mittel | 223,8 | 226,9 | 200,1 | 216,1 | 224,0 | 0 |
+|  | schwer | 212,7 | 215,9 | 189,6 | 206,2 | 213,1 | 0 |
+| `arcade-dash` | leicht | 200,0 | 202,3 | 178,6 | 192,0 | 199,8 | 0 |
+|  | mittel | 180,3 | 184,0 | 162,0 | 174,1 | 180,6 | 0 |
+|  | schwer | 169,1 | 171,8 | 152,1 | 163,6 | 169,2 | 0 |
+| `ramsen-summit-sprint` | leicht | 121,3 | 123,0 | 109,5 | 116,7 | 120,8 | 0 |
+|  | mittel | 110,1 | 112,3 | 98,1 | 106,5 | 110,0 | 0 |
+|  | schwer | 103,8 | 106,0 | 92,8 | 100,7 | 104,1 | 0 |
+
+**Volles Feld** (Mittel je Rennen, 12 Startwerte je Zeile, `npx tsx scripts/race-sim.ts --level=easy,medium,hard --seeds=12`). Die Spalten 2. und Letzter nennen den Abstand zum Sieger in Sekunden. Duell ist der Anteil des Rennens, in dem die ersten beiden höchstens eine Sekunde trennt. Wand zählt Treffer ab 3 m/s, Auffahren zählt Stöße von hinten ab 2 m/s, beides für alle sechs Autos zusammen.
+
+| Strecke | Stufe | Sieger | 2. | Letzter | Führungswechsel | Überholen | Duell % | Resets | Wand | Auffahren | DNF |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `downtown-loop` | leicht | 182,1 | 2,8 | 10,3 | 1,2 | 10,5 | 24 | 0,00 | 0,08 | 1,08 | 0 |
+|  | mittel | 165,0 | 3,0 | 10,1 | 0,8 | 7,3 | 13 | 0,00 | 0,58 | 1,08 | 0 |
+|  | schwer | 156,5 | 2,5 | 9,6 | 0,3 | 5,0 | 18 | 0,00 | 0,50 | 0,58 | 0 |
+| `coast-sprint` | leicht | 81,0 | 1,6 | 5,7 | 0,8 | 5,3 | 58 | 0,00 | 0,50 | 0,92 | 0 |
+|  | mittel | 70,8 | 1,9 | 6,8 | 1,1 | 6,8 | 45 | 0,00 | 0,25 | 0,83 | 0 |
+|  | schwer | 68,2 | 1,3 | 5,7 | 1,1 | 5,2 | 74 | 0,00 | 0,33 | 0,33 | 0 |
+| `hill-sprint` | leicht | 102,9 | 1,6 | 6,1 | 0,7 | 5,1 | 46 | 0,00 | 0,00 | 1,50 | 0 |
+|  | mittel | 92,0 | 1,5 | 6,4 | 0,3 | 3,7 | 46 | 0,08 | 0,08 | 0,50 | 0 |
+|  | schwer | 89,2 | 1,2 | 5,7 | 0,3 | 3,8 | 62 | 0,00 | 0,17 | 0,08 | 0 |
+| `harbor-circuit` | leicht | 216,7 | 2,3 | 9,6 | 1,7 | 14,8 | 18 | 0,00 | 0,00 | 2,17 | 0 |
+|  | mittel | 190,1 | 1,7 | 8,0 | 0,6 | 7,4 | 14 | 0,00 | 0,00 | 1,50 | 0 |
+|  | schwer | 177,0 | 1,9 | 7,5 | 0,6 | 6,6 | 14 | 0,00 | 0,00 | 1,17 | 0 |
+| `dune-rally` | leicht | 116,5 | 2,8 | 12,9 | 0,9 | 10,0 | 18 | 0,00 | 0,00 | 0,92 | 0 |
+|  | mittel | 104,0 | 2,5 | 9,2 | 0,7 | 8,0 | 24 | 0,00 | 0,00 | 1,17 | 0 |
+|  | schwer | 99,1 | 3,1 | 10,3 | 0,7 | 6,9 | 18 | 0,00 | 0,08 | 0,58 | 0 |
+| `grand-tour` | leicht | 230,8 | 3,0 | 10,5 | 0,8 | 8,0 | 24 | 0,00 | 0,42 | 2,92 | 0 |
+|  | mittel | 205,9 | 2,9 | 9,5 | 0,5 | 7,3 | 16 | 0,00 | 0,00 | 1,00 | 0 |
+|  | schwer | 196,4 | 2,4 | 8,9 | 0,8 | 7,5 | 18 | 0,00 | 0,00 | 0,92 | 0 |
+| `alpen-touge-descent` | leicht | 211,5 | 2,0 | 8,7 | 2,0 | 12,8 | 24 | 0,00 | 0,08 | 0,67 | 0 |
+|  | mittel | 183,7 | 2,0 | 8,1 | 0,3 | 8,6 | 19 | 0,00 | 0,00 | 1,25 | 0 |
+|  | schwer | 172,6 | 1,4 | 7,3 | 0,0 | 7,8 | 39 | 0,00 | 0,42 | 0,67 | 0 |
+| `gipfel-climb` | leicht | 165,6 | 2,3 | 9,0 | 0,6 | 10,7 | 24 | 0,00 | 0,00 | 1,92 | 0 |
+|  | mittel | 146,0 | 2,4 | 9,1 | 0,4 | 4,9 | 17 | 0,00 | 0,00 | 1,17 | 0 |
+|  | schwer | 137,6 | 2,4 | 10,4 | 0,5 | 4,3 | 28 | 0,00 | 0,00 | 0,92 | 0 |
+| `frozen-lake-drift` | leicht | 254,7 | 3,1 | 12,3 | 0,1 | 2,7 | 13 | 0,00 | 0,00 | 0,42 | 0 |
+|  | mittel | 219,3 | 3,9 | 13,4 | 0,4 | 5,8 | 12 | 0,00 | 0,00 | 0,58 | 0 |
+|  | schwer | 203,4 | 4,1 | 14,4 | 0,3 | 8,8 | 19 | 0,00 | 0,00 | 1,42 | 0 |
+| `quarry-rallycross` | leicht | 290,9 | 2,7 | 9,5 | 0,4 | 7,4 | 28 | 0,00 | 0,00 | 2,00 | 0 |
+|  | mittel | 255,1 | 2,2 | 8,5 | 0,4 | 4,3 | 33 | 0,00 | 0,00 | 0,83 | 0 |
+|  | schwer | 241,6 | 2,6 | 8,8 | 0,4 | 5,0 | 34 | 0,00 | 0,00 | 1,00 | 0 |
+| `bowl-sprint` | leicht | 104,2 | 1,4 | 6,0 | 0,7 | 5,7 | 39 | 0,00 | 0,00 | 1,33 | 0 |
+|  | mittel | 93,3 | 1,0 | 5,6 | 1,1 | 6,3 | 64 | 0,00 | 0,00 | 1,25 | 0 |
+|  | schwer | 89,7 | 1,8 | 6,2 | 0,7 | 6,5 | 55 | 0,00 | 0,00 | 0,58 | 0 |
+| `forge-grand-circuit` | leicht | 250,0 | 3,0 | 9,3 | 0,3 | 6,2 | 37 | 0,08 | 0,00 | 1,33 | 0 |
+|  | mittel | 222,8 | 1,9 | 6,9 | 0,4 | 5,4 | 43 | 0,00 | 0,00 | 0,67 | 0 |
+|  | schwer | 212,4 | 2,0 | 6,5 | 0,5 | 6,7 | 42 | 0,00 | 0,00 | 0,42 | 0 |
+| `arcade-dash` | leicht | 201,2 | 2,8 | 10,5 | 0,5 | 10,7 | 13 | 0,00 | 0,50 | 1,08 | 0 |
+|  | mittel | 180,2 | 2,6 | 10,7 | 0,2 | 8,9 | 20 | 0,00 | 0,17 | 1,50 | 0 |
+|  | schwer | 169,4 | 2,6 | 9,9 | 0,3 | 5,7 | 9 | 0,00 | 0,33 | 0,67 | 0 |
+| `ramsen-summit-sprint` | leicht | 123,5 | 1,6 | 6,9 | 1,2 | 10,4 | 37 | 0,00 | 0,00 | 1,08 | 0 |
+|  | mittel | 110,4 | 1,8 | 7,3 | 0,6 | 8,0 | 29 | 0,00 | 0,00 | 0,75 | 0 |
+|  | schwer | 104,1 | 1,8 | 7,7 | 0,8 | 6,4 | 34 | 0,00 | 0,00 | 0,83 | 0 |
+
+In diesen 504 Rennen kamen alle Autos ins Ziel, zwei brauchten einen Reset. Die zwei härtesten Stöße (25 und 16 m/s) sind Folgeunfälle: Ein Auto steht nach einem Dreher quer, und der Bot dahinter schätzt den Platz nach dessen Mittelpunkt. Quer stehende Autos erkennt er nicht.
+
+**Strecken.** Mit den längeren Zeiten sind einige Rennen kürzer geschnitten. Geänderte Strecken haben eine neue `trackVersion`, alte Geister gelten dort nicht mehr.
+
+| Strecke | Änderung | Grund |
+| --- | --- | --- |
+| `coast-sprint` | zweite Rampe von `ocean-5` 55 auf `ocean-4` 45 | Landung lag zu dicht vor einer Kurve |
+| `hill-sprint` | erste Rampe 2 statt 2,2 m hoch | dasselbe |
+| `quarry-rallycross` | 2 statt 3 Runden | ein Rennen dauerte über 6 Minuten |
+| `forge-grand-circuit` | 1 statt 3 Runden | eine Runde dauert über 3,5 Minuten |
+| `alpen-touge-descent`, `arcade-dash`, `ramsen-summit-sprint` | je eine Rampe der Karte fehlt im Rennen | sie steht mit der hohen Kante gegen die Fahrtrichtung (`rampBlocksTrack`), der Client blendet sie aus |
+| `dune-rally` | `minCornerSpeed` 25 statt 30 | die engste Kehre hat 6,7 m Radius, Bulli, Pritsche und Jeep fahren dort mit der üblichen Reserve rund 27 km/h |
+
+**Prüfregeln.** Die freie Landezone ist 85 statt 60 m lang (`JUMP_LANDING`), denn mit 9,81 m/s² fliegt ein Auto bei 130 km/h weiter. Für sieben Kanten auf Bulli Bay steht in `roads.json` ein eigenes `designSpeed` (`pch-south-1` 55, `beach-trail` und `beach-trail-2` 25, `quarry-haul` 30, `skyline-1` 35, `skyline-2` 60, `backridge` 40 km/h). Diese Kurven sind gewollt eng. **Keine Straße wurde verschoben.**
+
+**Rampen im Gelände.** Der Bake ebnet den Anlauf vor Sprungrampen (`BAKE_VERSION` 6). Vorher lag vor `harbor-yard` eine Kante im Weg.
+
+**Canal Leap.** Gemessen mit allen fünf Autos bei 50 bis 170 km/h, fünf Spuren und drei Richtungen. Nach der Landung bleibt das Gas noch 230 ms stehen, dann folgt die Vollbremsung. Die erste Stelle mit weniger als 14 m Breite liegt 222 m hinter der Rampenkante.
+
+| | Bulli | Pritsche | Sport | Käfer | Jeep |
+| --- | --- | --- | --- | --- | --- |
+| Stillstand spätestens nach, 1 Stern (m) | 93 | 108 | 104 | 98 | 84 |
+| 2 Sterne | 121 | 126 | 104 | 115 | 110 |
+| 3 Sterne | 190 | 186 | 173 | 178 | 167 |
+| Überschläge ohne Stern bei 82-98 km/h | 37 von 180 | 35 von 180 | 22 von 165 | 17 von 165 | 3 von 180 |
+
+Mit Stern traf keine Fahrt eine Wand, 11 überschlugen sich trotzdem (Pritsche 2, Sport 4, Käfer 5). Offen sind die zu kurzen Sprünge: Die Südböschung steigt mit 45° und wirft das Auto hoch. Rund 35 andere Böschungen halfen nicht. Im Versuch blieb mit einer senkrechten Kaimauer aus Beton (x -334 bis -286, z 254,5 bis 260,5, Oberkante 7,6 m) nur noch ein Überschlag bei Bulli und einer bei der Pritsche, dafür prallt das Auto dann mit bis zu 20 m/s an die Mauer. Das Kartenformat kennt ein solches Bauwerk noch nicht.
+
+**Nach Änderungen an der Physik** neu laufen lassen: `tests/shared/sim/limits.test.ts`, `scripts/race-sim.ts` und `scripts/activities-calibrate.ts`.
+
+### 5.9 Anzeige, Touch-Knöpfe, Einstieg
 
 **Ordnung.** Die Bildmitte mit der Straße bis zum Fluchtpunkt bleibt frei. Jeder Platz zeigt höchstens ein Ding.
 

@@ -61,14 +61,13 @@ export function hullNearGround(car: SimCar, world: SimWorld): boolean {
         const reach = (p.bodyLength + p.bodyHeight) * scale;
         return s.y - world.groundHeight(s.x, s.z) < reach + Math.max(0, -s.vy) * DT;
     }
-    const centre = rig.front + rig.rear;
     const halfWidth = p.bodyWidth / 2 * scale, halfLength = p.bodyLength / 2 * scale;
     // How much closer a point may come in one tick
     const sink = NEAR + (Math.abs(s.vy) + 0.1 * (Math.abs(s.vx) + Math.abs(s.vz)) + (Math.abs(s.pitchRate) + Math.abs(s.rollRate)) * halfLength) * DT;
     const heightAt = rig.rampNear ? world.groundHeight : world.terrainHeight;
     for (let k = 0; k < UPRIGHT_POINTS; k++) {
         const q = POINTS[k];
-        const side = q[0] * halfWidth, up = q[1] * scale, along = q[2] * halfLength + centre / 2 * scale;
+        const side = q[0] * halfWidth, up = q[1] * scale, along = q[2] * halfLength + p.bodyShift;
         const x = s.x + rig.lx * side + rig.ux * up + rig.fx * along;
         const z = s.z + rig.lz * side + rig.uz * up + rig.fz * along;
         const y = s.y + rig.ly * side + rig.uy * up + rig.fy * along;
@@ -80,7 +79,7 @@ export function hullNearGround(car: SimCar, world: SimWorld): boolean {
 /** Sequential impulses of every point in the ground (velocity in body axes, see enterBody). */
 export function pushHull(car: SimCar, world: SimWorld, dt: number): void {
     const s = car.state, rig = car.rig, p = car.params, scale = s.scale;
-    const halfWidth = p.bodyWidth / 2, halfLength = p.bodyLength / 2, centre = (rig.front + rig.rear) / 2;
+    const halfWidth = p.bodyWidth / 2, halfLength = p.bodyLength / 2, centre = p.bodyShift / scale;
     let count = 0;
     for (let k = 0; k < COUNT; k++) {
         const wheel = k - BODY_POINTS;

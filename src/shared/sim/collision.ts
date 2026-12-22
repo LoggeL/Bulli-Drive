@@ -1,5 +1,5 @@
 // Car against the static world (docs/phase-1a-design.md, section 7.3): the
-// car is two circles at ±c along its heading, colliders are circles,
+// car is two circles at ±c along its heading from the middle of its body, colliders are circles,
 // axis-aligned and turned boxes and capsules (phase 3, E8), the world
 // border is four planes. Contacts are pushed
 // out and answered with an impulse against an infinitely heavy wall, so a
@@ -11,6 +11,7 @@ import { insideRamp, rampSurfaceNear, type Collider, type SimWorld } from '../wo
 import { DT, SIM_TUNING as T } from './constants.js';
 import { NEAR_MAX, loadBody, pointV, pointVelocity, syncAxes, tiltBody, turnByImpulse, turned, undersideY } from './rig.js';
 import type { SimCar, VehicleParams, VehicleState } from './types.js';
+import { hullReach } from './vehicleClasses.js';
 
 const WORLD_ITERATIONS = 2;
 const PUSH_EPSILON = 0.001;
@@ -178,12 +179,12 @@ function circleVsCollider(px: number, pz: number, r: number, collider: Collider)
 // circle's side (+1 front, -1 rear) in hitSide.
 let hitSide = 0;
 function carVsCollider(s: VehicleState, p: VehicleParams, fx: number, fz: number, collider: Collider): number {
-    const c = p.colliderOffset, r = p.colliderRadius;
+    const front = p.bodyShift + p.colliderOffset, rear = p.bodyShift - p.colliderOffset, r = p.colliderRadius;
     let pen = 0, nx = 0, nz = 0, side = 0;
-    if (circleVsCollider(s.x + c * fx, s.z + c * fz, r, collider)) {
+    if (circleVsCollider(s.x + front * fx, s.z + front * fz, r, collider)) {
         pen = hitPen; nx = hitNx; nz = hitNz; side = 1;
     }
-    if (circleVsCollider(s.x - c * fx, s.z - c * fz, r, collider) && hitPen > pen) {
+    if (circleVsCollider(s.x + rear * fx, s.z + rear * fz, r, collider) && hitPen > pen) {
         pen = hitPen; nx = hitNx; nz = hitNz; side = -1;
     }
     hitNx = nx; hitNz = nz; hitSide = side;
@@ -191,7 +192,7 @@ function carVsCollider(s: VehicleState, p: VehicleParams, fx: number, fz: number
 }
 
 function queryCar(s: VehicleState, p: VehicleParams, world: SimWorld): number {
-    const extent = p.colliderOffset + p.colliderRadius + QUERY_MARGIN;
+    const extent = hullReach(p) + QUERY_MARGIN;
     return world.grid.query(s.x - extent, s.z - extent, s.x + extent, s.z + extent, world.queryBuffer);
 }
 
@@ -221,7 +222,7 @@ export function gatherNear(car: SimCar, world: SimWorld): void {
     }
     const speed = Math.abs(s.vx) + Math.abs(s.vz);
     const reach = speed * DT + 1;
-    const extent = p.colliderOffset + p.colliderRadius + QUERY_MARGIN + reach;
+    const extent = hullReach(p) + QUERY_MARGIN + reach;
     const count = world.grid.query(s.x - extent, s.z - extent, s.x + extent, s.z + extent, rig.near);
     // Too crowded for the list: every step asks the grid itself
     if (count < NEAR_MAX) {
@@ -311,7 +312,7 @@ function resolveColliders(s: VehicleState, p: VehicleParams, world: SimWorld, ca
         if (car) {
             car.rig.shoved = true;
             car.state.wallTicks = 0;
-            const lever = hitSide * p.colliderOffset;
+            const lever = p.bodyShift + hitSide * p.colliderOffset;
             applyWallImpulse(car, lever * fx - nx * p.colliderRadius, lever * fz - nz * p.colliderRadius, nx, nz);
         }
     }
@@ -322,12 +323,12 @@ function resolveColliders(s: VehicleState, p: VehicleParams, world: SimWorld, ca
 function resolveBorder(car: SimCar, world: SimWorld): void {
     const s = car.state, p = car.params;
     const r = p.colliderRadius, border = world.border;
-    const extent = p.colliderOffset + r;
+    const extent = hullReach(p);
     if (s.x + extent <= border.maxX && s.x - extent >= border.minX && s.z + extent <= border.maxZ && s.z - extent >= border.minZ) return;
     const fx = Math.sin(s.yaw), fz = Math.cos(s.yaw);
     for (let side = 1; side >= -1; side -= 2) {
         for (let plane = 0; plane < 4; plane++) {
-            const lever = side * p.colliderOffset;
+            const lever = p.bodyShift + side * p.colliderOffset;
             const cx = s.x + lever * fx, cz = s.z + lever * fz;
             let pen = 0, nx = 0, nz = 0;
             if (plane === 0) { pen = cx + r - border.maxX; nx = -1; }

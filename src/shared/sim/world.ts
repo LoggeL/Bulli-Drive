@@ -11,8 +11,9 @@ import { finishTick, stepBoostPads } from './gameplay.js';
 import { applyModifiers } from './modifiers.js';
 import { updateDrafts } from './slipstream.js';
 import { probeAfterMove } from './suspension.js';
-import { resetStepEvents, type SimCar, type VehicleState } from './types.js';
+import { resetStepEvents, ROAD_NONE, ROAD_UNKNOWN, type SimCar, type VehicleState } from './types.js';
 import { beginTick, endTick, reportWheels, resetVehicle, substep } from './vehicle.js';
+import { hullReach } from './vehicleClasses.js';
 
 const CONTACT_ITERATIONS = 2;
 // Two cars this much farther apart than they reach do not meet in a tick:
@@ -20,6 +21,8 @@ const CONTACT_ITERATIONS = 2;
 const PAIR_MARGIN = 12;
 // Teleport / reconciliation rewind threshold (max single-tick step at V_SAFE is 1.5 m)
 const REWIND_DIST_SQ = 2.5 * 2.5;
+// Cells of the grid in which the road under a car is looked up (m)
+const ROAD_CELL = 4;
 
 // Insertion sort by id with < (not localeCompare, which depends on the
 // locale). In place and allocation-free; already sorted lists cost O(n).
@@ -44,7 +47,7 @@ function findPairs(cars: readonly SimCar[]): void {
         const a = cars[i].state, pa = cars[i].params;
         for (let j = i + 1; j < cars.length; j++) {
             const b = cars[j].state, pb = cars[j].params;
-            const reach = pa.colliderOffset + pa.colliderRadius + pb.colliderOffset + pb.colliderRadius + PAIR_MARGIN;
+            const reach = hullReach(pa) + hullReach(pb) + PAIR_MARGIN;
             const dx = a.x - b.x, dz = a.z - b.z;
             if (!(dx * dx + dz * dz < reach * reach)) continue;
             pairs[used++] = i;
@@ -122,9 +125,22 @@ export function stepWorld(cars: SimCar[], world: SimWorld): void {
         finishTick(car);
         if (!stateIsFinite(car.state)) recoverCar(car, world);
         reportWheels(car, world);
+        noteRoad(car, world);
         car.lastTickX = car.state.x;
         car.lastTickZ = car.state.z;
     }
+}
+
+// Which road the car is on, looked up only when it comes into another cell of
+// a coarse grid: a few times a second at any speed
+function noteRoad(car: SimCar, world: SimWorld): void {
+    if (!world.roadUnder) return;
+    const s = car.state;
+    if (car.lastRoad !== ROAD_UNKNOWN && Math.floor(s.x / ROAD_CELL) === Math.floor(car.lastTickX / ROAD_CELL)
+        && Math.floor(s.z / ROAD_CELL) === Math.floor(car.lastTickZ / ROAD_CELL)) return;
+    const road = world.roadUnder(s.x, s.z, car.lastRoad);
+    if (road >= 0) car.lastRoad = road;
+    else if (car.lastRoad === ROAD_UNKNOWN) car.lastRoad = ROAD_NONE;
 }
 
 // A kinematic car goes on along its velocity

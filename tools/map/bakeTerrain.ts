@@ -35,7 +35,7 @@ import { baseSample, regionSurface, smoothstep, type BaseTerrain, type KeepWeigh
 
 // Bumped whenever the bake's algorithm changes its output; part of the
 // sourceHash, so a stale terrain.bhf is detected
-export const BAKE_VERSION = 4;
+export const BAKE_VERSION = 6;
 
 // Natural ground below the water line by more than this is sea floor
 const WATER_SURFACE_DEPTH = 0.05;
@@ -441,6 +441,11 @@ export const RAMP_APPROACH_PAD = 10;
 export const RAMP_PAD_MARGIN = 3;
 export const PAD_EMBANKMENT_RUN = 1.2;
 export const RAMP_EMBANKMENT_RUN = 1.5;
+// Behind the pad the ground leads up to it over this many m, fading out over
+// RAMP_RUN_UP_SIDE m beside it. On its own the pad ended in an edge of up to
+// 43 % that threw a car off line right before the ramp
+export const RAMP_RUN_UP = 24;
+export const RAMP_RUN_UP_SIDE = 6;
 
 // Smooth fill-retention weight (0..1) beside a road's flat zone: 1 near the road, 0 beyond FILL_ROAD_FAR
 function roadFillKeep(net: RoadNetwork, x: number, z: number): number {
@@ -560,9 +565,15 @@ function bakeStructurePads(
         };
         if (boxInsideAnyArea(net, box)) continue;
         // On a road, yieldToExisting preserves the road's own flat zone without conflicts;
-        // off-road, the entire ramp + 10 m approach flattens cleanly to ramp center height
-        const targetY = shaper.padTargetY(box, RAMP_PAD_MARGIN, shaper.sampleShaped(jump.x, jump.z));
-        shaper.addPad(box, targetY, RAMP_PAD_MARGIN, RAMP_EMBANKMENT_RUN, true);
+        // off-road, the entire ramp + 10 m approach flattens cleanly to ramp center height,
+        // or to the road's where the approach starts on one
+        const rear = jump.length / 2 + RAMP_APPROACH_PAD + RAMP_PAD_MARGIN;
+        const rx = jump.x - ux * rear, rz = jump.z - uz * rear;
+        const preferredY = shaper.flatY(rx, rz) ?? shaper.sampleShaped(jump.x, jump.z);
+        const targetY = shaper.padTargetY(box, RAMP_PAD_MARGIN, preferredY);
+        // First: it looks for a road on the way, and the pad is a flat zone too
+        shaper.addRunUp(rx, rz, ux, uz, targetY, jump.width / 2 + RAMP_PAD_MARGIN, RAMP_RUN_UP, RAMP_RUN_UP_SIDE);
+        shaper.addPad(box, targetY, RAMP_PAD_MARGIN, RAMP_EMBANKMENT_RUN, true, true);
     }
 }
 

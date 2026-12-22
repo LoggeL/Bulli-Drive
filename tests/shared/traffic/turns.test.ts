@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { mapFor } from '../../../src/server/maps.js';
-import { CAR_CLASS_IDS, createVehicleParams } from '../../../src/shared/sim/vehicleClasses.js';
+import { CAR_CLASS_IDS, createVehicleParams, hullReach } from '../../../src/shared/sim/vehicleClasses.js';
 import type { CarClassId, SimCar } from '../../../src/shared/sim/types.js';
 import { buildLaneGraph, colliderDistance, HULL_ROOM, type Lane, type LaneGraph } from '../../../src/shared/traffic/laneGraph.js';
 import type { SimWorld } from '../../../src/shared/world/colliders.js';
@@ -11,15 +11,15 @@ import { crossing, curveOf, flatWorld, graphOf, laneOf, MAPS, TrafficSim } from 
 
 /** Metres between the car's hull (its two circles) and the nearest collider, at most 4. */
 function roomAround(car: SimCar, world: SimWorld): number {
-    const { x, z, yaw } = car.state, { colliderOffset, colliderRadius } = car.params;
-    const reach = colliderOffset + colliderRadius + 4, ground = world.groundHeight(x, z);
+    const { x, z, yaw } = car.state, { bodyShift, colliderOffset, colliderRadius } = car.params;
+    const reach = hullReach(car.params) + 4, ground = world.groundHeight(x, z);
     const count = world.grid.query(x - reach, z - reach, x + reach, z + reach, world.queryBuffer);
     let room = 4;
     for (let i = 0; i < count; i++) {
         const c = world.colliders[world.queryBuffer[i]];
         // Flat on the ground, or a bridge above the car
         if (c.base + c.top < ground + 0.25 || c.base > ground + 2.5) continue;
-        for (const end of [-colliderOffset, colliderOffset]) {
+        for (const end of [bodyShift - colliderOffset, bodyShift + colliderOffset]) {
             room = Math.min(room, colliderDistance(c, x + end * Math.sin(yaw), z + end * Math.cos(yaw)) - colliderRadius);
         }
     }
@@ -50,8 +50,7 @@ describe.each(MAPS)('every turn of %s', id => {
         // A graph of its own, without waiting at lights and stop signs
         const graph = buildLaneGraph(map.net, world);
         for (const lane of graph.lanes) lane.control = 'free';
-        const widest = CAR_CLASS_IDS.reduce((a, b) => (createVehicleParams(b).colliderRadius + createVehicleParams(b).colliderOffset
-            > createVehicleParams(a).colliderRadius + createVehicleParams(a).colliderOffset ? b : a));
+        const widest = CAR_CLASS_IDS.reduce((a, b) => (hullReach(createVehicleParams(b)) > hullReach(createVehicleParams(a)) ? b : a));
         const bad: string[] = [];
         let turns = 0;
         for (const from of graph.lanes) {

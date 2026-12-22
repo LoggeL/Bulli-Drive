@@ -1,8 +1,8 @@
 {
   "mapId": "alpen-pass",
   "mapVersion": 1,
-  "bakeVersion": 4,
-  "sourceHash": "8defdd2313d225f0852978e55f474a3c",
+  "bakeVersion": 6,
+  "sourceHash": "8defdd2315d225f0852978e55f474cb2",
   "grid": {
     "cols": 801,
     "rows": 801,
@@ -17,12 +17,12 @@
   "files": {
     "terrain": {
       "path": "terrain.bhf",
-      "hash": "b258b93c73298b3b",
+      "hash": "45381a7b72fb8d98",
       "bytes": 1964867,
-      "gzipBytes": 207181,
-      "brotliBytes": 173838,
+      "gzipBytes": 207178,
+      "brotliBytes": 173865,
       "layers": {
-        "heights": 169441,
+        "heights": 169484,
         "surface": 4247,
         "zones": 54
       }

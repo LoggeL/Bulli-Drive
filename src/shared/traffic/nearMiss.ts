@@ -25,10 +25,10 @@ export function carGap(a: Readonly<SimCar>, b: Readonly<SimCar>): number {
     const sa = a.state, sb = b.state;
     let best = Infinity;
     for (let i = -1; i <= 1; i += 2) {
-        const oa = i * a.params.colliderOffset;
+        const oa = a.params.bodyShift + i * a.params.colliderOffset;
         const ax = sa.x + Math.sin(sa.yaw) * oa, az = sa.z + Math.cos(sa.yaw) * oa;
         for (let j = -1; j <= 1; j += 2) {
-            const ob = j * b.params.colliderOffset;
+            const ob = b.params.bodyShift + j * b.params.colliderOffset;
             const dx = sb.x + Math.sin(sb.yaw) * ob - ax, dz = sb.z + Math.cos(sb.yaw) * ob - az;
             best = Math.min(best, Math.sqrt(dx * dx + dz * dz));
         }

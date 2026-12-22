@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { mulberry32 } from '../../../src/shared/math/rng.js';
 import { forwardSpeed } from '../../../src/shared/race/pursuit.js';
 import type { SimCar } from '../../../src/shared/sim/types.js';
-import { CAR_CLASS_IDS } from '../../../src/shared/sim/vehicleClasses.js';
+import { CAR_CLASS_IDS, frontReach } from '../../../src/shared/sim/vehicleClasses.js';
 import { chooseNext } from '../../../src/shared/traffic/driver.js';
 import type { Lane } from '../../../src/shared/traffic/laneGraph.js';
 import { carGap } from '../../../src/shared/traffic/nearMiss.js';
@@ -370,7 +370,7 @@ describe('at a junction', () => {
             sim.step(15 * 60, () => {
                 fastest = Math.max(fastest, forwardSpeed(car.state));
                 if (driver.route[0] === short.index && forwardSpeed(car.state) < 0.3) {
-                    front = Math.max(front, driver.station + car.params.colliderOffset + car.params.colliderRadius - short.stopAt);
+                    front = Math.max(front, driver.station + frontReach(car.params) - short.stopAt);
                 }
             });
             expect(fastest).toBeGreaterThan(12);

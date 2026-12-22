@@ -105,9 +105,11 @@ function onLine(track: typeof HILL_SPRINT, s: number, back = false): { x: number
     return { x: p.x, z: p.z, yaw: back ? Math.atan2(-p.tx, -p.tz) : Math.atan2(p.tx, p.tz) };
 }
 
-// 20 m before the Ridge Climb's finish gate on its racing line, facing along it
+// 12 m before the Ridge Climb's finish gate on its racing line, facing along
+// it: the finish ramp ends 27 m before the gate, and finishAll puts cars up
+// to 10 m further back
 const FINISH_S = createCourse(HILL_SPRINT, racingLine(HILL_SPRINT)).gateS.at(-1)!;
-const BEFORE_FINISH = onLine(HILL_SPRINT, FINISH_S - 20);
+const BEFORE_FINISH = onLine(HILL_SPRINT, FINISH_S - 12);
 
 /**
  * E2E placement of the players' cars just before the finish, full throttle
@@ -463,10 +465,12 @@ describe('finish, DNF and results', () => {
         const a = human('A');
         const S = startRace([a]);
         a.transport.clear();
-        tickUntil(() => room.tick === S + 10 * RACE_STATUS_EVERY - 1, S + 10 * RACE_STATUS_EVERY);
+        // 8 s: the last bot starts 21 m behind the pole and has to brake and
+        // steer round the player, who never pulls away
+        tickUntil(() => room.tick === S + 40 * RACE_STATUS_EVERY - 1, S + 40 * RACE_STATUS_EVERY);
         const status = a.transport.of('raceStatus');
         expect(status.map(m => m.tick % RACE_STATUS_EVERY)).toEqual(status.map(() => 0));
-        expect(status.length).toBeGreaterThanOrEqual(9);
+        expect(status.length).toBeGreaterThanOrEqual(39);
         const last = status.at(-1)!;
         expect(last.order.map(e => e.id)).toEqual(room.standings().map(r => r.id));
         // The player stood at the pole: every bot drove past

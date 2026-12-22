@@ -58,7 +58,7 @@
 }
 
 /* ==========================================================================
-   WHERE THE HUD SITS (docs/sim-v3-design.md 5.8)
+   WHERE THE HUD SITS (docs/sim-v3-design.md 5.9)
    One order on every screen. The middle of the picture, the road up to its
    vanishing point, stays free:
      top left       the radar
