@@ -6,7 +6,7 @@ import { setupMobileControls } from './controls/mobile.js';
 import { spawnDamageSmoke } from './effects/particles.js';
 import { updateCarEffects } from './effects/carEffects.js';
 import { updateResetControl, showInteractionPrompt, updatePowerupsUI, updateSpeedometer, updateHealthBar, updateDriveHud } from './ui/hud.js';
-import { updateEngineSound } from './effects/sounds.js';
+import { updateCarAudio } from './effects/carAudio.js';
 import { checkCoinCollection, animateCoins } from './world/coins.js';
 import { animatePowerups } from './world/powerups.js';
 import { updateProjectiles } from './world/projectiles.js';
@@ -211,13 +211,7 @@ function animate(frameTime: number): void {
         pollLocalHornForDiscovery();
         state.bulli.update(dt);
 
-        const isAccelerating = Math.abs(state.inputs.throttle) > 0.02;
-        const turboActive = state.bulli.powerups.speed.active;
         const vehicle: LocalVehicle | undefined = state.bulli.vehicle;
-        const airborne = (vehicle?.airHeight ?? 0) > 0.3;
-        const boostActive = (turboActive || !!vehicle?.car.state.boosting) && !airborne;
-        updateEngineSound(state.bulli.speed, isAccelerating, boostActive, vehicle?.airHeight ?? 0);
-
         const carPos = state.bulli.group.position;
         if (vehicle) updateRaceCamera(chaseCamera, dt, vehicle, showroom?.busy ? chaseView : state.camera);
 
@@ -269,6 +263,7 @@ function animate(frameTime: number): void {
 
     raceClient.frame(dt, performance.now(), time);
     updateCarEffects(dt);
+    updateCarAudio(dt);
     updateMinimap(frameTime);
 
     const drawNow = (E2E_DRAW_INTERVAL_MS === 0 || frameTime - lastDrawAt >= E2E_DRAW_INTERVAL_MS)

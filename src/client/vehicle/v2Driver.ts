@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { cycleCamera } from '../camera/cameraInput.js';
 import { kickActiveChaseCamera } from '../camera/ChaseCamera.js';
 import type { Bulli } from '../entities/Bulli.js';
-import { playBoostPadSound, playCollisionSound, playDriftKickSound, updateSurfaceSound } from '../effects/sounds.js';
+import { playCarEvents } from '../effects/carAudio.js';
+import { playBoostPadSound, playDriftKickSound } from '../effects/sounds.js';
 import { spawnBoostPadBurst, spawnDriftSparks, spawnParticles } from '../effects/particles.js';
 import { CarEffects, impactSparks, type EffectCar } from '../effects/tyreEffects.js';
 import { gameHooks } from '../game/hooks.js';
@@ -24,9 +25,8 @@ import { currentSimWorld } from './simWorldClient.js';
 // (net/netDriver.ts), which also sends the inputs.
 
 // Wall hits harder than these (m/s) play a sound / throw sparks (section 7.3)
-const WALL_SOUND_FROM = 7.5;
 const WALL_SPARKS_FROM = 4;
-const CAR_SOUND_FROM = 3;
+const CAR_SPARKS_FROM = 3;
 
 const pad = createPadState();
 let touchUiQuery: MediaQueryList | null = null;
@@ -183,7 +183,7 @@ function updateOwnEffects(car: Bulli, vehicle: LocalVehicle, dt: number): void {
                 z + fz * along - fx * wallAt.side, s.vx, s.vz, 0, world);
         }
     }
-    if (ev.carImpact > CAR_SOUND_FROM) {
+    if (ev.carImpact > CAR_SPARKS_FROM) {
         // At the side of the car it hit
         nearest.distance = 8;
         forEachRemoteCar(other => {
@@ -212,11 +212,12 @@ function playEventEffects(vehicle: LocalVehicle): void {
     const ev = vehicle.events;
     const s = vehicle.car.state;
     const fx = Math.sin(s.yaw), fz = Math.cos(s.yaw);
-    const forwardSpeed = vehicle.forwardSpeed;
 
-    if (ev.wallImpact > WALL_SOUND_FROM) playCollisionSound(ev.wallImpact / 30);
-    if (ev.carImpact > CAR_SOUND_FROM) playCollisionSound(Math.min(1, ev.carImpact / 15));
-    if (ev.landedImpact > 10) kickActiveChaseCamera(Math.min(0.14, ev.landedImpact * 0.008));
+    playCarEvents(vehicle);
+    // The camera feels hits and hard landings
+    const blow = Math.max(ev.wallImpact, ev.carImpact);
+    if (blow > 2) kickActiveChaseCamera(Math.min(0.14, blow * 0.009));
+    if (ev.landedImpact > 3) kickActiveChaseCamera(Math.min(0.14, ev.landedImpact * 0.012));
     if (ev.boostStarted) {
         kickActiveChaseCamera(0.06, 2.5);
     }
@@ -237,6 +238,4 @@ function playEventEffects(vehicle: LocalVehicle): void {
     if (vehicle.hintChanged && vehicle.resetHint) {
         showInteractionPrompt(inputManager.touchUi ? 'HOLD RESET BUTTON' : 'HOLD R TO RESET');
     }
-
-    updateSurfaceSound(ev.surface, forwardSpeed, vehicle.slipAngle, s.grounded);
 }

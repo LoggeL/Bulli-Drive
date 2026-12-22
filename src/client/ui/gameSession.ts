@@ -5,7 +5,8 @@ import { state } from '../state.js';
 import { Bulli, type CarType } from '../entities/Bulli.js';
 import { sendToServer } from '../network/socket.js';
 import { markPlayerReady } from '../network/websocket.js';
-import { initSounds, startEngineSound } from '../effects/sounds.js';
+import { initSounds } from '../effects/sounds.js';
+import { prepareCarSounds } from '../effects/carAudio.js';
 import { assistProfileForDevice, type LocalVehicle } from '../vehicle/LocalVehicle.js';
 import { chaseHeading, type ChaseCamera, type ChaseTarget } from '../camera/ChaseCamera.js';
 import { roughness } from '../vehicle/groundFeel.js';
@@ -61,9 +62,9 @@ export function repaintLocalCar(paint: PaintId, showroom: ShowroomCamera | null)
 /** Handles DRIVE from the Main Menu: sounds, assets, map+mode switch, ready, camera transition. */
 export async function startFromMenu(choice: MenuChoice, showroom: ShowroomCamera | null): Promise<void> {
     if (state.audioCtx?.state === 'suspended') await state.audioCtx.resume();
-    // Sounds decode while the last textures and car models finish streaming
-    await Promise.all([initSounds(), waitForGameAssets()]);
-    startEngineSound();
+    // The engine's sound is computed while the last textures and car models finish streaming
+    initSounds();
+    await Promise.all([prepareCarSounds(choice.car as CarType), waitForGameAssets()]);
 
     state.myName = choice.name;
     sendToServer({ type: 'rename', name: choice.name });
