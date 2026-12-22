@@ -141,7 +141,7 @@ Eine Straße darf zwischen zwei Toren höchstens 60 m vom nächsten Tor wegführ
 
 Die Wertung ist davon nicht berührt, sie kennt den Wegweiser nicht.
 
-**Meldungen.** Endet ein Versuch ohne Ergebnis, nennt eine kurze Karte den Grund: „Left the zone“, „Left the route“, „Time's up“ oder „Ended by the reset“. Eine Karte ohne Stern sagt zuerst, woran es lag („First star at 90 km/h“, „Rough landing“, „Slide through the bends“). Mit neuem Stern steht dort die nächste Freischaltung, wenn sie höchstens 3 Sterne entfernt ist („2 more stars: Surfboard“). Quer auf dem Handy ist nur Platz für eine Zeile neben dem Namen: Dort steht der erste Teil anstelle der Art, die schon das Symbol zeigt.
+**Meldungen.** Endet ein Versuch ohne Ergebnis, nennt eine kurze Karte den Grund: „Left the zone“, „Left the route“, „Time's up“ oder „Ended by the reset“. Eine Karte ohne Stern sagt zuerst, woran es lag („First star at 90 km/h“, „Rough landing“, „Slide through the bends“). Mit neuem Stern steht dort die nächste Freischaltung, wenn sie höchstens 3 Sterne entfernt ist („2 more stars: Surfboard“). Auf dem Handy steht nur dieser erste Teil. Quer ist nur Platz für eine Zeile neben dem Namen, dort ersetzt er die Art, die schon das Symbol zeigt.
 
 **Wegweiser.** Eine Zeile nennt Ziel und Entfernung, die zweite, was der nächste Stern verlangt („Average 80 km/h for ★“, später „8 km/h faster for ★★“), und die Freischaltung, falls dieser eine Stern sie bringt. Die Schwellen stehen oben in `target.ts`.
 

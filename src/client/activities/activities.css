@@ -405,6 +405,11 @@
     .activity-card-title {
         font-size: 15px;
     }
+
+    /* The first part says the most, a second line would reach the road */
+    .activity-card-more {
+        display: none;
+    }
 }
 
 /* Where the pill is narrow: phones sideways and below 375 px */
@@ -443,10 +448,6 @@
     /* One line besides the title: what matters most of the note takes the
        place of the kind, which the icon shows. Why an attempt ended stays */
     .activity-card-note,
-    .activity-card-more {
-        display: none;
-    }
-
     .activity-card-eyebrow.plain {
         display: none;
     }
@@ -467,9 +468,7 @@
         width: max(var(--status-width), 210px);
     }
 
-    /* On the smallest wider than the column: the reason needs the room */
     .activity-card {
-        max-width: max(var(--under-width), 236px);
         padding: 4px 9px 4px 6px;
         gap: 7px;
     }
@@ -485,6 +484,13 @@
 
     .activity-card-side {
         padding-left: 0;
+    }
+}
+
+/* The smallest of them: the reason needs the room of the icon */
+@media (orientation: landscape) and (max-height: 520px) and (max-width: 640px) {
+    .activity-card:has(.plain) > .activity-icon {
+        display: none;
     }
 }
 
