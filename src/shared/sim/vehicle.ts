@@ -22,7 +22,7 @@ import { surfaceGrip, surfaceRoll, surfaceYawDamp } from './surfaces.js';
 import { loadSprings, probeSuspension, pushSprings, stopSprings, touchdownSpeed } from './suspension.js';
 import { pushTires, skidOf, wheelsToRig, wheelsToState } from './tire.js';
 import {
-    createStepEvents, createVehicleInput, createVehicleModifiers, createVehicleState, createWheelContacts,
+    createStepEvents, createVehicleInput, createVehicleModifiers, createVehicleState, createWheelContacts, ROAD_UNKNOWN,
     type AssistProfile, type CarClassId, type SimCar, type VehicleParams, type VehicleState
 } from './types.js';
 import { createVehicleParams } from './vehicleClasses.js';
@@ -68,6 +68,7 @@ export function createSimCar(id: string, classId: CarClassId, profile: AssistPro
         contactDw: 0,
         boostPadCooldown: 0,
         lastBoostPadId: '',
+        lastRoad: ROAD_UNKNOWN,
         lastTickX: NaN,
         lastTickZ: NaN
     };
@@ -166,7 +167,7 @@ export function beginTick(car: SimCar, world: SimWorld): void {
     if (s.resetHold === T.RESET_HOLD_TICKS || s.waterTicks >= WATER_RESET_TICKS || s.y < world.fallLimit || wedged) {
         // The player's reset goes back onto the road (in a race world onto
         // the racing line); teleports and respawns call resetVehicle directly
-        if (world.resetPose) world.resetPose(s);
+        if (world.resetPose) world.resetPose(s, car.lastRoad);
         resetVehicle(s, p, world);
         ev.reset = true;
         rig.frozen = true;

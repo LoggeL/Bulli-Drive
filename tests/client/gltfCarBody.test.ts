@@ -97,10 +97,10 @@ describe('the GLB car bodies', () => {
             // Uniform: the height grows by the same factor as the width
             expect(body.size.y / body.size.x, type).toBeCloseTo(MANIFEST.models[type].dimensions.height / MANIFEST.models[type].dimensions.width, 9);
             // The hull: two circles of radius r, c off centre (2r x 2(c + r)).
-            // The body stays within its width, the bumpers at most 0.5 m past its ends
+            // The body stays within its width, its bumpers end where the hull does
             const hull = VEHICLE_CLASSES[type as keyof typeof VEHICLE_CLASSES];
             expect(body.size.x, type).toBeLessThanOrEqual(2 * hull.colliderRadius);
-            expect((body.size.z - 2 * (hull.colliderOffset + hull.colliderRadius)) / 2, type).toBeLessThanOrEqual(0.505);
+            expect(Math.abs(body.size.z / 2 - hull.colliderOffset - hull.colliderRadius), type).toBeLessThan(0.05);
             // The nametag sits on the model's socket
             expect(body.nametagHeight, type).toBeCloseTo(SOCKET_Y * MODEL_SCALE[type], 9);
             car.dispose?.();

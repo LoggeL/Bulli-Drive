@@ -1,7 +1,7 @@
 // The five car classes of the driving simulation and the assist profiles
 // (docs/sim-v3-design.md, 5). Wheelbase, track, wheels and bodies are those
-// of the drawn cars (client/vehicle, at their drawn size); the collision
-// circles are from docs/phase-1a-design.md, 6.1.
+// of the drawn cars (client/vehicle, at their drawn size). The two collision
+// circles end where the bumpers of the drawn car do, front and rear.
 
 import { DEG } from './constants.js';
 import type { AssistProfile, CarClassId, VehicleParams } from './types.js';
@@ -41,7 +41,7 @@ export const VEHICLE_CLASSES: Record<CarClassId, ClassParams> = {
         steerLock: 34 * DEG, steerFalloff: 14,
         suspFreq: 1.35, suspDamping: 0.38, suspTravel: 0.2, antiRollFront: 0.5, antiRollRear: 0.2,
         driftFill: 1.0,
-        colliderRadius: 1.3, colliderOffset: 0.7
+        colliderRadius: 1.3, colliderOffset: 1.16, bodyShift: 0.12
     }),
     // Heavy workhorse: slow to turn, hard to upset, pushes the most
     pickup: carClass({
@@ -56,7 +56,7 @@ export const VEHICLE_CLASSES: Record<CarClassId, ClassParams> = {
         steerLock: 32 * DEG, steerFalloff: 14,
         suspFreq: 1.7, suspDamping: 0.42, suspTravel: 0.19, antiRollFront: 0.5, antiRollRear: 0.2,
         driftFill: 0.9,
-        colliderRadius: 1.4, colliderOffset: 1.1
+        colliderRadius: 1.4, colliderOffset: 1.06, bodyShift: -0.05
     }),
     // Porsche 356: low, stiff and exact, drifts deep
     sport: carClass({
@@ -71,7 +71,7 @@ export const VEHICLE_CLASSES: Record<CarClassId, ClassParams> = {
         steerLock: 33 * DEG, steerFalloff: 16,
         suspFreq: 2.1, suspDamping: 0.5, suspTravel: 0.14, antiRollFront: 0.6, antiRollRear: 0.3,
         driftFill: 1.0,
-        colliderRadius: 1.2, colliderOffset: 1.05
+        colliderRadius: 1.2, colliderOffset: 1.12, bodyShift: -0.03
     }),
     // Light and lively, with a playful tail
     beetle: carClass({
@@ -86,12 +86,12 @@ export const VEHICLE_CLASSES: Record<CarClassId, ClassParams> = {
         steerLock: 36 * DEG, steerFalloff: 14,
         suspFreq: 1.65, suspDamping: 0.42, suspTravel: 0.18, antiRollFront: 0.4, antiRollRear: 0.25,
         driftFill: 1.15,
-        colliderRadius: 1.1, colliderOffset: 0.65
+        colliderRadius: 1.1, colliderOffset: 1.13, bodyShift: 0.05
     }),
     // All-wheel drive Typ 181: long springs, at home off the road
     jeep: carClass({
         mass: 1700, bodyLength: 4.35, bodyWidth: 1.89, bodyHeight: 1.73,
-        cgFront: 0.5, cgHeight: 0.6, yawRadius: 1.35,
+        cgFront: 0.5, cgHeight: 0.54, yawRadius: 1.35,
         wheelbase: 2.76, trackWidth: 1.576, wheelRadius: 0.37,
         drive: 'all', topSpeed: 49, accel: 7.8, gear1: 0.28, gear2: 0.48, gear3: 0.73, gear4: 1.08,
         redline: 5200, gearChange: 9, brakeDecel: 11,
@@ -101,7 +101,7 @@ export const VEHICLE_CLASSES: Record<CarClassId, ClassParams> = {
         steerLock: 34 * DEG, steerFalloff: 14,
         suspFreq: 1.4, suspDamping: 0.42, suspTravel: 0.3, antiRollFront: 0.35, antiRollRear: 0.2,
         driftFill: 0.9,
-        colliderRadius: 1.4, colliderOffset: 0.7
+        colliderRadius: 1.4, colliderOffset: 0.82, bodyShift: -0.14
     })
 };
 
@@ -113,4 +113,14 @@ export function isCarClassId(value: unknown): value is CarClassId {
 export function createVehicleParams(classId: CarClassId, profile: AssistProfile = 'standard'): VehicleParams {
     const values = VEHICLE_CLASSES[classId];
     return { ...values, ...ASSIST_PROFILES[profile], contactMass: values.mass };
+}
+
+/** How far the collision circles reach from the car's position in any direction (m). */
+export function hullReach(p: VehicleParams): number {
+    return Math.abs(p.bodyShift) + p.colliderOffset + p.colliderRadius;
+}
+
+/** How far they reach ahead of it. */
+export function frontReach(p: VehicleParams): number {
+    return p.bodyShift + p.colliderOffset + p.colliderRadius;
 }

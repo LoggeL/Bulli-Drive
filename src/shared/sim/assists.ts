@@ -31,6 +31,10 @@ const STABILITY_FULL = 10;
 const REVERSE_LATERAL = 6;
 // Speed range (m/s) over which the yaw damping fades in
 const DAMP_FROM = 22, DAMP_FULL = 60;
+// Speeds (m/s) over which, and slip angles to come over which, the damping
+// against a swing to the other side fades in while the driver steers against it
+const CATCH_SPEED_FROM = 16, CATCH_SPEED_FULL = 28;
+const CATCH_FROM = 5 * DEG, CATCH_FULL = 12 * DEG;
 // Share of the spin guard left while the handbrake is pulled
 const GUARD_HANDBRAKE = 0.35;
 
@@ -98,8 +102,8 @@ export function aimWheels(rig: Rig, p: VehicleParams, angle: number): void {
 
 /**
  * Yaw acceleration (rad/s²) of the stability assist in a substep: turns the
- * nose back beyond the spin guard angle, damps a growing slide and calms the
- * car at high speed. lateral: acceleration of the car to its left (m/s²),
+ * nose back beyond the spin guard angle, damps a growing slide, helps to catch
+ * one with opposite lock and calms the car at high speed. lateral: acceleration of the car to its left (m/s²),
  * surface: factor of the ground (less on snow and ice).
  */
 export function stabilityYaw(rig: Rig, p: VehicleParams, lateral: number, surface: number): number {
@@ -114,8 +118,18 @@ export function stabilityYaw(rig: Rig, p: VehicleParams, lateral: number, surfac
         yaw += T.K_SPIN * (rig.handbrake ? GUARD_HANDBRAKE : 1) * (beta > 0 ? size - p.spinGuardAngle : p.spinGuardAngle - size);
     }
     // Rate of the slip angle: the path turns with lateral/v, the body with r
+    const rate = lateral / v - r;
     let damp = size > T.BETA_DAMP_FROM && !rig.handbrake ? T.K_BD : 0;
     if (v > DAMP_FROM) damp += T.YAW_DAMP_HIGH * (v < DAMP_FULL ? (v - DAMP_FROM) / (DAMP_FULL - DAMP_FROM) : 1);
-    yaw += damp * (lateral / v - r);
+    if (v > CATCH_SPEED_FROM && !rig.handbrake) {
+        // Drifts of the tight bends stay the driver's own; on a fast road the
+        // slide swings over faster than anyone lets go of the wheel
+        let grow = v < CATCH_SPEED_FULL ? (v - CATCH_SPEED_FROM) / (CATCH_SPEED_FULL - CATCH_SPEED_FROM) : 1;
+        grow *= grow;
+        const ahead = beta - T.CATCH_LEAD * grow * rate;
+        const against = ahead > 0 ? rig.steer : -rig.steer;
+        if (against > 0) damp += T.CATCH_DAMP * grow * against * clamp((Math.abs(ahead) - CATCH_FROM) / (CATCH_FULL - CATCH_FROM), 0, 1);
+    }
+    yaw += damp * rate;
     return yaw * on * surface;
 }

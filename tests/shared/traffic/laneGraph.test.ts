@@ -288,9 +288,10 @@ describe('what a car cannot drive', () => {
             expect(lanes(x, 2.5 + 1.4 + 0.1 + 0.15)).toEqual([false]);
             expect(lanes(x, 2.5 + 1.4 + 0.1 + 0.25)).toEqual([true, false]);
         }
-        // Behind the end of the road (x = 600), where the nose still gets to
-        expect(lanes(600 + 1.1 + 1.4 + 0.1 + 0.15, 2.5)).toEqual([false]);
-        expect(lanes(600 + 1.1 + 1.4 + 0.1 + 0.25, 2.5)).toEqual([true, false]);
+        // Behind the end of the road (x = 600), where the longest nose, the
+        // Bulli's of 2.58 m, still gets to
+        expect(lanes(600 + 2.58 + 0.1 + 0.15, 2.5)).toEqual([false]);
+        expect(lanes(600 + 2.58 + 0.1 + 0.25, 2.5)).toEqual([true, false]);
     });
 
     it('leaves out the lane over a ramp, also a low one', () => {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { MEGA_SCALE } from '../../../src/shared/constants.js';
 import { DT, GHOST_EXIT_TICKS, V_SAFE } from '../../../src/shared/sim/constants.js';
-import { createFlatWorld } from '../../../src/shared/sim/scenarios.js';
+import { createFlatWorld, createGroundWorld } from '../../../src/shared/sim/scenarios.js';
 import type { CarClassId, SimCar } from '../../../src/shared/sim/types.js';
 import { CAR_CLASS_IDS } from '../../../src/shared/sim/vehicleClasses.js';
 import { stepVehicle } from '../../../src/shared/sim/world.js';
@@ -12,8 +12,8 @@ import { axesOf, DEG, drive, launch, spawnCar, speedOf } from './helpers.js';
 
 function circleCentres(car: SimCar): [number, number][] {
     const { x, z, yaw } = car.state;
-    const c = car.params.colliderOffset;
-    return [[x + c * Math.sin(yaw), z + c * Math.cos(yaw)], [x - c * Math.sin(yaw), z - c * Math.cos(yaw)]];
+    const { bodyShift, colliderOffset } = car.params;
+    return [bodyShift + colliderOffset, bodyShift - colliderOffset].map(at => [x + at * Math.sin(yaw), z + at * Math.cos(yaw)]);
 }
 
 describe('v2 wall response', () => {
@@ -75,13 +75,33 @@ describe('v2 wall response', () => {
         // (overshooting slightly away from it) and the car keeps its speed
         expect(car.state.yaw).toBeLessThan(0);
         expect(car.state.yaw).toBeGreaterThan(-10 * DEG);
-        expect(car.state.x).toBeLessThan(3);
+        // Clear of the wall, at which its circles stand at 4.75 - 1.3
+        expect(car.state.x).toBeLessThan(3.25);
         expect(speedOf(car)).toBeGreaterThan(47);
+    });
+
+    it('lets every car get off a wall again with throttle and full lock when it hit it at an angle', () => {
+        const world = createGroundWorld(() => 0, [{ kind: 'box', x: 0, z: 40, hw: 300, hd: 0.5, top: 4 }]);
+        for (const classId of CAR_CLASS_IDS) {
+            // 45° and 25° off the wall's normal
+            for (const angle of [45, 25]) {
+                const car = spawnCar(world, 'a', classId, 0, 25, angle * DEG, 15);
+                let hit = -1, off = -1;
+                drive(car, world, 420, () => ({ throttle: 255, steer: hit < 0 ? 0 : 127 }), tick => {
+                    if (hit < 0 && car.events.wallImpact > 1) hit = tick;
+                    // Along the wall, or away from it, and no longer at it
+                    if (hit >= 0 && off < 0 && car.state.wallTicks > 20 && speedOf(car) > 6) off = tick;
+                });
+                expect(hit, `${classId} at ${angle}°`).toBeGreaterThanOrEqual(0);
+                expect(off, `${classId} at ${angle}°`).toBeGreaterThan(hit);
+                expect(off - hit, `${classId} at ${angle}°`).toBeLessThan(4 * 60);
+            }
+        }
     });
 
     it('keeps the car inside the world border', () => {
         const world = createFlatWorld();
-        const car = spawnCar(world, 'a', 'sport', 480, 0, Math.PI / 2, 60);
+        const car = spawnCar(world, 'a', 'bulli', 480, 0, Math.PI / 2, 60);
         drive(car, world, 120, { throttle: 255, steer: 30 }, () => {
             for (const [cx, cz] of circleCentres(car)) {
                 expect(Math.abs(cx) + car.params.colliderRadius).toBeLessThanOrEqual(498 + 1e-6);
