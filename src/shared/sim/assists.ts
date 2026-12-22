@@ -9,9 +9,12 @@ import type { Rig } from './rig.js';
 import { innerLoad } from './suspension.js';
 import type { SimCar, VehicleParams } from './types.js';
 
-// Slip angle over which the counter-steer fades in
-const COUNTER_FROM = 3 * DEG;
-const COUNTER_FULL = 9 * DEG;
+// Slip angle of the rear axle over which the counter-steer fades in while
+// the player steers (a corner at the limit is no slide yet), and this share
+// of it with the wheel let go: a car on ice would else stay in a small slide
+const COUNTER_FROM = 5 * DEG;
+const COUNTER_FULL = 11 * DEG;
+const COUNTER_FREE = 0.25;
 // Wheelspin the traction control takes away while a slide runs out
 const TRACTION_CUT = 0.6;
 // Load on the inner wheels (share of their rest load; below 0: how far they
@@ -19,8 +22,9 @@ const TRACTION_CUT = 0.6;
 const TIP_FROM = 0.15;
 const TIP_FULL = -0.35;
 const TIP_STEER = 0.25;
-// Speeds (m/s) from which steering assist and stability assist work
-const STEER_ASSIST_FROM = 5;
+// Speeds (m/s) over which steering assist and stability assist fade in
+const STEER_ASSIST_FROM = 3;
+const STEER_ASSIST_FULL = 6;
 const STABILITY_FROM = 4;
 const STABILITY_FULL = 10;
 // Sideways acceleration (m/s²) the steering asks for at most when reversing
@@ -47,13 +51,17 @@ export function steerWheels(car: SimCar, u: number, w: number): void {
     rig.tractionSlip = p.tractionSlip;
     let target = rig.steer * lock / (1 + speed / p.steerFalloff);
     if (u > STEER_ASSIST_FROM && !rig.airborne) {
-        const beta = Math.abs(Math.atan2(w, u));
-        // Direction the front axle travels in, against the body
+        // Directions the axles travel in, against the body. The rear one is
+        // its tyres' slip: 0 in a slow tight bend, where the car as a whole
+        // moves 10° across its nose without sliding at all
         const travel = Math.atan2(w + rig.front * s.yawRate, u);
-        const slide = clamp((beta - COUNTER_FROM) / (COUNTER_FULL - COUNTER_FROM), 0, 1);
+        const slip = Math.abs(Math.atan2(w + rig.rear * s.yawRate, u));
         // Hands off, the front wheels swing into the direction of travel by
         // themselves, so the car straightens; steering into the corner holds the slide
         const free = 1 - Math.abs(rig.steer);
+        const early = 1 - (1 - COUNTER_FREE) * free;
+        const slide = clamp((slip - COUNTER_FROM * early) / ((COUNTER_FULL - COUNTER_FROM) * early), 0, 1);
+        const asked = target;
         target += (p.counterSteer + (T.SELF_ALIGN - p.counterSteer) * free) * slide * travel;
         rig.tractionSlip *= 1 - TRACTION_CUT * slide * free;
         // On two wheels the steering gives way before the car tips over
@@ -61,6 +69,8 @@ export function steerWheels(car: SimCar, u: number, w: number): void {
         const give = inner < TIP_FROM ? 1 - (1 - TIP_STEER) * (TIP_FROM - inner) / (TIP_FROM - TIP_FULL) : 1;
         const reach = T.STEER_SLIP_MAX * p.slipPeakFront * (give > TIP_STEER ? give : TIP_STEER);
         target = clamp(target, travel - reach, travel + reach);
+        const on = clamp((u - STEER_ASSIST_FROM) / (STEER_ASSIST_FULL - STEER_ASSIST_FROM), 0, 1);
+        target = asked + (target - asked) * on;
     }
     if (u < 0 && !rig.handbrake) {
         // Backwards the steered axle is the rear one: no more than the tyres

@@ -9,6 +9,7 @@ import { CLOCK_BURST_PINGS, TICK_MS } from '../../../src/shared/net/constants.js
 import type { ReconcileResult } from '../../../src/shared/net/prediction.js';
 import { createPose, interpolatePose, type Pose } from '../../../src/shared/net/renderOffset.js';
 import { mulberry32 } from '../../../src/shared/math/rng.js';
+import { NO_ACTIVITIES } from '../../../src/shared/activities/schema.js';
 import type { ClientMessage, RoomKind, ServerMessage } from '../../../src/shared/protocol.js';
 import { createVehicleInput, createVehicleState, type CarClassId, type SimCar, type VehicleInput } from '../../../src/shared/sim/types.js';
 import { createSimCar } from '../../../src/shared/sim/vehicle.js';
@@ -56,8 +57,12 @@ export class Link {
     }
 }
 
+// Without activities: a room record is one more message on the link, which
+// moves the seeded jitter and loss of everything after it
+const QUIET_MAP = { ...mapFor(), activities: NO_ACTIVITIES };
+
 export class TestServer {
-    readonly lobby = new RoomManager(mapFor(), { maxPlayersPerRoom: 32, emptyRoomTtlMs: 60_000 });
+    readonly lobby = new RoomManager(QUIET_MAP, { maxPlayersPerRoom: 32, emptyRoomTtlMs: 60_000 });
     time = 0;
     private nextStep = 0;
 

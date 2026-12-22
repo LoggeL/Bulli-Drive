@@ -1,4 +1,5 @@
 import { GRACE_MS } from '../shared/net/constants.js';
+import { TRAFFIC_CARS } from '../shared/traffic/rules.js';
 
 export const PORT = Number(process.env.PORT) || 8000;
 
@@ -23,6 +24,11 @@ function positiveIntEnv(name: string, fallback: number): number {
     return Number.isInteger(value) && value > 0 ? value : fallback;
 }
 export const MAX_PLAYERS_PER_ROOM = positiveIntEnv('MAX_PLAYERS_PER_ROOM', 32);
+// Traffic cars of a Free Roam room (docs/sim-v3-design.md, 5); 0 switches the
+// traffic off. The e2e and integration servers (E2E=1) count cars and drive
+// alone, so they have none unless they ask for it.
+export const TRAFFIC_CARS_PER_ROOM = process.env.TRAFFIC_CARS === '0' ? 0
+    : positiveIntEnv('TRAFFIC_CARS', process.env.E2E === '1' ? 0 : TRAFFIC_CARS);
 export const MAX_CONNECTIONS = positiveIntEnv('MAX_CONNECTIONS', 160);
 // Sessions including those in their grace time (each keeps a car in its
 // room): a little over the connections, so a reload wave fits (11.7)

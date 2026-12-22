@@ -7,6 +7,9 @@ import { state } from '../state.js';
 import { syncWorldDiscoveries, triggerWorldDiscoveryFx } from '../map/worldBridge.js';
 import { setMinimapDiscoveries } from './minimap.js';
 import { closeOpenDialog, dialogOpen } from './menu/settingsDialog.js';
+import { hasActivities, renderActivities } from '../activities/codexView.js';
+import { activitySession, onActivitySession } from '../activities/session.js';
+import { activityStore } from '../activities/store.js';
 import { discoveryTracker, type DiscoveryProgress, type DiscoveryTracker } from './discoveryTracker.js';
 
 // Discovery Codex modal (<dialog id="codex-dialog">), HUD counter pill,
@@ -44,12 +47,15 @@ const TOAST_MS = 5200;
 let trackerRef: DiscoveryTracker = discoveryTracker;
 let activeMapId: MapId | null = null;
 let activeFilter: 'all' | DiscoveryAlloy = 'all';
+// The page last looked at, null before the first time: then Free Roam opens the activities
+let activeTab: 'discoveries' | 'activities' | null = null;
 let initialized = false;
 let keydownHandler: ((event: KeyboardEvent) => void) | null = null;
 let toastTimer = 0;
 let toastRaf = 0;
 const toastQueue: ToastPayload[] = [];
 let toastVisible = false;
+let unsubscribe: Array<() => void> = [];
 let onProgressChanged: (() => void) | null = null;
 
 function dialogEl(): HTMLDialogElement | null {
@@ -121,11 +127,41 @@ export function syncDiscoveryUi(): void {
     onProgressChanged?.();
 }
 
+/** The page to show: only the one there is when the map has just one of them. */
+function currentTab(): 'discoveries' | 'activities' {
+    if (!hasActivities()) return 'discoveries';
+    if (trackerRef.getDefinitions().length === 0) return 'activities';
+    return activeTab ?? (activitySession.on ? 'activities' : 'discoveries');
+}
+
+function renderTabs(tab: 'discoveries' | 'activities'): void {
+    const tabs = document.getElementById('codex-tabs');
+    if (!tabs) return;
+    tabs.hidden = !hasActivities() || trackerRef.getDefinitions().length === 0;
+    for (const button of tabs.querySelectorAll<HTMLElement>('.codex-tab')) {
+        button.setAttribute('aria-selected', String(button.dataset.tab === tab));
+    }
+    document.getElementById('codex-list')?.classList.toggle('activities', tab === 'activities');
+}
+
 function renderCodex(): void {
     const scrollHost = dialogEl()?.querySelector<HTMLElement>('.codex-body') ?? null;
     const prevScrollTop = scrollHost?.scrollTop ?? 0;
 
     const mapId = trackerRef.getMapId();
+    const tab = currentTab();
+    renderTabs(tab);
+    if (tab === 'activities') {
+        const list = document.getElementById('codex-list');
+        if (list) {
+            renderActivities({
+                list, subtitle: document.getElementById('codex-map-subtitle'), fill: document.getElementById('codex-progress-fill'),
+                filters: document.getElementById('codex-filters'), rerender: renderCodex
+            });
+        }
+        if (scrollHost) scrollHost.scrollTop = prevScrollTop;
+        return;
+    }
     const desc = mapDescriptor(mapId);
     const defs = trackerRef.getDefinitions();
     const found = trackerRef.getFoundIds();
@@ -366,6 +402,17 @@ export function initCodex(tracker: DiscoveryTracker = discoveryTracker): void {
         });
     }
 
+    for (const button of document.querySelectorAll<HTMLElement>('#codex-tabs .codex-tab')) {
+        button.addEventListener('click', () => {
+            activeTab = button.dataset.tab === 'activities' ? 'activities' : 'discoveries';
+            renderCodex();
+            const body = dialogEl()?.querySelector('.codex-body');
+            if (body) body.scrollTop = 0;
+        });
+    }
+    const refresh = () => { if (dialogEl()?.open && currentTab() === 'activities') renderCodex(); };
+    unsubscribe = [onActivitySession(refresh), activityStore.onChange(refresh)];
+
     document.getElementById('codex-chip')?.addEventListener('click', event => {
         (event.currentTarget as HTMLButtonElement).blur();
         toggleCodex();
@@ -385,7 +432,7 @@ export function initCodex(tracker: DiscoveryTracker = discoveryTracker): void {
             return;
         }
         if (state.isModalOpen || dialogOpen()) return;
-        if (trackerRef.getDefinitions().length === 0) return;
+        if (trackerRef.getDefinitions().length === 0 && !hasActivities()) return;
         event.preventDefault();
         openCodex();
     };
@@ -408,7 +455,10 @@ export function disposeCodex(): void {
         window.removeEventListener('keydown', keydownHandler);
         keydownHandler = null;
     }
+    for (const stop of unsubscribe) stop();
+    unsubscribe = [];
     activeMapId = null;
     activeFilter = 'all';
+    activeTab = null;
     initialized = false;
 }

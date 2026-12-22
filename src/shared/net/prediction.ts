@@ -15,9 +15,10 @@ import {
 } from '../sim/types.js';
 import { createSimCar, spawnVehicle } from '../sim/vehicle.js';
 import { stepWorld } from '../sim/world.js';
+import { ignoreBoostPads } from '../traffic/placing.js';
 import type { SimWorld } from '../world/colliders.js';
 import {
-    CAR_IDLE, CAR_LAGGY, CAR_RACE_GHOST, decodeRemoteState, flagsToMods, INPUT_FROZEN, INPUT_HIDDEN,
+    CAR_IDLE, CAR_LAGGY, CAR_RACE_GHOST, CAR_TRAFFIC, decodeRemoteState, flagsToMods, INPUT_FROZEN, INPUT_HIDDEN,
     type CompactCar, type Snapshot
 } from './codec.js';
 import {
@@ -221,6 +222,7 @@ export class Prediction {
         for (const remote of this.remotes.values()) {
             if (remote.tick !== t - 1) continue;
             this.prepareRemote(remote, t);
+            if (remote.flags & CAR_TRAFFIC) ignoreBoostPads(remote.car, this.world);
             cars.push(remote.car);
         }
         if (this.ghostFloor) for (const c of cars) this.ghostFloor(t, c);

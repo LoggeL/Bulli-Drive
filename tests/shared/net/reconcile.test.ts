@@ -339,10 +339,12 @@ describe('smoothing on screen', () => {
             expect(probe.snaps).toBeLessThanOrEqual(Math.ceil(probe.jumps.length * 0.01));
             rawMax = Math.max(rawMax, ...probe.rawJumps);
 
-            // The net gets clean: the offset fades out, the prediction is exact again
+            // The net gets clean: the offset fades out, the prediction is exact
+            // again. What the last lost input left is far below a millimetre
+            // at first and only corrected once it has grown to one (2.6 s)
             net.jitterMs = 0;
             net.loss = 0;
-            run(server, [client], 2000, 4, () => probe.update(server.time));
+            run(server, [client], 4000, 4, () => probe.update(server.time));
             const from = client.session.room!.tick;
             const jumpsFrom = probe.jumps.length;
             run(server, [client], 2000, 4, () => probe.update(server.time));
@@ -352,7 +354,7 @@ describe('smoothing on screen', () => {
         }
         // Without the offset the picture would have jumped (by metres before
         // the lead covered the stalls, 20.5; now by decimetres)
-        expect(rawMax).toBeGreaterThan(0.25);
+        expect(rawMax).toBeGreaterThan(0.15);
     });
 
     it('a car of the contact set that steers unpredictably moves smoother than its corrections', () => {

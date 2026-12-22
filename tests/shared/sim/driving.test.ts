@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { BTN_HANDBRAKE, DT, SIM_TUNING as T } from '../../../src/shared/sim/constants.js';
 import { createFlatWorld, createGroundWorld } from '../../../src/shared/sim/scenarios.js';
+import { SIM_SURFACE_ICE } from '../../../src/shared/sim/surfaces.js';
 import type { AssistProfile, CarClassId, SimCar, VehicleInput } from '../../../src/shared/sim/types.js';
 import { CAR_CLASS_IDS, VEHICLE_CLASSES } from '../../../src/shared/sim/vehicleClasses.js';
 import { SURFACE } from '../../../src/shared/map/types.js';
@@ -132,6 +133,39 @@ describe('cornering with full keys', () => {
             };
             expect(angle(40), classId).toBeGreaterThan(0.002);
             expect(angle(40), classId).toBeLessThan(0.45 * angle(6));
+        }
+    });
+
+    it('turns the wheels just as far as asked in a slow tight bend, where nothing slides', () => {
+        // On a circle of 9 m the car as a whole moves 10° across its nose
+        // although all tyres roll: no reason to counter-steer. The way it
+        // drives is that of the rolling wheels, tan(δ)/L
+        for (const classId of CAR_CLASS_IDS) {
+            const car = start(classId, 5.5);
+            const { steerLock, steerFalloff, wheelbase } = VEHICLE_CLASSES[classId];
+            let asked = 0;
+            drive(car, world, 180, () => {
+                const u = forwardSpeed(car.state);
+                asked = 90 / 127 * steerLock / (1 + u / steerFalloff);
+                return { steer: 90, throttle: u < 5.5 ? 60 : 0 };
+            });
+            expect(forwardSpeed(car.state), classId).toBeGreaterThan(5);
+            expect(car.state.steerAngle / asked, classId).toBeCloseTo(1, 1);
+            expect(car.state.yawRate / forwardSpeed(car.state) / (Math.tan(asked) / wheelbase), classId).toBeCloseTo(1, 1);
+        }
+    });
+
+    it('comes out of a slide on ice under full throttle with the wheel let go', () => {
+        const ice = { ...createLongWorld(), surfaceAt: () => SIM_SURFACE_ICE };
+        for (const classId of ['sport', 'beetle', 'bulli'] as const) {
+            const car = spawnCar(ice, 'a', classId, 0, 0, 0, 20);
+            drive(car, ice, 180, { throttle: 255, steer: FULL });
+            expect(Math.abs(slipAngle(car.state)), classId).toBeGreaterThan(15 * DEG);
+            // 4 s to get straight, then straight for good
+            drive(car, ice, 240, { throttle: 255 });
+            let beta = 0;
+            drive(car, ice, 300, { throttle: 255 }, () => { beta = Math.max(beta, Math.abs(slipAngle(car.state))); });
+            expect(beta, classId).toBeLessThan(4 * DEG);
         }
     });
 

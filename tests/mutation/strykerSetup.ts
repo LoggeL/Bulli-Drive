@@ -45,7 +45,14 @@ const SKIPPED_TESTS = new Set([
     // longer instrumented). The rules have their own tests on small maps
     // in the same file (tests/shared/map/mapData.test.ts).
     'Bulli Bay > builds the same world twice, and a moved coin or height changes its hash',
-    'Bulli Bay > keeps every building clear of the corridors and areas, in its zone, on level dry ground, apart from the others'
+    'Bulli Bay > keeps every building clear of the corridors and areas, in its zone, on level dry ground, apart from the others',
+    // Thirteen traffic cars for minutes on the real maps (0.2-1.3 s each,
+    // far longer instrumented). The rules of the lanes and the drivers have
+    // their own tests on small networks in tests/shared/traffic.
+    'traffic on the real maps > flows on bulli-bay for 240 s: in lane, apart, never jammed',
+    'traffic on the real maps > flows on alpen-pass for 90 s: in lane, apart, never jammed',
+    'traffic on the real maps > flows on stunt-forge for 60 s: in lane, apart, never jammed',
+    'traffic on the real maps > flows on logge-forge for 90 s: in lane, apart, never jammed'
 ]);
 
 beforeEach(context => {

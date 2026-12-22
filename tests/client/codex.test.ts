@@ -131,13 +131,16 @@ describe('Discovery Codex UI & Toast Banner', () => {
         const body = dialog.querySelector<HTMLElement>('.codex-body')!;
         const head = dialog.querySelector<HTMLElement>('.dialog-head')!;
         const progress = dialog.querySelector<HTMLElement>('.codex-progress-track')!;
+        const tabs = dialog.querySelector<HTMLElement>('#codex-tabs')!;
         const filters = dialog.querySelector<HTMLElement>('#codex-filters')!;
 
         // Header, progress bar, and filter tabs must NOT live inside the scrolling .codex-body
         expect(body.contains(head)).toBe(false);
         expect(body.contains(progress)).toBe(false);
         expect(body.contains(filters)).toBe(false);
-        expect([...dialog.children]).toEqual([head, progress, filters, body]);
+        expect([...dialog.children]).toEqual([head, progress, tabs, filters, body]);
+        // Without activities on this map there is nothing to switch to
+        expect(tabs.hidden).toBe(true);
 
         // Clicking "Track on Radar" preserves scroll position inside .codex-body
         body.scrollTop = 240;
