@@ -24,15 +24,16 @@ export const DAYLIGHT = {
     // sky and loses the street, a game has to show both.
     aperture: [
         [18, 1, 1, 1.25], [10, 1.2, 1.15, 1.5], [5, 1.6, 1.3, 1.8], [2, 2.1, 1.45, 2], [0, 3.1, 1.8, 2.3],
-        [-2, 7.5, 1.8, 2.8], [-4, 21, 1.8, 3.3], [-6, 40, 1.8, 3.6], [-9, 44, 1.8, 3.6]
+        [-2, 7.5, 1.8, 3.8], [-4, 21, 1.8, 6.2], [-6, 40, 1.8, 6.2], [-9, 44, 1.8, 4.3]
     ] as const,
     // White balance: how far the eye goes along with a red sun (0 not at all,
-    // 1 a white wall is white at sunset). The sky keeps its colors.
-    adaptation: 0.42,
+    // 1 a white wall is white at sunset), with the sun high and on the
+    // horizon. The sky keeps its colors.
+    adaptation: { high: 0.42, low: 0.6 },
     // The night: sky radiance overhead and at the horizon, the moon's light
     nightZenith: [0.01, 0.019, 0.044] as Rgb,
     nightHorizon: [0.036, 0.052, 0.085] as Rgb,
-    moon: 0.95,
+    moon: 0.88,
     moonColor: [0.66, 0.79, 1] as Rgb,
     // Where the night takes over from the last light of the sun (degrees)
     nightFrom: -3,
@@ -67,9 +68,13 @@ export function apertureAt(elevation: number): Aperture {
     return { sky: at(1), sun: at(2), shade: at(3) };
 }
 
+/** 0 with the sun well up, 1 once it is on the horizon or below. */
+const lowSun = (elevation: number) => 1 - smooth(0, 14, elevation);
+
 /** Light of the same brightness, its color closer to white by the eye's adaptation. */
-export function adapted(light: Rgb): Rgb {
-    const power = 1 - DAYLIGHT.adaptation;
+export function adapted(light: Rgb, elevation: number): Rgb {
+    const { high, low } = DAYLIGHT.adaptation;
+    const power = 1 - (high + (low - high) * lowSun(elevation));
     const before = luminance(light);
     if (before <= 0) return [0, 0, 0];
     const muted = light.map(c => (c / before) ** power) as Rgb;
@@ -110,12 +115,16 @@ export interface LightStage {
     /** Haze seen away from the sun and into it */
     fog: Rgb;
     fogSun: Rgb;
+    /** How fast it changes from one to the other: exponent on the cosine of the angle to the sun */
+    fogSpread: number;
     /** Light of the sky on level ground (irradiance) */
     ambient: Rgb;
     /** What the ground sends back up (radiance) */
     ground: Rgb;
     /** Weight of the sky's light on the ground (DAYLIGHT.aperture) */
     shade: number;
+    /** How far that light is brought back to white (0..1), see skyShader.ts */
+    neutral: number;
     /** Light on the clouds: from the sun (or moon) and from the sky */
     cloudSun: Rgb;
     cloudSky: Rgb;
@@ -142,7 +151,7 @@ export class LightModel {
         const byMoon = sun.elevation < DAYLIGHT.nightFrom;
         const light: Rgb = byMoon
             ? DAYLIGHT.moonColor.map(c => c * DAYLIGHT.moon * night) as Rgb
-            : adapted(sunLight);
+            : adapted(sunLight, sun.elevation);
         const from = byMoon ? moon : sun;
         return {
             azimuth: from.azimuth, elevation: Math.max(DAYLIGHT.lowestLight, from.elevation), light,
@@ -200,10 +209,18 @@ export class LightStageBuilder {
         table.irradiance = ambient;
 
         // Haze: the sky just above the horizon, a little bluer than there
-        // (the ground's haze is not lit through a hundred kilometers of air)
+        // (the ground's haze is not lit through a hundred kilometers of air).
+        // With a low sun that air turns the whole horizon pink, while the
+        // haze of the next few kilometers has the light of the sky above it
         const low = sampleSkyTable(table, 1.2 * RAD, 1.9), higher = sampleSkyTable(table, 12 * RAD, 1.9);
-        const fog = low.map((c, i) => c * 0.62 + higher[i] * 0.38) as Rgb;
+        const near = 0.62 - 0.3 * lowSun(key.sunElevation);
+        const fog = low.map((c, i) => c * near + higher[i] * (1 - near)) as Rgb;
         const fogSun = sampleSkyTable(table, 1.2 * RAD, 0.12);
+        // Fitted to the table 40 degrees beside the sun: by day a glare
+        // around it, at dusk a glow over half the horizon
+        const beside = sampleSkyTable(table, 1.2 * RAD, 0.7);
+        const share = (luminance(beside) - luminance(fog)) / Math.max(1e-6, luminance(fogSun) - luminance(fog));
+        const fogSpread = Math.min(9, Math.max(1.2, Math.log(Math.min(0.9, Math.max(0.05, share))) / Math.log(Math.cos(0.7))));
 
         const flat = Math.sin(Math.max(0, key.elevation) * RAD);
         const ground = groundAlbedo.map((a, i) => a / Math.PI * (key.light[i] * flat + ambient[i]) * 0.8) as Rgb;
@@ -215,7 +232,7 @@ export class LightStageBuilder {
         const cloudSun = high.map((c, i) => c * highSun + DAYLIGHT.moonColor[i] * DAYLIGHT.moon * 0.3 * key.night) as Rgb;
         const overhead = sampleSkyTable(table, 55 * RAD, 1.6);
         const cloudSky = overhead.map((c, i) => c * 0.75 + luminance(low) * 0.25 + ground[i] * 0.12) as Rgb;
-        return { clock: this.clock, key, table, fog, fogSun, ambient, ground, shade: aperture.shade, cloudSun, cloudSky };
+        return { clock: this.clock, key, table, fog, fogSun, fogSpread, ambient, ground, shade: aperture.shade, neutral: 0.35 + 0.4 * lowSun(key.sunElevation) * (1 - key.night), cloudSun, cloudSky };
     }
 }
 

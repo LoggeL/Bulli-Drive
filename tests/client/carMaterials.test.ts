@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { carPaintColor, cloneCarMaterial, lampUniformsOf, patchCarMaterial } from '../../src/client/assets/carMaterials.js';
+import { WORLD_UNIFORMS } from '../../src/client/render/look.js';
 
 // The per-car material copies of the GLB cars (assets/carMaterials.ts): the
 // shader patches survive the clone (three.js drops onBeforeCompile there),
@@ -43,15 +44,39 @@ describe('car materials', () => {
         expect(lampsB.lamps.value.toArray()).toEqual([0, 0, 0]);
     });
 
-    it('recognises the LOD2 atlas and leaves paint alone', () => {
+    it('recognises the LOD2 atlas and gives paint no lamps', () => {
         const lod2 = atlas('bulli_atlas_lod2');
         patchCarMaterial(lod2);
         expect(lampUniformsOf(lod2)).not.toBeNull();
         const paint = new THREE.MeshPhysicalMaterial({ name: 'paint_primary' });
-        const key = paint.customProgramCacheKey();
         patchCarMaterial(paint);
         expect(lampUniformsOf(paint)).toBeNull();
-        expect(paint.customProgramCacheKey()).toBe(key);
+        // Patched too since it mirrors the surroundings: still one program
+        // for all cars, but not the one of an unpatched paint
+        expect(cloneCarMaterial(paint).customProgramCacheKey()).toBe(paint.customProgramCacheKey());
+        expect(paint.customProgramCacheKey()).not.toBe(new THREE.MeshPhysicalMaterial().customProgramCacheKey());
+    });
+
+    it('mirrors the surroundings in lacquer, chrome and glass', () => {
+        for (const name of ['paint_primary', 'bulli_atlas', 'glass']) {
+            const material = new THREE.MeshPhysicalMaterial({ name });
+            patchCarMaterial(material);
+            const shader = {
+                vertexShader: THREE.ShaderLib.physical.vertexShader,
+                fragmentShader: THREE.ShaderLib.physical.fragmentShader,
+                uniforms: {} as Record<string, THREE.IUniform>
+            };
+            material.onBeforeCompile(shader as never, null as never);
+            const f = shader.fragmentShader;
+            // In the radiance read of the installed three.js, after the
+            // function was declared; the light from all sides stays as it is
+            const radiance = f.slice(f.indexOf('vec3 getIBLRadiance('));
+            expect(f.indexOf('vec3 carMirror('), name).toBeGreaterThanOrEqual(0);
+            expect(f.indexOf('vec3 carMirror('), name).toBeLessThan(f.indexOf('vec3 getIBLRadiance('));
+            expect(radiance.slice(0, radiance.indexOf('#endif')), name).toContain('return carMirror( envMapColor.rgb, reflectVec, roughness ) *');
+            expect(f, name).toContain('return PI * envMapColor.rgb * envMapIntensity;');
+            expect(shader.uniforms.uNoise, name).toBe(WORLD_UNIFORMS.uNoise);
+        }
     });
 
     it('discards the baked ground blob of the glass and adds the Fresnel alpha', () => {

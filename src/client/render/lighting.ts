@@ -6,6 +6,7 @@ import { gameHooks } from '../game/hooks.js';
 import { detectRenderTier, glRendererName, shadowMapAllowed, type RenderTier } from '../effects/renderQuality.js';
 import { Sky, updateSkyDome } from './sky.js';
 import { applyHaze, applyLight, createSceneFog, installGrade, installHeightFog, LOOK, SUN_DIRECTION, WORLD_UNIFORMS } from './look.js';
+import { NightLights, patchNightLights, type StreetLight } from './nightLights.js';
 import { activePost } from './post/sceneTarget.js';
 import { KeyShadows, patchShadowChunks, patchShadowFilter, SHADOWS } from './shadows.js';
 import { initWorldTextures, worldTexture, whenWorldTextureLoaded } from '../world/textures.js';
@@ -31,6 +32,7 @@ export const LIGHTING = {
 };
 
 let shadows: KeyShadows | null = null;
+let night: NightLights | null = null;
 let hemi: THREE.HemisphereLight | null = null;
 let sky: Sky | null = null;
 let activeScene: THREE.Scene | null = null;
@@ -72,6 +74,11 @@ export function applyMapAtmosphere(spec: MapAtmosphereSpec): void {
     if (sky) resolveSkyReady();
 }
 
+/** The street lights of the map that was built (world/mapScene.ts). */
+export function setStreetLights(lamps: readonly StreetLight[]): void {
+    night?.setLamps(lamps);
+}
+
 /** The render tier the lighting (and the world materials) were set up for. */
 export function lightingTier(): RenderTier {
     return renderTier;
@@ -102,6 +109,7 @@ export function setupLighting(scene: THREE.Scene, renderer: THREE.WebGLRenderer)
     patchShadowFilter();
     patchShadowChunks();
     patchReflectionBend();
+    patchNightLights(tier);
 
     initWorldTextures(renderer, LIGHTING.anisotropy[tier]);
     const noise = worldTexture('generated/world_noise');
@@ -122,6 +130,7 @@ export function setupLighting(scene: THREE.Scene, renderer: THREE.WebGLRenderer)
         hemi = new THREE.HemisphereLight();
         scene.add(hemi);
     }
+    night = new NightLights(scene, tier);
     shadows = new KeyShadows(scene, tier, renderer.shadowMap.enabled, carGroups);
     renderer.domElement.addEventListener('webglcontextrestored', () => shadows?.invalidate());
     const { onAfterRender } = scene;
@@ -168,6 +177,7 @@ export function updateLighting(): void {
     const level = _viewDirection.lengthSq() > 1e-6;
     if (level) _viewDirection.normalize();
     shadows.place(_focus, level ? _viewDirection : null, performance.now());
+    night?.update(camera, _focus, cars());
 
     updateCars();
 }
@@ -180,6 +190,7 @@ export function updateLighting(): void {
 export function focusLightingOn(camera: THREE.Camera, focus: THREE.Vector3): void {
     if (sky) updateSkyDome(sky.dome, camera);
     shadows?.place(_focus.copy(focus), null, performance.now());
+    night?.update(camera, _focus, cars());
 }
 
 // --- Reflection direction ------------------------------------------------------

@@ -108,7 +108,8 @@ describe('shader patches against the installed three.js', () => {
             normal: 'normal = normalize( normal ); // test-normal',
             rough: 'roughnessFactor *= 1.0; // test-rough',
             metal: 'metalnessFactor *= 1.0; // test-metal',
-            emissive: 'totalEmissiveRadiance *= 1.0; // test-emissive'
+            emissive: 'totalEmissiveRadiance *= 1.0; // test-emissive',
+            light: 'reflectedLight.indirectSpecular *= 1.0; // test-light'
         });
         const shader = {
             vertexShader: THREE.ShaderLib.standard.vertexShader,
@@ -133,6 +134,9 @@ describe('shader patches against the installed three.js', () => {
         expect(f).toContain('// test-rough'); // roughnessmap_fragment
         expect(f).toContain('// test-metal'); // metalnessmap_fragment
         expect(f).toContain('// test-emissive'); // emissivemap_fragment
+        // After the lights, before the ambient occlusion
+        expect(f.indexOf('// test-light')).toBeGreaterThan(f.indexOf('#include <lights_fragment_end>'));
+        expect(f.indexOf('// test-light')).toBeLessThan(f.indexOf('#include <aomap_fragment>'));
         expect(f).toContain('backLight'); // emissivemap_fragment (translucency)
         expect(f).toContain('// test-normal'); // normal_fragment_maps
         expect(f).toContain('nonPerturbedNormal = normal;'); // normal_fragment_begin (cards)

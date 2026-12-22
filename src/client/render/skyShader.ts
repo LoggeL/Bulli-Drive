@@ -26,7 +26,7 @@ uniform float uTime;
 const float CLOUD_BASE = 1.3;
 const float CLOUD_DEPTH = 1.0;
 
-float cumulus( vec2 p, float h, float lod ) {
+float cumulus( vec2 p, float h, float lod, float edge ) {
 	vec2 uv = p / 14.0 + vec2( 0.35, 0.12 ) * uTime * 0.0009;
 	float large = textureLod( uCloudNoise, uv * 0.21 + 0.37, max( lod - 2.0, 0.0 ) ).a;
 	vec4 n = textureLod( uCloudNoise, uv, lod );
@@ -40,7 +40,7 @@ float cumulus( vec2 p, float h, float lod ) {
 	#else
 	shape -= 0.05;
 	#endif
-	return clamp( shape * 5.0, 0.0, 1.0 ) * smoothstep( 0.0, 0.1, h );
+	return clamp( shape * edge, 0.0, 1.0 ) * smoothstep( 0.0, 0.1, h );
 }
 
 // rgb: light of the clouds times their cover, a: what is left of the sky
@@ -66,7 +66,12 @@ vec4 clouds( vec3 d, vec3 light, vec3 sky ) {
 	if ( clear < 0.02 ) return result;
 	float stepLength = CLOUD_DEPTH / d.y / float( CLOUD_STEPS );
 	float dither = fract( 52.9829189 * fract( dot( gl_FragCoord.xy, vec2( 0.06711056, 0.00583715 ) ) ) );
-	float lod = log2( max( t0 * 0.14, 1.0 ) );
+	// Low over the horizon a step crosses whole clouds: there the noise is
+	// read as coarse as the steps are and the edges are drawn softer, which
+	// leaves little for the dither to hide
+	dither = mix( 0.5, dither, 0.2 + 0.6 * smoothstep( 0.1, 0.45, d.y ) );
+	float lod = log2( max( t0 * 0.14 + stepLength * 3.0, 1.0 ) );
+	float edge = 5.0 / ( 1.0 + stepLength * 2.2 );
 	// Forward scattering lights the rims in front of the sun
 	float phase = 0.55 + 0.9 * pow( max( toLight * 0.5 + 0.5, 0.0 ), 12.0 ) + 0.9 * pow( max( toLight, 0.0 ), 60.0 );
 	vec2 sunward = light.xz / max( light.y, 0.25 );
@@ -75,10 +80,10 @@ vec4 clouds( vec3 d, vec3 light, vec3 sky ) {
 	for ( int i = 0; i < CLOUD_STEPS; i ++ ) {
 		float h = ( float( i ) + dither ) / float( CLOUD_STEPS );
 		vec2 p = d.xz * ( t0 + h * CLOUD_DEPTH / d.y );
-		float density = cumulus( p, h, lod );
+		float density = cumulus( p, h, lod, edge );
 		if ( density <= 0.0 ) continue;
 		// The way out of the cloud towards the light
-		float above = cumulus( p + sunward * 0.22, min( h + 0.22, 1.0 ), lod + 0.5 ) * 0.9 + density * ( 1.0 - h ) * 0.9;
+		float above = cumulus( p + sunward * 0.22, min( h + 0.22, 1.0 ), lod + 0.5, edge ) * 0.9 + density * ( 1.0 - h ) * 0.9;
 		float lit = exp( -above * 1.9 ) * 0.86 + 0.14 * exp( -above * 0.45 );
 		float extinct = exp( -density * min( stepLength, 1.4 ) * 5.5 );
 		vec3 light3 = uCloudSun * lit * phase * 0.31 + uCloudSky * ( 0.55 + 0.65 * h );
@@ -102,6 +107,8 @@ uniform float uSkyMix;
 uniform vec3 uSunDir;
 uniform vec3 uFogColor;
 uniform vec3 uFogSunColor;
+uniform vec3 uGlowDir;
+uniform float uFogSpread;
 // The sun and the moon themselves (uSunDir is the one that lights the scene)
 uniform vec3 uSunPlace;
 uniform vec3 uSunDisc;
@@ -111,12 +118,13 @@ uniform float uNight;
 #ifdef SKY_ENVIRONMENT
 uniform vec3 uGround;
 uniform float uShade;
+uniform float uNeutral;
 #endif
 varying vec3 vSkyDirection;
 
 vec3 fogDirColor( vec3 vd ) {
-	float s = max( dot( vd, uSunDir ), 0.0 );
-	return mix( uFogColor, uFogSunColor, pow( s, 9.0 ) * 0.7 + pow( s, 90.0 ) * 0.3 );
+	float s = max( dot( vd, uGlowDir ), 1e-4 );
+	return mix( uFogColor, uFogSunColor, pow( s, uFogSpread ) * 0.7 + pow( s, uFogSpread * 10.0 ) * 0.3 );
 }
 
 // The mapping of atmosphere.ts (tableAzimuth, tableElevation)
@@ -189,8 +197,9 @@ void main() {
 		c = mix( haze, c, smoothstep( 0.0, 0.055, d.y ) );
 		#ifdef SKY_ENVIRONMENT
 		// In the open, walls and trees send warm light into the shade; the
-		// bare sky alone would turn it deep blue
-		c = mix( c, vec3( dot( c, vec3( 0.2126, 0.7152, 0.0722 ) ) ), 0.35 ) * uShade;
+		// bare sky alone would turn it deep blue, and red clouds the whole
+		// evening red: the eye goes along with the light
+		c = mix( c, vec3( dot( c, vec3( 0.2126, 0.7152, 0.0722 ) ) ), uNeutral ) * uShade;
 		#endif
 	}
 	gl_FragColor = vec4( c, 1.0 );

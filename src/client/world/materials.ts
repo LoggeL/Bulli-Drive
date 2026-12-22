@@ -51,6 +51,8 @@ interface PatchOptions {
     rough?: string;
     // Code after normal_fragment_maps (normal, view space)
     normal?: string;
+    // Code after the lights, before the ambient occlusion (reflectedLight)
+    light?: string;
     // Extra declarations and uniforms
     decl?: string;
     uniforms?: Record<string, THREE.IUniform>;
@@ -126,7 +128,9 @@ const SURFACE_ROUGH = /* glsl */`
 		roughnessFactor = clamp( vSurface.x * ( 0.8 + 0.4 * n ), 0.04, 1.0 );
 	}`;
 const SURFACE_METAL = 'metalnessFactor = vSurface.y;';
-const SURFACE_EMISSIVE = 'totalEmissiveRadiance += diffuseColor.rgb * vSurface.z * signalLit;';
+// Lanterns come on at dusk (uLamps); the signals are dimmed at night, as real
+// ones are, or their glow would swallow the head
+const SURFACE_EMISSIVE = 'totalEmissiveRadiance += diffuseColor.rgb * vSurface.z * signalLit * mix( 1.0, vSurface.w > 0.5 ? 0.45 : 13.0, uLamps );';
 
 // Foliage cards (PatchOptions.cardMask). z of vCardUv: a random number per
 // instance, so the far crowns do not all share one outline.
@@ -226,6 +230,8 @@ export function patchWorldMaterial<T extends THREE.Material>(material: T, option
 #define BULLI_HAS_SUN_DIR
 uniform vec3 uSunDir;
 uniform vec3 uSunColor;
+uniform vec3 uSkyLight;
+uniform float uLamps;
 uniform sampler2D uNoise;
 uniform float uTime;
 varying vec3 vWPos;
@@ -256,6 +262,7 @@ uniform float bulliEnvMapIntensity;
         f = f.replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n' + rough);
         f = f.replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n' + metal);
         f = f.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n' + emissive);
+        if (options.light) f = f.replace('#include <aomap_fragment>', options.light + '\n\t#include <aomap_fragment>');
         if (options.normal) f = f.replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' + options.normal);
         if (options.cardMask) {
             f = f.replace('#include <normal_fragment_begin>', CARD_NORMAL);

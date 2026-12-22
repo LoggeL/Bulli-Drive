@@ -58,6 +58,9 @@ export const WORLD_UNIFORMS = {
     uFogColor: { value: new THREE.Color(0.5, 0.62, 0.75) },
     // Haze color looking into the sun (HDR)
     uFogSunColor: { value: new THREE.Color(0.9, 0.95, 1) },
+    // Direction to that glow on the horizon, and how narrow it is (daylight.ts LightStage.fogSpread)
+    uGlowDir: { value: SUN_DIRECTION.clone() },
+    uFogSpread: { value: 9 },
     uFogDensity: { value: 1 / DEFAULT_SPEC.hazeLength },
     uFogHeightFalloff: { value: DEFAULT_SPEC.hazeFalloff },
     uFogStart: { value: DEFAULT_SPEC.hazeStart },
@@ -67,6 +70,8 @@ export const WORLD_UNIFORMS = {
     uTime: { value: 0 },
     // Lamps, lit windows and headlights: 0 by day, 1 after dusk
     uLamps: { value: 0 },
+    // Weight of the sky's light on the ground against how bright the sky looks
+    uShade: { value: 1 },
     // Light of the whole sky on level ground (irradiance)
     uSkyLight: { value: new THREE.Color(0.3, 0.45, 0.8) }
 };
@@ -97,6 +102,11 @@ export function setLight(light: { color: THREE.Color; intensity: number }, rgb: 
     if (peak > 0) light.color.setRGB(rgb[0] / peak, rgb[1] / peak, rgb[2] / peak);
 }
 
+/** The glow in the haze stands on the horizon below the sun, also once that has set; it is gone by the time the moon takes over. */
+export function placeGlow(key: KeyLight, target: THREE.Vector3): void {
+    sunDirectionFor(key.sunAzimuth, 0, target);
+}
+
 /**
  * Puts the light of a moment into the uniforms, the lights and the scene:
  * the key light as it is now, sky and haze between two stages of the day.
@@ -104,9 +114,12 @@ export function setLight(light: { color: THREE.Color; intensity: number }, rgb: 
 export function applyLight(key: KeyLight, a: LightStage, b: LightStage, t: number, ctx?: LightContext): void {
     sunDirectionFor(key.azimuth, key.elevation, WORLD_UNIFORMS.uSunDir.value);
     WORLD_UNIFORMS.uSunColor.value.setRGB(...key.light).multiplyScalar(1 / LEAF_LIGHT);
+    placeGlow(key, WORLD_UNIFORMS.uGlowDir.value);
+    WORLD_UNIFORMS.uFogSpread.value = a.fogSpread + (b.fogSpread - a.fogSpread) * t;
     lerpColor(WORLD_UNIFORMS.uFogColor.value, a.fog, b.fog, t);
     lerpColor(WORLD_UNIFORMS.uFogSunColor.value, a.fogSun, b.fogSun, t);
     lerpColor(WORLD_UNIFORMS.uSkyLight.value, a.ambient, b.ambient, t);
+    WORLD_UNIFORMS.uShade.value = a.shade + (b.shade - a.shade) * t;
     WORLD_UNIFORMS.uLamps.value = key.lamps;
 
     if (!ctx) return;
@@ -170,7 +183,7 @@ const FOG_MARKER = '// bulli: height fog';
  * material with fog enabled: denser near the ground, thinning with height,
  * brighter towards the sun, mixed in linear HDR right before tone mapping.
  * World materials bind WORLD_UNIFORMS (uFogDensity, uFogHeightFalloff,
- * uFogStart, uFogMax, uFogColor, uFogSunColor, uSunDir); unpatched materials
+ * uFogStart, uFogMax, uFogColor, uFogSunColor, uGlowDir, uFogSpread); unpatched materials
  * (uFogMax == 0) fall back cleanly to scene.fog's fogColor/fogNear/fogFar.
  */
 export function installHeightFog(): void {
@@ -196,6 +209,8 @@ export function installHeightFog(): void {
 	#endif
 	uniform vec3 uFogColor;
 	uniform vec3 uFogSunColor;
+	uniform vec3 uGlowDir;
+	uniform float uFogSpread;
 	uniform float uFogDensity;
 	uniform float uFogHeightFalloff;
 	uniform float uFogStart;
@@ -210,8 +225,11 @@ export function installHeightFog(): void {
 	#endif
 	vec3 bulliFogColor( vec3 viewDirection ) {
 		if ( uFogMax <= 0.0 ) return fogColor;
-		float s = max( dot( viewDirection, uSunDir ), 0.0 );
-		return mix( uFogColor, uFogSunColor, pow( s, 9.0 ) * 0.7 + pow( s, 90.0 ) * 0.3 );
+		// Shaders that bind the haze uniforms one by one may lack the last two
+		bool bound = uFogSpread > 0.0;
+		float s = max( dot( viewDirection, bound ? uGlowDir : uSunDir ), 1e-4 );
+		float spread = bound ? uFogSpread : 9.0;
+		return mix( uFogColor, uFogSunColor, pow( s, spread ) * 0.7 + pow( s, spread * 10.0 ) * 0.3 );
 	}
 	float bulliFogAmount( vec3 worldPosition ) {
 		float d = length( worldPosition - cameraPosition );

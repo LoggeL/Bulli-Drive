@@ -67,10 +67,13 @@ describe('the light over the day', () => {
         let last = apertureAt(30);
         for (let e = 30; e >= -20; e -= 0.1) {
             const now = apertureAt(e);
-            for (const part of ['sky', 'sun', 'shade'] as const) {
-                expect(now[part] / last[part], `${part} at ${e}`).toBeGreaterThanOrEqual(1);
+            for (const part of ['sky', 'sun'] as const) {
+                expect(now[part] / last[part], `${part} at ${e}`).toBeGreaterThanOrEqual(1 - 1e-9);
                 expect(now[part] / last[part], `${part} at ${e}`).toBeLessThan(1.08);
             }
+            // The ground's share peaks at dusk and falls again as the moon
+            // takes over
+            expect(Math.abs(Math.log(now.shade / last.shade)), `shade at ${e}`).toBeLessThan(0.05);
             last = now;
         }
     });
@@ -98,12 +101,41 @@ describe('the light over the day', () => {
 
     it('keeps the brightness of a red sun while the eye goes along with its color', () => {
         const red: Rgb = [2, 0.8, 0.2];
-        const seen = adapted(red);
+        const seen = adapted(red, 40);
         expect(luminance(seen)).toBeCloseTo(luminance(red), 6);
         expect(seen[0] / seen[2]).toBeLessThan(red[0] / red[2]);
         expect(seen[0]).toBeGreaterThan(seen[1]);
-        expect(adapted([1, 1, 1])).toEqual([1, 1, 1]);
-        expect(adapted([0, 0, 0])).toEqual([0, 0, 0]);
+        expect(adapted([1, 1, 1], 40)).toEqual([1, 1, 1]);
+        expect(adapted([0, 0, 0], 40)).toEqual([0, 0, 0]);
+        // More so at sunset, when all the light is red
+        const atSunset = adapted(red, 1);
+        expect(atSunset[0] / atSunset[2]).toBeLessThan(seen[0] / seen[2]);
+        expect(atSunset[0]).toBeGreaterThan(atSunset[2]);
+    });
+
+    it('keeps the haze in step with the sky: a glow over half the horizon at dusk, none at noon', () => {
+        const luminanceAt = (clock: number, azimuth: number) => {
+            const { fog, fogSun, fogSpread, table } = model.stage(clock).complete();
+            // As in look.ts bulliFogColor
+            const s = Math.max(Math.cos(azimuth), 1e-4);
+            const share = s ** fogSpread * 0.7 + s ** (fogSpread * 10) * 0.3;
+            const haze = fog.map((c, i) => c + (fogSun[i] - c) * share) as Rgb;
+            return { haze: luminance(haze), sky: luminance(sampleSkyTable(table, 2 * RAD, azimuth)) };
+        };
+        // No dark band and no bright one between the sea and the sky above
+        for (const clock of [13, 17.8, 18.3]) {
+            for (const azimuth of [0.12, 0.7]) {
+                const { haze, sky } = luminanceAt(clock, azimuth);
+                expect(haze / sky, `${clock} ${azimuth}`).toBeGreaterThan(0.6);
+                expect(haze / sky, `${clock} ${azimuth}`).toBeLessThan(1.6);
+            }
+        }
+        // Away from the sunset the haze is not as pink as the sky low over it
+        const { fog, table } = model.stage(17.95).complete();
+        const low = sampleSkyTable(table, 1.2 * RAD, 1.9);
+        expect(fog[0] / fog[2]).toBeLessThan(low[0] / low[2] * 0.9);
+        expect(fog[2] / fog[0]).toBeLessThan(2);
+        expect(luminanceAt(18.3, 0.7).haze).toBeGreaterThan(luminanceAt(18.3, 2.5).haze * 1.5);
     });
 
     it('lights the lamps after sunset, not in the afternoon', () => {

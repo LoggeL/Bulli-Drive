@@ -3,7 +3,7 @@ import type { MapAtmosphereSpec } from '../../shared/map/registry.js';
 import { SKY_TABLE, type Rgb } from './atmosphere.js';
 import { LightModel, stagesAround, type KeyLight, type LightStage, type LightStageBuilder } from './daylight.js';
 import { EnvironmentBlend, type EnvironmentJob, type PmremFactory } from './environment.js';
-import { sunDirectionFor, WORLD_UNIFORMS } from './look.js';
+import { placeGlow, sunDirectionFor, WORLD_UNIFORMS } from './look.js';
 import { CLOUD_NOISE_FRAGMENT, FULLSCREEN_VERTEX, SKY_FRAGMENT, SKY_VERTEX } from './skyShader.js';
 
 // The sky dome and the image based light, for every time of day.
@@ -59,7 +59,7 @@ function tableTexture(stage: LightStage): THREE.DataTexture {
 function skyMaterial(options: SkyOptions, environment: boolean, noise: THREE.Texture | null): THREE.ShaderMaterial {
     const defines: Record<string, string> = {};
     if (options.simple) defines.SKY_SIMPLE = '';
-    else defines.CLOUD_STEPS = environment ? '3' : options.rich ? '7' : '4';
+    else defines.CLOUD_STEPS = environment ? '3' : options.rich ? '9' : '4';
     if (options.rich && !environment) defines.CLOUD_DETAIL = '';
     if (environment) defines.SKY_ENVIRONMENT = '';
     return new THREE.ShaderMaterial({
@@ -76,6 +76,8 @@ function skyMaterial(options: SkyOptions, environment: boolean, noise: THREE.Tex
             // The dome shares the world's; the environment has its stage's own
             uSunDir: environment ? { value: new THREE.Vector3() } : WORLD_UNIFORMS.uSunDir,
             uFogColor: environment ? { value: new THREE.Color() } : WORLD_UNIFORMS.uFogColor,
+            uGlowDir: environment ? { value: new THREE.Vector3() } : WORLD_UNIFORMS.uGlowDir,
+            uFogSpread: environment ? { value: 9 } : WORLD_UNIFORMS.uFogSpread,
             uFogSunColor: environment ? { value: new THREE.Color() } : WORLD_UNIFORMS.uFogSunColor,
             uTime: environment ? { value: 0 } : WORLD_UNIFORMS.uTime,
             uSunPlace: { value: new THREE.Vector3(0, 1, 0) }, uSunDisc: { value: new THREE.Color() },
@@ -86,7 +88,8 @@ function skyMaterial(options: SkyOptions, environment: boolean, noise: THREE.Tex
             uCloudSun: { value: new THREE.Color() },
             uCloudSky: { value: new THREE.Color() },
             uGround: { value: new THREE.Color() },
-            uShade: { value: 1 }
+            uShade: { value: 1 },
+            uNeutral: { value: 0.35 }
         }
     });
 }
@@ -244,12 +247,15 @@ export class Sky {
         uniforms.uSkyA.value = uniforms.uSkyB.value = ready.texture;
         placeLights(uniforms, stage.key);
         sunDirectionFor(stage.key.azimuth, stage.key.elevation, uniforms.uSunDir.value);
+        placeGlow(stage.key, uniforms.uGlowDir.value);
+        uniforms.uFogSpread.value = stage.fogSpread;
         (uniforms.uFogColor.value as THREE.Color).setRGB(...stage.fog);
         (uniforms.uFogSunColor.value as THREE.Color).setRGB(...stage.fogSun);
         (uniforms.uCloudSun.value as THREE.Color).setRGB(...stage.cloudSun);
         (uniforms.uCloudSky.value as THREE.Color).setRGB(...stage.cloudSky);
         (uniforms.uGround.value as THREE.Color).setRGB(...stage.ground);
         uniforms.uShade.value = stage.shade;
+        uniforms.uNeutral.value = stage.neutral;
         return this.environment.job(this.environmentScene);
     }
 
