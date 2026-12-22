@@ -1,18 +1,19 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { ComboTracker, type ComboOther } from '../../../src/shared/activities/combo.js';
-import { createStepEvents, createVehicleState, resetStepEvents, type StepEvents, type VehicleState } from '../../../src/shared/sim/types.js';
+import { ComboTracker } from '../../../src/shared/activities/combo.js';
+import { resetStepEvents, type SimCar, type StepEvents, type VehicleState } from '../../../src/shared/sim/types.js';
+import { createSimCar } from '../../../src/shared/sim/vehicle.js';
 
 // The style chain on hand-driven states. Top speed of the car: 50 m/s.
 
-const TOP = 50;
 const HARD = 40 * Math.PI / 180;
 
 describe('combo chain', () => {
-    let state: VehicleState, events: StepEvents, combo: ComboTracker, log: Array<[string, number | string]>;
+    let car: SimCar, state: VehicleState, events: StepEvents, combo: ComboTracker, log: Array<[string, number | string]>;
 
     beforeEach(() => {
-        state = createVehicleState();
-        events = createStepEvents();
+        car = createSimCar('me', 'bulli');
+        car.params.topSpeed = 50;
+        ({ state, events } = car);
         log = [];
         combo = new ComboTracker({
             paid: points => log.push(['paid', points]),
@@ -21,20 +22,24 @@ describe('combo chain', () => {
         });
     });
 
-    function go(ticks: number, speed: number, options: { slide?: number; air?: boolean; others?: ComboOther[]; change?: () => void } = {}): void {
+    function go(ticks: number, speed: number, options: { slide?: number; air?: boolean; others?: SimCar[]; change?: () => void } = {}): void {
         for (let i = 0; i < ticks; i++) {
             resetStepEvents(events);
             state.vz = speed;
             state.z += speed / 60;
             state.yaw = options.slide ?? 0;
             state.grounded = !options.air;
-            for (const other of options.others ?? []) {
-                other.x += other.vx / 60;
-                other.z += other.vz / 60;
-            }
+            for (const other of options.others ?? []) other.state.z += other.state.vz / 60;
             options.change?.();
-            combo.step(state, events, TOP, options.others ?? []);
+            combo.step(car, options.others ?? []);
         }
+    }
+
+    /** A Bulli that far to the side and ahead, with that speed along z. */
+    function other(id: string, x: number, ahead: number, vz: number): SimCar {
+        const next = createSimCar(id, 'bulli');
+        Object.assign(next.state, { x, z: state.z + ahead, vz, yaw: vz < 0 ? Math.PI : 0 });
+        return next;
     }
 
     it('pays a drift out two and a half seconds after its end', () => {
@@ -83,27 +88,44 @@ describe('combo chain', () => {
         expect(log).toEqual([['action', 'drift']]);
     });
 
-    it('counts a close fast pass once, and none that touched, was slow or far', () => {
-        const oncoming = (x: number, vz: number): ComboOther => ({ id: `car${x}`, x, z: state.z + 30, vx: 0, vz });
+    it('pays a near miss once, by how close and how fast it was', () => {
         go(1, 20);
-        go(120, 20, { others: [oncoming(2.8, -10)] });
+        // Circles of 1.3 m each: a gap of 0.6 m, half of what counts, at full speed
+        go(120, 20, { others: [other('a', 3.2, 30, -10)] });
         expect(log).toEqual([['action', 'nearMiss']]);
-        expect(combo.points).toBe(150);
+        expect(combo.points).toBeCloseTo(200, 3);
+        // Too far to the side
+        go(120, 20, { others: [other('b', 3.9, 30, -10)] });
+        expect(log).toEqual([['action', 'nearMiss'], ['paid', 200]]);
+    });
 
-        log.length = 0;
-        combo.clear();
-        go(120, 20, { others: [oncoming(3.6, -10)] });
-        // Overtaken by 5 m/s
-        go(600, 20, { others: [{ ...oncoming(2.6, 15) }] });
-        let hit = false;
-        const other = oncoming(2, -10);
-        go(120, 20, { others: [other], change: () => { events.carImpact = !hit && other.z < state.z ? 3 : 0; hit ||= events.carImpact > 0; } });
+    it('pays none for a pass that touched something, went over the car or was cut off', () => {
+        go(1, 20);
+        // Light and hard, at the car or at a wall while beside it
+        for (const [event, dv] of [['carImpact', 1], ['carImpact', 4], ['wallImpact', 5]] as const) {
+            const passed = other('a', 3, 30, -10);
+            let hit = false;
+            go(120, 20, {
+                others: [passed], change: () => {
+                    if (hit || Math.abs(passed.state.z - state.z) > 1) return;
+                    hit = true;
+                    events[event] = dv;
+                }
+            });
+            expect(hit).toBe(true);
+        }
+        const below = other('b', 3, 30, -10);
+        below.state.y = -5;
+        go(120, 20, { others: [below] });
+        // Beside the car, then gone
+        go(60, 20, { others: [other('c', 3, 30, -10)] });
+        go(60, 20);
         expect(log).toEqual([]);
     });
 
     it('pays for time in the slipstream and at top speed', () => {
         go(1, 20);
-        const ahead: ComboOther = { id: 'a', x: 0.5, z: state.z + 12, vx: 0, vz: 20 };
+        const ahead = other('a', 0.5, 12, 20);
         // 45 ticks to settle in, then 100 points a second
         go(45 + 60, 20, { others: [ahead] });
         expect(combo.points).toBeCloseTo(100, 5);

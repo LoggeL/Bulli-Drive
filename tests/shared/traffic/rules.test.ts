@@ -141,9 +141,9 @@ describe('near miss', () => {
         expect(nearMiss(0.4, 25)).toBeGreaterThan(nearMiss(0.8, 25));
         expect(nearMiss(0.4, 25)).toBeGreaterThan(nearMiss(0.4, 12));
         // Half the distance at half the full speed
-        expect(nearMiss(0.8, 15)).toBeCloseTo(0.25, 9);
+        expect(nearMiss(0.6, 15)).toBeCloseTo(0.25, 9);
         expect(nearMiss(1e-9, 60)).toBeCloseTo(1, 6);
-        expect(nearMiss(1.6, 40)).toBe(0);
+        expect(nearMiss(1.2, 40)).toBe(0);
         expect(nearMiss(0.4, 7.9)).toBe(0);
         expect(nearMiss(0, 40)).toBe(0);
         expect(nearMiss(-0.2, 40)).toBe(0);
@@ -168,7 +168,7 @@ describe('near miss', () => {
     it('reports a pass once, when it is over, and none after a touch', () => {
         const watch = new NearMissWatch();
         const pass = (gaps: number[]) => gaps.map(gap => watch.step(gap, 30)).filter(score => score > 0);
-        const scores = pass([5, 1.5, 0.4, 0.8, 1.5, 3, 8, 8]);
+        const scores = pass([5, 1.1, 0.3, 0.8, 1.1, 3, 8, 8]);
         expect(scores).toHaveLength(1);
         expect(scores[0]).toBeCloseTo(0.75, 9);
         expect(pass([5, 1, 0.3, -0.1, 0.5, 4, 9])).toEqual([]);

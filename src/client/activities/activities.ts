@@ -1,4 +1,4 @@
-import { COMBO_GAP_TICKS, ComboTracker, type ComboOther } from '../../shared/activities/combo.js';
+import { COMBO_GAP_TICKS, ComboTracker } from '../../shared/activities/combo.js';
 import type { ActivityDef } from '../../shared/activities/schema.js';
 import { ActivityTracker, compileActivities, type ActivityAttempt, type ActivityResult } from '../../shared/activities/tracker.js';
 import { heightAt } from '../../shared/map/heightfield.js';
@@ -6,8 +6,8 @@ import type { MapData } from '../../shared/map/mapData.js';
 import { DEFAULT_MAP_ID, isMapId } from '../../shared/map/registry.js';
 import type { PaintId } from '../../shared/paints.js';
 import type { ActivityRecord, RoomKind } from '../../shared/protocol.js';
+import type { SimCar } from '../../shared/sim/types.js';
 import { spawnParticles } from '../effects/particles.js';
-import type { Bulli } from '../entities/Bulli.js';
 import { playCollectSound, playDiscoveryChime } from '../effects/sounds.js';
 import { gameHooks } from '../game/hooks.js';
 import { lightingTier } from '../render/lighting.js';
@@ -45,8 +45,8 @@ let driving = false;
 let targetWait = 0;
 const markerCar: MarkerCar = { x: 0, y: 0, z: 0, vx: 0, vz: 0 };
 
-const others: ComboOther[] = [];
-let otherCount = 0;
+// The cars around the own one, players and traffic
+const others: SimCar[] = [];
 
 let boardBody: GltfCarBody | null = null;
 let boardOn = false;
@@ -111,24 +111,19 @@ function tick(vehicle: LocalVehicle): void {
     if (!on) return;
     const { car } = vehicle;
     tracker.step(car.state, car.events);
-    combo.step(car.state, car.events, car.params.topSpeed, others, otherCount);
+    gatherOthers(vehicle);
+    combo.step(car, others);
 }
 
-// The other cars as the combo looks at them, once per frame
-function gatherOthers(): void {
-    otherCount = 0;
-    for (const id in state.remotePlayers) {
-        const remote = state.remotePlayers[id] as unknown as Bulli;
-        if (!remote.bodyGroup.visible) continue;
-        const other = others[otherCount] ??= { id: '', x: 0, z: 0, vx: 0, vz: 0 };
-        otherCount++;
-        // Bulli.speed is in metres per tick
-        const speed = remote.speed * 60;
-        other.id = id;
-        other.x = remote.group.position.x;
-        other.z = remote.group.position.z;
-        other.vx = Math.sin(remote.angle) * speed;
-        other.vz = Math.cos(remote.angle) * speed;
+// The cars the prediction runs along with the own one (net/prediction.ts):
+// they stand where the own car would hit them. One it would drive through
+// is no risk
+function gatherOthers({ net }: LocalVehicle): void {
+    others.length = 0;
+    const prediction = net?.prediction;
+    if (!prediction) return;
+    for (const { car, tick } of prediction.remotes.values()) {
+        if (tick === prediction.tick && !car.mods.ghost && car.state.ghostTicks === 0) others.push(car);
     }
 }
 
@@ -196,7 +191,6 @@ function frame(dt: number): void {
     const eye = state.camera?.position ?? NO_POSITION;
     markers.update(dt, eye, driving ? markerCar : null);
     if (!driving || !car || !hud) return;
-    gatherOthers();
 
     // Of several at once the one with the clock
     let attempt: ActivityAttempt | null = null;

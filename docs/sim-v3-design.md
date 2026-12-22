@@ -59,7 +59,7 @@ Orte und Regeln liegen je Karte in `src/shared/maps/<map>/activities.json`, das 
 | `driver.ts` | Fahrer: Spur, Abstand, Kreuzung, Umfahren, Hupen, Rückkehr auf die Spur. Schreibt nur Pedale und Lenkung wie ein Spieler |
 | `junctions.ts`, `signals.ts` | Belegung der Kreuzungswege, Ampelphasen (gleiche Zahlen wie der Shader der Ampeln) |
 | `rules.ts`, `placing.ts`, `sight.ts` | Tempo und Grenzwerte, Aufsetzen auf der Spur, wer was sieht |
-| `nearMiss.ts` | Knappes Vorbeifahren: `nearMiss(gap, relativeSpeed)` liefert 0..1, `NearMissWatch` meldet jede Begegnung einmal und nach einer Berührung gar nicht |
+| `nearMiss.ts` | Knappes Vorbeifahren an Spielern und Verkehr: `nearMiss(gap, relativeSpeed)` liefert 0..1, `NearMissWatch` meldet jede Begegnung einmal und nach einer Berührung gar nicht. Punkte daraus macht die Combo (5.2) |
 
 **Spuren.** Der Graph entsteht beim Laden aus den Straßendaten (5–90 ms je Karte) und passt sich geänderten Straßen an. Gesperrt ist eine Spur mit Rampe, Hindernis, Wasser oder mehr als 30 % Steigung. Eine Spur, von der aus man nur in eine Sackgasse käme, trägt `through = false` und bekommt keinen Verkehr. Befahren werden 32,5 von 40 km (Bulli Bay), 20,7 von 23,7 km (Alpenpass), 23,9 von 32,6 km (Logge-Forge) und 3,7 von 8,8 km (Stunt-Forge, dort steht auf jeder zweiten Straße eine Rampe).
 

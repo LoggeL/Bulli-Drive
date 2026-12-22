@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createStepEvents, createVehicleState } from '../../../src/shared/sim/types.js';
 import type { MapData } from '../../../src/shared/map/mapData.js';
 import type { LocalVehicle } from '../../../src/client/vehicle/LocalVehicle.js';
+import { createSimCar } from '../../../src/shared/sim/vehicle.js';
 import { mapFor } from '../../../src/server/maps.js';
 import { SET, TRAP } from './fixtures.js';
 
@@ -73,5 +74,30 @@ describe('the own car past a speed trap', () => {
         activities.enterActivityRoom('freeroam');
         expect(session.records.size).toBe(0);
         expect(document.querySelector<HTMLElement>('.activity-card')!.hidden).toBe(true);
+    });
+});
+
+describe('the cars around the own one', () => {
+    /** Past an oncoming car with half a metre between them; what the combo shows then. */
+    function meet(ghostTicks: number): string {
+        const own = createSimCar('me', 'bulli'), other = createSimCar('car', 'beetle');
+        Object.assign(own.state, { x: 40, vz: 20 });
+        Object.assign(other.state, { x: 43, z: 30, vz: -20, yaw: Math.PI, ghostTicks });
+        const prediction = { spawned: true, tick: 0, remotes: new Map([[3, { car: other, tick: 0 }]]) };
+        for (let i = 0; i < 90; i++) {
+            own.state.z += 20 / 60;
+            other.state.z -= 20 / 60;
+            prediction.tick++;
+            prediction.remotes.get(3)!.tick++;
+            for (const hook of hooks.afterTick) hook({ car: own, net: { prediction } } as unknown as LocalVehicle);
+        }
+        for (let i = 0; i < 200; i++) for (const hook of hooks.afterTick) hook({ car: own, net: null } as unknown as LocalVehicle);
+        return document.querySelector('.activity-combo-value')!.textContent!;
+    }
+
+    it('give a near miss, but not one the own car would drive through', () => {
+        activities.enterActivityRoom('freeroam');
+        expect(meet(60)).toBe('');
+        expect(meet(0)).toMatch(/\d/);
     });
 });
