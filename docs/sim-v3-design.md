@@ -120,7 +120,7 @@ Je Karte dreimal 20 simulierte Minuten mit 13 Autos und verschiedenen Startwerte
 
 **Neu auf Bulli Bay.** Die Orte aus 5.3 sind bestückt: Blitzer auf der Landebahn und der County Road, Tempozonen Mission Channel, Skyline Drive und Backridge Trail, Driftzonen Skyline Grade, Rattlesnake und Quarry Haul, Sprünge an `canal-leap`, `quarry-kicker` und `dune-leap`. Zeitfahrten führen über Flugplatz-Rattlesnake, County Road-Hafen, Küste, Knoll Cut, Backridge und einmal um die ganze Karte. Tafeln und Radkappen liegen unter anderem im Steinbruch, am Leuchtturm, im Rattlesnake Canyon, zwischen den Hangars und im Kanal unter dem Sprung.
 
-**Sterne.** `scripts/activities-calibrate.ts` fährt jede Aktivität mit allen fünf Klassen ohne Boost. Ein und zwei Sterne richten sich nach dem zweitlangsamsten Auto, drei nach dem besten. Mit einem anderen Auto braucht man dafür meist den Boost. Die Anteile stehen in `tools/activities/calibrate.ts`. Ein Sprung über eine Lücke nennt mit `clear` die kürzeste Weite, die hinüberreicht (`canal-leap` 28 m), darunter gibt es keinen Stern.
+**Sterne.** `scripts/activities-calibrate.ts` fährt jede Aktivität mit allen fünf Klassen ohne Boost. Ein und zwei Sterne richten sich nach dem zweitlangsamsten Auto, drei nach dem besten. Mit einem anderen Auto braucht man dafür meist den Boost. Die Anteile stehen in `tools/activities/calibrate.ts`. Ein Sprung über eine Lücke nennt mit `clear` die kürzeste Weite, die hinüberreicht (`canal-leap` 31 m), darunter gibt es keinen Stern.
 
 **Regeln.** Alles startet beim Durchfahren, ohne Taste. Blitzer und Zonen gelten in beiden Richtungen, außer mit `oneWay` (Rampe oder Boost-Pad im Weg). In der Driftzone geht die laufende Kette bei Wandkontakt verloren, das schon Gutgeschriebene bleibt. Ein Sprung zählt nur mit sauberer Landung. Der Flug endet, sobald ein Rad oder die Karosserie aufsetzt, ein Überschlag am Boden verdirbt die Landung und löscht die Kombo. Knapp vorbei ist ein Abstand unter 1,2 m zwischen den Karosserien, auch bei Verkehrsautos (`src/shared/traffic/nearMiss.ts`). Die Kombo verbindet Drift, Sprung, knappes Vorbeifahren, Windschatten und Topspeed und zahlt 2,5 s nach der letzten Aktion aus, ein Unfall löscht sie.
 
@@ -142,7 +142,7 @@ Die Schwellen im Repo stammen aus der Vierrad-Physik (5.4).
 **Grenzen.**
 
 - Die Probefahrten nutzen einen einfachen Fahrer, von Hand sind die Schwellen nicht nachgefahren.
-- `canal-leap`: Hinter der Landung bleiben rund 38 m bis zur Wand bei (-310, 302). Wer nicht bremst oder in die Dock Street einlenkt, prallt dagegen und verliert die Kombo.
+- `canal-leap`: Der Auslauf ist seit 5.8 frei, wer mit Stern landet und voll bremst, steht vor der ersten Wand. Wer mit 82-98 km/h zu kurz springt, kann sich an der Südböschung noch überschlagen (Zahlen in 5.8).
 - `quarry-kicker`: Wer von `quarry-haul` zu schnell in die Rutsche einbiegt, rutscht mit Bulli und Pickup seitlich ab.
 - `dune-leap`: Der gerade Anlauf ist nur 55 m lang, mehr als etwa 80 km/h sind ohne Boost nicht zu erreichen.
 - Rekorde gelten, solange der Raum besteht.
@@ -191,12 +191,12 @@ Gerechnet als Wurfparabel mit 9,81 m/s² ohne Federung und Luftwiderstand. „Au
 
 | Sprung | Rampe (x, z), Richtung | Tempo | Weite | Aufprall |
 | --- | --- | --- | --- | --- |
-| `canal-leap`, über den Kanal, Anlauf auf der 3rd Avenue | (-310, 223,5), Süden (yaw 0) | 100-130 km/h | 35-55 m | 7-8 m/s |
+| `canal-leap`, über den Kanal, Anlauf auf der 3rd Avenue | (-310, 221), Süden (yaw 0) | 100-130 km/h | 35-55 m | 7-8 m/s |
 | `quarry-kicker`, aus dem Steinbruch | (293, 246), Westen (yaw -π/2) | 80-130 km/h | 24-54 m | 7-9 m/s |
 | `dune-leap`, die Dünen hinab | (-664, -586), Süden (yaw 0) | 60-130 km/h | 20-78 m | 6-10 m/s |
 | `chaparral-flat`, versetzt | (-110, -656), Westen (yaw -π/2) | 60-130 km/h | 12-42 m | 4-7 m/s |
 
-`canal-leap` verlangt Tempo. Bei 60 km/h landet das Auto im Kanal, bei 80 km/h schlägt es mit rund 20 m/s in die Gegenböschung. `chaparral-flat` stand vorher bei (-146, -644). Dort endete der Flug mit echter Schwerkraft ab 110 km/h in einem Gegenhang.
+`canal-leap` verlangt Tempo. Die Rampe steht 2,5 m weiter nördlich als zuerst geplant und eben mit der Avenue, Sterne gibt es ab 31, 39 und 48 m. Bei 60 km/h landet das Auto im Kanal, bei 80 km/h schlägt es mit rund 20 m/s in die Gegenböschung. `chaparral-flat` stand vorher bei (-146, -644). Dort endete der Flug mit echter Schwerkraft ab 110 km/h in einem Gegenhang.
 
 #### Kuppen
 
@@ -224,6 +224,8 @@ Alle sind optional. Die drei anderen Karten backen byte-gleich.
 | `rockSlope` | `base.json` | Neigung, ab der Fels erscheint |
 | Tag `noTraffic` | Kante | der Verkehr legt dort keine Spuren an |
 | Tag `noLots` | Kante | keine Gebäude an der Straße |
+| `landing` | Sprung in `pois.json` | Länge der freigehaltenen Landezone in m (85-250, sonst 85) |
+| `surface: concrete` | Region in `base.json` | befestigte Fläche außerhalb der Straßen |
 
 Wilde Pflanzen wachsen nicht auf Beton, Asphalt und Schotter. Palmen im Gehweg sind davon ausgenommen.
 
@@ -291,9 +293,9 @@ Auf einem Handy ist das nicht gemessen.
 - **Autos von außen bewegen.** Wer `vx, vz` selbst setzt (Testhaken, Aufsetzen mit Tempo), ruft danach `matchWheels(state, params)` auf. Sonst stehen die Räder und das Auto bremst.
 - **`driftKick`** meldet keinen Impuls mehr, sondern wie viel Boost der beendete Drift gebracht hat (0..1).
 - **Entfernt:** `integrateForces`, `stepVertical`, `effectiveSuspension`, `driftKickTier`, `driftKickSpeed`, `supportHeight`.
-- **Schwerkraft 9,81 statt 15.** Sprünge gehen weiter, scharfe Kuppen heben ab etwa 90 km/h ab. `G_TIRE`, `G_SLOPE` und `DRIVE_EXP` liest die Sim nicht mehr, nur noch `race/racingLine.ts` und `map/drivability.ts`.
+- **Schwerkraft 9,81 statt 15.** Sprünge gehen weiter, scharfe Kuppen heben ab etwa 90 km/h ab. `G_TIRE`, `G_SLOPE` und `DRIVE_EXP` gibt es nicht mehr, Rennlinie und Fahrbarkeit rechnen mit `sim/limits.ts` (5.8).
 
-**Offen: Rennen und Streckenprüfung.** Rennlinie, Fahrbarkeit und Kartenprüfung rechnen noch mit dem alten Modell. Rot sind deshalb `tests/shared/race`, `tests/shared/map/drivability`, `tests/shared/map/multiMap`, `tests/tools/map` (`bulliBay`, `driveTrack`, `validateMap`), `tests/server/timeTrial` und sechs Fälle in `tests/server/raceRoom`. Bei der Abstimmung fallen auch echte Kartenfehler an: sieben Kurven, die für ihre Entwurfsgeschwindigkeit nun knapp zu eng sind, und Sprünge, deren Landung bei 130 km/h weiter liegt als die 60 m, die frei gehalten werden.
+**Rennen und Streckenprüfung** sind in 5.8 auf diese Physik abgestimmt.
 
 ### 5.5 Auto: Optik, Effekte, Kamera, Ton, Anzeigen
 
@@ -357,4 +359,4 @@ Fahrten entlang der Straßen ohne Verkehr: Bulli Bay höchstens 107 Calls und 39
 - **Zweite Kamera.** Wer die Welt aus einer anderen Kamera zeichnet (Spiegelung, Umgebungsbild, Schattenkaskaden), muss vorher `MapWorld.update(camera)` für sie aufrufen. Gelände, Straßen und Pflanzen enthalten nur, was die letzte Kamera sieht.
 - **Schatten.** Gelände und Straßen werfen keine Schatten. Bäume, Palmen, Leitplanken und Kit-Zellen legen nur nahe oder gröbere Teile in die Schattenkarte (`onBeforeShadow`). Ein eigener Schatten-Pass muss diese Aufrufe erhalten.
 - **Licht.** Die Farben sind als Albedo gewählt (Asphalt 0,08-0,15, trockenes Gras 0,2-0,3) und nicht gegen den warmen Dunst angehoben.
-- **Lücke in der Karte.** Bei `canal-leap` (x -324 bis -294, z 234 bis 238) steht in der gebackenen Oberfläche Gras und etwas Fels in der Kanalböschung. Der Client zeichnet dort Bewuchs, weil die Physik dort auf Gras rechnet. Zu beheben im Bake.
+- **Lücke in der Karte.** Behoben: Die Kanalböschung bei `canal-leap` ist in der gebackenen Oberfläche jetzt Beton.
