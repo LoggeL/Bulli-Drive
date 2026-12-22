@@ -19,7 +19,7 @@ import { furnitureGeometry } from './streetFurniture.js';
 import { FINISH, PropBatch, type Finish } from './furniture.js';
 import { HeroPropsLayer } from './heroProps.js';
 import { mergeKit, pieceGeometry, type KitCatalog, type KitInstance } from './kit.js';
-import { cellDistance, cellKey, cellLod, CELL_SIZES, occupiedCells, selectCells, type CellLevel, type CellRef } from './kitCells.js';
+import { cellDistance, cellKey, cellLod, CELL_SIZES, drawsCoarse, occupiedCells, selectCells, type CellLevel, type CellRef } from './kitCells.js';
 import type { WorldMaterials } from './materials.js';
 import { createPalmField, type PalmField, type PalmSpot } from './palms.js';
 import { alongPolyline, polylineLength, postsAlong, railPieces } from './railings.js';
@@ -28,7 +28,8 @@ import { BUSH_CELL, createBushMaterial, leafBushGeometry } from './bushes.js';
 import { GroundCover } from './groundCover.js';
 import { groundUniforms } from './groundGlsl.js';
 import { heightTexture } from './heightMap.js';
-import { createRoads, showRoads } from './roads.js';
+import { ChunkedMesh } from './chunkedMesh.js';
+import { Roads } from './roads.js';
 import { mailboxSpots, ranchFences, scatterDecor, type DecorSpot } from './scatter.js';
 import { createPostFoamMaterial, createSea, postFoamGeometry, postsAt, type WaterPost } from './sea.js';
 import { createTerrainMaterial, createTerrainTextures, groundUnderDecks, TerrainField, type TerrainTextures } from './terrain.js';
@@ -96,6 +97,8 @@ interface CellMesh {
     ref: CellRef;
     mesh: THREE.Mesh | null;
     lastUsed: number;
+    // Draws the coarser LOD behind its own (drawsCoarse)
+    coarse: boolean;
 }
 
 // The chain-link panels: a diamond mesh of wire cut out in the shader
@@ -160,7 +163,8 @@ export class MapWorld {
     private readonly terrainTextures: TerrainTextures;
     private readonly terrainMaterial: THREE.Material;
     private readonly seaMesh: THREE.Mesh | null = null;
-    private readonly roadsGroup: THREE.Group;
+    private readonly roads: Roads;
+    private readonly chunked: ChunkedMesh[] = [];
     private readonly heights: THREE.DataTexture | null = null;
     private readonly cover: GroundCover | null = null;
     private trees: TreeField | null = null;
@@ -216,8 +220,8 @@ export class MapWorld {
             this.group.add(this.seaMesh);
         }
 
-        this.roadsGroup = createRoads(map.net, ground, tier, groundUniforms(this.terrainTextures.ground, spec, map.atmosphere), map.atmosphere.biome, spec);
-        this.group.add(this.roadsGroup);
+        this.roads = new Roads(map.net, ground, tier, groundUniforms(this.terrainTextures.ground, spec, map.atmosphere), map.atmosphere.biome, this.grid);
+        this.group.add(this.roads.group);
 
         this.kitGroup.name = 'kit';
         this.group.add(this.kitGroup);
@@ -372,7 +376,7 @@ export class MapWorld {
         const key = cellKey(ref.level, ref.i, ref.j);
         let cell = this.cells.get(key);
         if (cell) return cell;
-        const geometry = this.kit ? mergeKit(this.kit, this.cellMembers(ref), cellLod(ref.level, this.quality.kit.nearLod, this.quality.kit.midLod)) : null;
+        const geometry = this.kit ? mergeKit(this.kit, this.cellMembers(ref), cellLod(ref.level, this.quality.kit.nearLod, this.quality.kit.midLod), ref.level > 0 ? this.quality.kit.shadowLod : undefined) : null;
         let mesh: THREE.Mesh | null = null;
         if (geometry && this.kit) {
             mesh = new THREE.Mesh(geometry, this.kit.material);
@@ -381,9 +385,18 @@ export class MapWorld {
             mesh.receiveShadow = true;
             mesh.matrixAutoUpdate = false;
             mesh.visible = false;
+            const { shadowRange } = geometry.userData as { shadowRange?: { start: number; count: number } };
+            if (shadowRange) {
+                let start = 0, count = 0;
+                mesh.onBeforeShadow = () => {
+                    ({ start, count } = geometry.drawRange);
+                    geometry.setDrawRange(shadowRange.start, shadowRange.count);
+                };
+                mesh.onAfterShadow = () => geometry.setDrawRange(start, count);
+            }
             this.kitGroup.add(mesh);
         }
-        cell = { ref, mesh, lastUsed: this.frame };
+        cell = { ref, mesh, lastUsed: this.frame, coarse: false };
         this.cells.set(key, cell);
         return cell;
     }
@@ -425,8 +438,15 @@ export class MapWorld {
         for (const cell of this.cells.values()) {
             const on = draw.has(cell);
             if (cell.mesh) {
+                const d = on && cell.ref.level > 0 ? cellDistance(x, z, cell.ref.level, cell.ref.i, cell.ref.j, this.originX, this.originZ) : Infinity;
                 cell.mesh.visible = on;
-                cell.mesh.castShadow = on && cell.ref.level > 0 && cellDistance(x, z, cell.ref.level, cell.ref.i, cell.ref.j, this.originX, this.originZ) < reach;
+                cell.mesh.castShadow = d < reach;
+                const { geometry } = cell.mesh, coarser = geometry.userData.shadowRange as { start: number; count: number } | undefined;
+                if (coarser && on) {
+                    cell.coarse = drawsCoarse(d, this.quality.kit, cell.coarse);
+                    if (cell.coarse) geometry.setDrawRange(coarser.start, coarser.count);
+                    else geometry.setDrawRange(0, coarser.start);
+                }
             }
             if (on) cell.lastUsed = this.frame;
         }
@@ -794,10 +814,8 @@ export class MapWorld {
             }
             const out = new THREE.Group();
             out.name = name;
-            const frameMesh = frame.mesh(this.M.furniture, { cast: true, receive: true });
-            const panelMesh = panels.mesh(fenceMaterial(this.tier), { cast: false, receive: true });
-            if (frameMesh) out.add(frameMesh);
-            if (panelMesh) out.add(panelMesh);
+            this.addChunked(out, frame.build(), this.M.furniture, `${name}-frame`, true);
+            this.addChunked(out, panels.build(), fenceMaterial(this.tier), `${name}-panels`, false);
             return out;
         };
         const arena = this.map.fences.filter(fence => !fence.party).map(fence => fence.line);
@@ -872,8 +890,17 @@ export class MapWorld {
             });
         }
         this.addTelescopes(batch);
-        const mesh = batch.mesh(this.M.furniture, { cast: true, receive: true });
-        if (mesh) group.add(mesh);
+        this.addChunked(group, batch.build(), this.M.furniture, 'railings', true);
+    }
+
+    // Merged props all over the map, drawn as far as the guard rails
+    private addChunked(group: THREE.Group, geometry: THREE.BufferGeometry | null, material: THREE.Material, name: string, cast: boolean): void {
+        if (!geometry) return;
+        const chunked = new ChunkedMesh(geometry, material, name, this.quality.sight.rails, this.grid);
+        chunked.mesh.castShadow = cast;
+        chunked.mesh.receiveShadow = true;
+        this.chunked.push(chunked);
+        group.add(chunked.mesh);
     }
 
     // The lookout's coin telescopes (design 3.3): two at its lot's railing,
@@ -947,7 +974,8 @@ export class MapWorld {
         this.terrain.update(x, z);
         const key = this.view.update(camera);
         this.terrain.look(camera);
-        showRoads(this.roadsGroup, x, z, this.quality.roads);
+        this.roads.update(this.view, this.quality.roads);
+        for (const chunked of this.chunked) chunked.update(this.view);
         for (const instances of this.instanced) instances.update(this.view, key, x, z);
         this.updateKit(x, z);
         this.trees?.update(camera);
@@ -1024,7 +1052,7 @@ export class MapWorld {
                 }
             });
         };
-        disposeOwned(this.roadsGroup, true);
+        disposeOwned(this.roads.group, true);
 
         // 4. Merged kit cells & rail terminals (KitCatalog.material stays shared)
         for (const cell of this.cells.values()) {
@@ -1070,6 +1098,7 @@ export class MapWorld {
     setQuality(quality: WorldQuality): void {
         this.quality = quality;
         this.trees?.setQuality(quality.trees);
+        for (const chunked of this.chunked) chunked.sight = quality.sight.rails;
         this.instanced.forEach(instances => {
             const name = instances.mesh.name;
             if (name.startsWith('sea')) return;

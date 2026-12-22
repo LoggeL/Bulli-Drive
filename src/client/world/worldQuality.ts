@@ -69,7 +69,7 @@ export const WORLD_QUALITY: Record<WorldDetail, WorldQuality> = {
         terrain: TERRAIN_GRID.low,
         // Phones: LOD1 up close (no cornices), LOD2 beyond (design 10); the
         // near cells are the small ones, so fewer pieces cast shadows
-        kit: { lod0: 50, lod1: 110, sight: 650, hysteresis: 6, shadowReach: 60, nearLod: 1, midLod: 2 },
+        kit: { lod0: 50, lod1: 110, sight: 650, hysteresis: 6, shadowReach: 60, nearLod: 1, midLod: 2, shadowLod: 2, coarseFrom: 55 },
         roads: { walk: 420, pavers: 420, dirt: 700, gravel: 700, sand: 700 },
         sight: { trees: 500, scatter: 120, rocks: 300, rocksNear: 45, rails: 320, railsNear: 0, furniture: 160, furnitureNear: 35 },
         scatter: 0.55,

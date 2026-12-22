@@ -143,7 +143,7 @@ float groundBank( float texel, vec4 n29, vec4 n7 ) {
 }
 // Dry concrete: slow noise a, b, fine grain around 1
 vec3 groundConcrete( float a, float b, vec3 grain ) {
-	return vec3( 0.392, 0.376, 0.342 ) * mix( vec3( 1.0 ), grain, 0.4 ) * mix( 0.82, 1.14, a ) * mix( 0.9, 1.08, b );
+	return vec3( 0.398, 0.388, 0.365 ) * mix( vec3( 1.0 ), grain, 0.4 ) * mix( 0.82, 1.14, a ) * mix( 0.9, 1.08, b );
 }
 // Open gravel (a quarry floor), not the narrow strip along a track
 float groundPit( float gravelTexel ) {

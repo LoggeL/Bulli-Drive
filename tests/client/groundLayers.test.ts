@@ -7,7 +7,6 @@ import { SURFACE, ZONE } from '../../src/shared/map/types.js';
 import { coverCells, GROWS, GrowthMap, maxCoverCells } from '../../src/client/world/groundCover.js';
 import { buildGroundLayers } from '../../src/client/world/groundLayers.js';
 import { buildGroundMask, buildMoisture, MASK_NEAR, MASK_RANGE } from '../../src/client/world/groundMask.js';
-import { showRoads } from '../../src/client/world/roads.js';
 import { edge, makeHeightfield, network, node, PROFILE } from '../shared/map/fixtures.js';
 
 // What the shaders know about the ground (src/client/world/groundMask.ts,
@@ -174,25 +173,5 @@ describe('the cells of the ground cover', () => {
                 }
             }
         }
-    });
-});
-
-describe('the road blocks in sight', () => {
-    it('are drawn up to their layer\'s distance, layers without one always', () => {
-        const block = (layer: string, x: number) => {
-            const mesh = new THREE.Mesh(new THREE.BoxGeometry(100, 1, 100).translate(x, 0, 0));
-            mesh.geometry.computeBoundingBox();
-            mesh.userData.layer = layer;
-            return mesh;
-        };
-        // The nearest edges at 0, 350 and 450 m
-        const group = new THREE.Group().add(block('walk', 0), block('walk', 400), block('walk', 500), block('asphalt', 5000));
-        const shown = () => group.children.map(mesh => mesh.visible);
-        showRoads(group, 0, 0, { walk: 420 });
-        expect(shown()).toEqual([true, true, false, true]);
-        showRoads(group, 100, 0, { walk: 420 });
-        expect(shown()).toEqual([true, true, true, true]);
-        showRoads(group, 0, 0, {});
-        expect(shown()).toEqual([true, true, true, true]);
     });
 });

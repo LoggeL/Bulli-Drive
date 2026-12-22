@@ -1,12 +1,13 @@
 import * as THREE from 'three';
-import type { GridSpec } from '../../shared/map/heightfield.js';
 import type { MapAtmosphereSpec } from '../../shared/map/registry.js';
 import type { RoadNetwork } from '../../shared/map/roadNetwork.js';
 import type { RenderTier } from '../effects/renderQuality.js';
 import { biomeTexture } from './biomeTextures.js';
+import type { ChunkGrid, ChunkView } from './chunkedInstances.js';
+import { ChunkedMesh } from './chunkedMesh.js';
 import { FETCH_FRAGMENT, GROUND_DECL, type GroundUniforms } from './groundGlsl.js';
 import { patchWorldMaterial } from './materials.js';
-import { buildRoadGeometry, ROAD_LAYERS, splitByChunk, type HeightFn, type MeshArrays, type RoadLayer } from './roadGeometry.js';
+import { buildRoadGeometry, ROAD_LAYERS, type HeightFn, type MeshArrays, type RoadLayer } from './roadGeometry.js';
 import {
     ASPHALT_COLOR, CONCRETE_COLOR, ICE_ROAD_COLOR, PAVER_COLOR, ROAD_MARKINGS_DECL, ROAD_SURFACE_DECL, ROAD_VERTEX_DECL,
     SNOW_ROAD_COLOR, TRACK_COLOR, WALK_COLOR, worldUvVertex
@@ -14,11 +15,9 @@ import {
 import { worldTexture } from './textures.js';
 
 // The road meshes of a curated map (docs/phase-3-design.md 5.4, 5.5 and 9):
-// one mesh per surface and 500 m block (ribbons, junctions and lots, the
-// sidewalks with their curbs, the plaza's pavers), so the blocks out of view
-// are culled: the whole map is some 45 k triangles, which a CPU rasterizer
-// (the software tier) would otherwise transform every frame. Blocks of
-// four chunks, since each surface of a block costs a draw call. The surfaces
+// one mesh and one draw call per surface (ribbons, junctions and lots, the
+// sidewalks with their curbs, the plaza's pavers); only the triangles of
+// the 250 m chunks in view are drawn (chunkedMesh.ts). The surfaces
 // and markings come from the road shaders (roadGlsl.ts; roadGeometry.ts lists
 // the attributes): centre lines, lane lines, edge lines, parking, stop lines and
 // crosswalks at the junctions, stalls on the lots, worn where the wheels
@@ -169,61 +168,40 @@ function toGeometry(arrays: MeshArrays): THREE.BufferGeometry {
     return geometry;
 }
 
-// The 4 × 4 blocks over the map's data square (default: -1000 to 1000 m, 500 m blocks)
-const BLOCK_SIZE = 500;
-export function roadBlock(x: number, z: number, originX = -1000, originZ = -1000, blockSize = BLOCK_SIZE): number {
-    const i = Math.min(3, Math.max(0, Math.floor((x - originX) / blockSize)));
-    const j = Math.min(3, Math.max(0, Math.floor((z - originZ) / blockSize)));
-    return j * 4 + i;
-}
-
-/** How far the blocks of a layer are drawn (m); layers without an entry always. */
+/** How far the chunks of a layer are drawn (m); layers without an entry always. Beyond it the earth under them, painted by the terrain, stands for them. */
 export type RoadSight = Partial<Record<RoadLayer, number>>;
 
-/** Shows the blocks within their layer's sight of (x, z): beyond it the earth under them, painted by the terrain, stands for them. */
-export function showRoads(group: THREE.Group, x: number, z: number, sight: RoadSight): void {
-    for (const child of group.children) {
-        const far = sight[child.userData.layer as RoadLayer];
-        if (far === undefined) {
-            child.visible = true;
-            continue;
-        }
-        const { min, max } = (child as THREE.Mesh).geometry.boundingBox!;
-        const dx = Math.max(min.x - x, 0, x - max.x), dz = Math.max(min.z - z, 0, z - max.z);
-        child.visible = dx * dx + dz * dz <= far * far;
-    }
-}
+/** The roads, lots and sidewalks of the map: one mesh per surface, culled by chunk. */
+export class Roads {
+    readonly group = new THREE.Group();
+    private readonly layers = new Map<RoadLayer, ChunkedMesh>();
 
-/** The roads, lots and sidewalks of the map: one mesh per layer and block. */
-export function createRoads(
-    net: RoadNetwork,
-    height: HeightFn,
-    tier: RenderTier,
-    uniforms: GroundUniforms,
-    biome: MapAtmosphereSpec['biome'] = 'coastal',
-    grid?: GridSpec
-): THREE.Group {
-    const group = new THREE.Group();
-    group.name = 'roads';
-    const originX = grid?.originX ?? -1000;
-    const originZ = grid?.originZ ?? -1000;
-    const extent = grid ? (grid.cols - 1) * grid.cellSize : 2000;
-    const blockSize = Math.max(250, extent / 4);
-    const blockOf = (x: number, z: number) => roadBlock(x, z, originX, originZ, blockSize);
-    const layers = buildRoadGeometry(net, height);
-    for (const layer of ROAD_LAYERS) {
-        if (!layers[layer].index.length) continue;
-        const material = createRoadMaterial(layer, tier, uniforms, biome);
-        for (const [block, arrays] of splitByChunk(layers[layer], blockOf)) {
-            const mesh = new THREE.Mesh(toGeometry(arrays), material);
-            mesh.name = `road-${layer}-${block}`;
-            mesh.userData.layer = layer;
-            mesh.receiveShadow = true;
+    constructor(
+        net: RoadNetwork,
+        height: HeightFn,
+        tier: RenderTier,
+        uniforms: GroundUniforms,
+        biome: MapAtmosphereSpec['biome'] = 'coastal',
+        grid?: ChunkGrid
+    ) {
+        this.group.name = 'roads';
+        const arrays = buildRoadGeometry(net, height);
+        for (const layer of ROAD_LAYERS) {
+            if (!arrays[layer].index.length) continue;
+            const chunked = new ChunkedMesh(toGeometry(arrays[layer]), createRoadMaterial(layer, tier, uniforms, biome), `road-${layer}`, Infinity, grid);
+            chunked.mesh.receiveShadow = true;
             // Only the curbs would cast, and only a sliver: not worth the pass
-            mesh.castShadow = false;
-            mesh.matrixAutoUpdate = false;
-            group.add(mesh);
+            chunked.mesh.castShadow = false;
+            this.layers.set(layer, chunked);
+            this.group.add(chunked.mesh);
         }
     }
-    return group;
+
+    /** Shows the chunks in view, each layer up to its sight. */
+    update(view: ChunkView, sight: RoadSight): void {
+        for (const [layer, chunked] of this.layers) {
+            chunked.sight = sight[layer] ?? Infinity;
+            chunked.update(view);
+        }
+    }
 }
