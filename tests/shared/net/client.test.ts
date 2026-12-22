@@ -121,14 +121,15 @@ describe('events about the own car', () => {
         const { net } = client();
         net.setWindow('ghost', 0, 1000);
         net.resumeOwn({
-            alive: true, spawnTick: 42,
+            alive: true, road: 7, spawnTick: 42,
             powerups: [{ type: 'speed', startTick: 40, endTick: 90 }, { type: 'wings' as never, startTick: 0, endTick: 99 }]
         });
         expect(net.powerupActive('speed', 50)).toBe(true);
         expect(net.powerupActive('ghost', 50)).toBe(false);
         expect(net.spawnTick).toBe(42);
         expect(net.prediction!.adoptNext).toBe(true);
-        net.resumeOwn({ alive: false, spawnTick: 42, powerups: [] });
+        expect(net.prediction!.adoptRoad).toBe(7);
+        net.resumeOwn({ alive: false, road: -1, spawnTick: 42, powerups: [] });
         expect(net.prediction!.adoptNext).toBe(false);
     });
 });

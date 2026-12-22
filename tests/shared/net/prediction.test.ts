@@ -428,6 +428,25 @@ describe('the road a reset goes back to', () => {
         expect(landed).toEqual([0, 30]);
     });
 
+    it('is the one the server names when a resumed session takes its car back beside the road', () => {
+        const p = new Prediction(createSimCar('me', 'bulli', 'standard'), world, () => null);
+        p.startAt(1);
+        // It stands beside both roads
+        const self = createVehicleState();
+        spawnVehicle(self, world, 12, 8, 0);
+        const landsAt = (road: number) => {
+            p.despawn();
+            p.adoptNext = true;
+            p.adoptRoad = road;
+            p.reconcile(snapshot(p.tick + 1, self));
+            p.advance({ ...reset, throttle: 0 }, 0);
+            for (let i = 0; i < 100 && !p.car.events.reset; i++) p.advance({ ...reset, throttle: 0 }, 0);
+            return p.car.state.x;
+        };
+        expect(landsAt(1)).toBe(30);
+        expect(landsAt(0)).toBe(0);
+    });
+
     it('is the one before a correction took the car off the other', () => {
         const p = new Prediction(createSimCar('me', 'bulli', 'standard'), world, () => null);
         p.startAt(1);

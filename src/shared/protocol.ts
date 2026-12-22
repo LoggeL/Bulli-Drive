@@ -263,6 +263,8 @@ export interface ActivityRecord {
 // last spawned (respawn shield) and its powerup windows
 export interface ResumeState {
     alive: boolean;
+    // The road the car drove on last (SimCar.lastRoad), where a reset puts it
+    road: number;
     spawnTick: number;
     powerups: { type: string; startTick: number; endTick: number }[];
 }

@@ -29,6 +29,7 @@ import { MAP_IDS } from '../shared/map/registry.js';
 import { mapFor } from './maps.js';
 import { laneGraphOf } from './traffic/TrafficManager.js';
 import { RoomManager } from './rooms/lobby.js';
+import { prepareTracks } from './rooms/RaceRoom.js';
 import { roomOptions } from './rooms/Room.js';
 import type { Session } from './session.js';
 import { SessionRegistry } from './sessions.js';
@@ -171,12 +172,13 @@ roomOptions.allowDebugPlace = process.env.E2E === '1';
 
 const map = mapFor();
 roomOptions.trafficCars = TRAFFIC_CARS_PER_ROOM;
-// Every map and its traffic's lanes now, not when the first player opens it:
+// Every map, its traffic's lanes and its races now, not when the first player opens it:
 // building one takes up to 0.4 s, and all rooms would stand still for it
 for (const id of MAP_IDS) {
     try {
         const built = mapFor(id);
         if (roomOptions.trafficCars > 0) laneGraphOf(built);
+        prepareTracks(built);
     } catch (error) {
         // The others can be played; a room on this one fails to open as before
         console.error(`Map ${id} cannot be built:`, error);

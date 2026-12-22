@@ -151,6 +151,7 @@ export class NetClient {
         }
         this.spawnTick = resume.spawnTick;
         p.adoptNext = resume.alive;
+        p.adoptRoad = resume.road;
     }
 
     /** The connection is gone: the prediction runs out shortly after now. */

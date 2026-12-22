@@ -25,7 +25,7 @@ import {
 } from '../../shared/net/constants.js';
 import { matchWheels } from '../../shared/sim/drivetrain.js';
 import { applyContactGhostFloor, copyInput, stopInput } from '../../shared/sim/inputs.js';
-import { createVehicleInput, type CarClassId, type SimCar, type VehicleInput } from '../../shared/sim/types.js';
+import { createVehicleInput, ROAD_UNKNOWN, type CarClassId, type SimCar, type VehicleInput } from '../../shared/sim/types.js';
 import { createSimCar, placeVehicle, spawnVehicle } from '../../shared/sim/vehicle.js';
 import { createVehicleParams, hullReach, isCarClassId } from '../../shared/sim/vehicleClasses.js';
 import { stepWorld } from '../../shared/sim/world.js';
@@ -330,7 +330,12 @@ export abstract class Room {
     }
 
     resumeState(member: RoomMember): ResumeState {
-        return { alive: !!member.car && member.alive, spawnTick: member.spawnTick, powerups: this.powerupWindows(member) };
+        return {
+            alive: !!member.car && member.alive,
+            road: member.car?.lastRoad ?? ROAD_UNKNOWN,
+            spawnTick: member.spawnTick,
+            powerups: this.powerupWindows(member)
+        };
     }
 
     roomStateFor(member: RoomMember, resume = false): ServerMessage {

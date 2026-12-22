@@ -70,6 +70,7 @@ export interface HealthReport {
     tickP95Ms: number;
     tickP99Ms: number;
     overruns: number;
+    slowTicks: number;
     bytesInPerSec: number;
     bytesOutPerSec: number;
     kicks: number;
@@ -105,6 +106,7 @@ export function healthReport(src: HealthSources, nowMs: number): HealthReport {
         tickP95Ms: round3(metrics.percentile(0.95)),
         tickP99Ms: round3(metrics.percentile(0.99)),
         overruns: metrics.overruns,
+        slowTicks: metrics.slowTicks,
         bytesInPerSec: src.traffic.inPerSec,
         bytesOutPerSec: src.traffic.outPerSec,
         kicks: src.kicks(),

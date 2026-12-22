@@ -197,9 +197,9 @@ describe('resume state', () => {
         const waiting = fakeSession();
         lobby.join(waiting, 'freeroam');
         const room = waiting.room!;
-        expect(room.resumeState(waiting.member!)).toEqual({ alive: false, spawnTick: -1, powerups: [] });
+        expect(room.resumeState(waiting.member!)).toEqual({ alive: false, road: -1, spawnTick: -1, powerups: [] });
         ready(lobby, waiting);
         room.step(0);
-        expect(room.resumeState(waiting.member!)).toEqual({ alive: true, spawnTick: room.tick, powerups: [] });
+        expect(room.resumeState(waiting.member!)).toEqual({ alive: true, road: waiting.member!.car!.lastRoad, spawnTick: room.tick, powerups: [] });
     });
 });

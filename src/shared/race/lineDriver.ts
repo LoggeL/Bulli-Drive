@@ -12,14 +12,12 @@
 import type { RandomSource } from '../math/rng.js';
 import { isPaved, SURFACE } from '../map/types.js';
 import { BTN_BOOST, BTN_HANDBRAKE } from '../sim/constants.js';
-import { brakeLimit, driveLimit, type LimitParams } from '../sim/limits.js';
-import { VEHICLE_CLASSES } from '../sim/vehicleClasses.js';
+import { brakeLimit, driveLimit } from '../sim/limits.js';
 import type { CarClassId, VehicleInput, VehicleParams, VehicleState } from '../sim/types.js';
-import { drivingPath } from './drivingLine.js';
+import { matchedPace, plannedPath, plannedProfile } from './botPlans.js';
 import { createProjection, lineDelta, pointAt, projectGlobal, projectNear, type Polyline, type Projection } from './geometry.js';
 import type { Course } from './progress.js';
 import { forwardSpeed, pursuitSteer, StuckWatch, wrapAngle } from './pursuit.js';
-import { profileTime, speedProfile } from './racingLine.js';
 import { DRAFT_MIN_SPEED, LAUNCH_WINDOW_TICKS, START_GHOST_TICKS } from './rules.js';
 import type { BotLevel } from './types.js';
 
@@ -54,13 +52,6 @@ export const BOT_SKILLS: Readonly<Record<BotLevel, BotSkill>> = {
     hard: { speedScale: 0.98, lineUse: 1, lookaheadTime: 0.4, noise: 0.3, mood: 0.015, delayTicks: 2, boost: true, handbrake: true, draft: true, launchPerfect: 0.8 }
 };
 
-// The cars of a field differ by up to a tenth in their race time. A bot in a
-// quicker car than the players' holds back and one in a slower car drives
-// closer to its limit, so this share of the difference is gone; the rest
-// stays, a sports car is still the one to beat. Set once at the start from
-// the plan of the whole track: nothing during a race depends on where the
-// players are.
-export const CLASS_LEVELLING = 0.75;
 // No bot is asked for more than this share of its speed profile
 const MAX_SCALE = 1;
 // Every bot's own form: its pace differs by up to this share
@@ -228,7 +219,8 @@ export class LineDriver {
     private readonly other: Projection = createProjection();
     // The cars it takes into account this tick
     private readonly solid: TrafficCar[] = [];
-    private middle: Float64Array | null = null;
+    // The speeds on the middle of the road, null if that is its line
+    private readonly middle: Float64Array | null;
     private lineIndex = -1;
     private sLine = 0;
     private lastX = NaN;
@@ -264,10 +256,11 @@ export class LineDriver {
         this.skill = BOT_SKILLS[level];
         this.lane = new Wander(random, NOISE_PERIOD_TICKS);
         this.mood = new Wander(random, MOOD_PERIOD_TICKS);
-        this.path = drivingPath(course, this.skill.lineUse);
-        this.profile = speedProfile(this.path, params, course.surfaces, course.heights);
+        this.path = plannedPath(course, this.skill.lineUse);
+        this.profile = plannedProfile(course, this.skill.lineUse, params);
+        this.middle = this.path === course.line ? null : plannedProfile(course, 0, params);
         this.pace = this.skill.speedScale;
-        if (rivals.length > 0) this.pace = Math.min(MAX_SCALE, this.pace * this.levelling(rivals)) * (1 + FORM_SPREAD * (2 * random() - 1));
+        if (rivals.length > 0) this.pace = Math.min(MAX_SCALE, this.pace * matchedPace(course, this.skill.lineUse, this.pace, params, rivals)) * (1 + FORM_SPREAD * (2 * random() - 1));
         // Reaction of the pedals behind another car (s)
         this.follow = (this.skill.delayTicks + 6) * DT;
         const size = this.skill.delayTicks + 1;
@@ -565,33 +558,9 @@ export class LineDriver {
         return Math.min(min, profile[i1]);
     }
 
-    // The same on the middle of the road, planned when first needed
+    // The same on the middle of the road
     private middleMin(s0: number, s1: number): number {
-        if (this.path === this.course.line) return Infinity;
-        this.middle ??= speedProfile(this.course.line, this.params, this.course.surfaces, this.course.heights);
-        return this.profileMin(s0, s1, this.middle);
-    }
-
-    // Factor on the pace that takes CLASS_LEVELLING of the difference
-    // between the car's race time and the rivals' (at the same level) away
-    private levelling(rivals: readonly CarClassId[]): number {
-        const { surfaces, heights } = this.course;
-        const time = (params: LimitParams, profile: Float64Array, scale: number) => profileTime(this.path, params, profile, scale, surfaces, heights);
-        const own = time(this.params, this.profile, this.pace);
-        let target = 0;
-        for (const id of rivals) {
-            const car = VEHICLE_CLASSES[id];
-            target += time(car, speedProfile(this.path, car, surfaces, heights), this.pace) / rivals.length;
-        }
-        target = own + CLASS_LEVELLING * (target - own);
-        // Slower for a higher target: halve the interval
-        let low = 0.6, high = 1.5;
-        for (let i = 0; i < 10; i++) {
-            const mid = (low + high) / 2;
-            if (time(this.params, this.profile, this.pace * mid) > target) low = mid;
-            else high = mid;
-        }
-        return (low + high) / 2;
+        return this.middle ? this.profileMin(s0, s1, this.middle) : Infinity;
     }
 
     // Place of the driving line across the road at station s (m, + = left)

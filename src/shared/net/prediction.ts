@@ -148,6 +148,8 @@ export class Prediction {
     // A resumed session (11.1): the car exists on the server; the next
     // snapshot with the own car brings it in, like a spawn at T_s
     adoptNext = false;
+    // The road it drove on last (SimCar.lastRoad), which no snapshot carries
+    adoptRoad = ROAD_UNKNOWN;
 
     private readonly history: HistoryEntry[] = [];
     private readonly cars: SimCar[] = [];
@@ -320,7 +322,7 @@ export class Prediction {
         if (self && !this.spawned && this.adoptNext) {
             this.adoptNext = false;
             this.spawned = true;
-            this.car.lastRoad = ROAD_UNKNOWN;
+            this.car.lastRoad = this.adoptRoad;
             this.snapNext = true;
         }
         if (!self || !this.spawned) {

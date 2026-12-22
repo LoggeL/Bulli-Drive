@@ -4,7 +4,8 @@ import { mulberry32 } from '../../shared/math/rng.js';
 import { raceGhostFloor, raceInputFilter } from '../../shared/race/inputFilter.js';
 import { applyLaunchMods, LaunchRecorder, type LaunchResult } from '../../shared/race/launch.js';
 import { createBotCourse } from '../../shared/race/drivingLine.js';
-import { LineDriver } from '../../shared/race/lineDriver.js';
+import { matchedPace, plannedProfile } from '../../shared/race/botPlans.js';
+import { BOT_SKILLS, LineDriver } from '../../shared/race/lineDriver.js';
 import {
     advanceProgress, createRaceProgress, resetBeforeNextGate, skipToPoint,
     type Course, type RaceProgress
@@ -18,8 +19,9 @@ import { computeStandings, gapAhead } from '../../shared/race/standings.js';
 import { nextTrack, trackDef, trackIdsForMap } from '../../shared/race/tracks/index.js';
 import type { BotLevel, RacePhase, RaceVote, TrackDef, TrackId } from '../../shared/race/types.js';
 import { stopInput } from '../../shared/sim/inputs.js';
-import { isCarClassId } from '../../shared/sim/vehicleClasses.js';
-import type { SimCar, VehicleInput, VehicleState } from '../../shared/sim/types.js';
+import { createSimCar } from '../../shared/sim/vehicle.js';
+import { isCarClassId, VEHICLE_CLASSES } from '../../shared/sim/vehicleClasses.js';
+import type { CarClassId, SimCar, VehicleInput, VehicleState } from '../../shared/sim/types.js';
 import type { SimWorld } from '../../shared/world/colliders.js';
 import type { MapData } from '../../shared/map/mapData.js';
 import { isMapId, mapDescriptor } from '../../shared/map/registry.js';
@@ -65,6 +67,25 @@ export function trackRuntime(map: MapData, id: TrackId): TrackRuntime {
         perMap.set(id, runtime);
     }
     return runtime;
+}
+
+/**
+ * Builds the race worlds of a map and what the bots plan with for every
+ * level, car and single rival, so that no countdown has to: all rooms would
+ * stand still for it.
+ */
+export function prepareTracks(map: MapData): void {
+    const cars = Object.keys(VEHICLE_CLASSES) as CarClassId[];
+    for (const id of trackIdsForMap(map)) {
+        const { course } = trackRuntime(map, id);
+        for (const skill of Object.values(BOT_SKILLS)) {
+            for (const car of cars) {
+                const params = createSimCar('plan', car).params;
+                for (const rival of cars) matchedPace(course, skill.lineUse, skill.speedScale, params, [rival]);
+                plannedProfile(course, 0, params);
+            }
+        }
+    }
 }
 
 export interface Racer {
