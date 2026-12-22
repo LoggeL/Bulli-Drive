@@ -63,7 +63,7 @@ const LOOKS: Record<RoadLayer, LayerLook> = {
         track: ground => ground.uSoil.value.clone().multiplyScalar(1.18), envMapIntensity: 0.5, offset: -2, paint: false, softEdge: true
     },
     gravel: {
-        map: pebbles, normalMap: pebblesNormal, period: 2.1, albedo: 0x8f887d, color: TRACK_COLOR(false), rough: MATTE,
+        map: pebbles, normalMap: pebblesNormal, period: 2.1, albedo: 0xa39d92, color: TRACK_COLOR(false), rough: MATTE,
         track: ground => ground.uGravel.value.clone(), envMapIntensity: 0.5, offset: -2, paint: false, softEdge: true
     },
     sand: {

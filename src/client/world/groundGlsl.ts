@@ -18,14 +18,15 @@ export interface GroundClimate {
     contrast: number;
     bushes: number;
     grass: number;
-    // Bare earth and the loose gravel of verges and tracks
+    // Bare earth; the loose gravel of verges, tracks and quarries: broken
+    // stone under its own dust, lighter than the earth
     soil: readonly [number, number, number];
     gravel: readonly [number, number, number];
 }
 
 export const GROUND_CLIMATE: Record<MapAtmosphereSpec['biome'], GroundClimate> = {
     // Late spring on the coast: gold on the ridges, green in the hollows
-    coastal: { green: 0.36, contrast: 1, bushes: 0.74, grass: 1, soil: [0.212, 0.156, 0.104], gravel: [0.265, 0.225, 0.178] },
+    coastal: { green: 0.36, contrast: 1, bushes: 0.74, grass: 1, soil: [0.212, 0.156, 0.104], gravel: [0.36, 0.326, 0.275] },
     alpine: { green: 0.86, contrast: 0.45, bushes: 0.35, grass: 0.9, soil: [0.15, 0.115, 0.08], gravel: [0.21, 0.205, 0.2] },
     quarry: { green: 0.05, contrast: 0.5, bushes: 0.24, grass: 0.2, soil: [0.33, 0.232, 0.15], gravel: [0.36, 0.268, 0.18] },
     forge: { green: 0.5, contrast: 0.85, bushes: 0.5, grass: 1, soil: [0.17, 0.115, 0.08], gravel: [0.17, 0.155, 0.145] }
@@ -134,6 +135,19 @@ float groundBare( vec2 p, vec4 n29, vec4 n7, float grade, float green ) {
 	float thin = slow * 0.5 + n29.r * 0.42 + n7.b * 0.2;
 	// Where a biome grows little, earth is the rule and grass comes in patches
 	return max( smoothstep( 0.52, 0.86, thin + grade * 0.34 - green * 0.22 ), smoothstep( 0.4, 0.58, thin ) * ( 1.0 - uClimate.w ) * 1.1 ) * 0.88;
+}
+// Paved ground beside the roads (a flood channel's banks), 0..1: its rim
+// is worn, earth from above lies over it
+float groundBank( float texel, vec4 n29, vec4 n7 ) {
+	return smoothstep( 0.4, 0.5, texel + ( n7.g - 0.485 ) * 0.34 + ( n29.r - 0.44 ) * 0.3 );
+}
+// Dry concrete: slow noise a, b, fine grain around 1
+vec3 groundConcrete( float a, float b, vec3 grain ) {
+	return vec3( 0.392, 0.376, 0.342 ) * mix( vec3( 1.0 ), grain, 0.4 ) * mix( 0.82, 1.14, a ) * mix( 0.9, 1.08, b );
+}
+// Open gravel (a quarry floor), not the narrow strip along a track
+float groundPit( float gravelTexel ) {
+	return smoothstep( 0.6, 0.95, gravelTexel );
 }
 // Share of the ground under chaparral, 0..1: thick on north slopes and in
 // gullies, open on ridges and pasture

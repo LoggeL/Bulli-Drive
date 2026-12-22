@@ -90,6 +90,8 @@ export class GrowthMap {
             for (let i = 0; i < width; i++) {
                 const k = j * width + i;
                 if (data[layer * 2 + k * 4] < edge || data[layer * 2 + k * 4 + 2] < 40) continue;
+                // The middle of a paved bank (layer 3 A)
+                if (data[layer * 3 + k * 4 + 3] === 255) continue;
                 if (wet && heightOffset + hf.q[k] * heightScale < 0.4) continue;
                 // Layer 3 (groundLayers.ts): G town, B wild land. Between
                 // two grid points both are blended, so any trace counts

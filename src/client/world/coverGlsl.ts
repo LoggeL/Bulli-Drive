@@ -99,6 +99,10 @@ export const GRASS_VERTEX = /* glsl */`
 		float grows = mask.b * uClimate.w * smoothstep( mix( 0.5, 0.05, town ), mix( 1.9, 0.4, town ), edge ) * smoothstep( 0.0, 1.5, trackEdge );
 		grows *= ( 1.0 - 0.8 * bare ) * ( 1.0 - smoothstep( 0.62, 0.95, s.grade ) ) * ( 1.0 - 0.6 * land.r );
 		grows *= 1.0 - 0.75 * clamp( sa.a + sa.b, 0.0, 1.0 );
+		// A few dry tufts in a gravel pit and on a paved bank
+		float barren = max( groundPit( sa.a ), groundBank( land.a, n29, n7 ) * 1.1 );
+		grows *= 1.0 - 0.86 * barren;
+		barren = min( 1.0, barren );
 		grows *= 1.0 - smoothstep( 0.3, 0.7, sb.r );
 		// Tussocks and gaps between them, not on a lawn
 		float clump = textureLod( uNoise, p / 3.3, 0.0 ).g;
@@ -116,11 +120,11 @@ export const GRASS_VERTEX = /* glsl */`
 		// What grows: straw and wild oats where it is dry, broad blades in
 		// the green, flowers in drifts
 		float pick = coverDice();
-		float kind = green < 0.42 ? ( pick < 0.5 ? 0.0 : ( pick < 0.78 ? 1.0 : 3.0 ) ) : ( green < 0.62 ? ( pick < 0.4 ? 1.0 : ( pick < 0.7 ? 2.0 : 3.0 ) ) : ( pick < 0.86 ? 2.0 : 1.0 ) );
+		float kind = green * ( 1.0 - barren ) < 0.42 ? ( pick < 0.5 ? 0.0 : ( pick < 0.78 ? 1.0 : 3.0 ) ) : ( green < 0.62 ? ( pick < 0.4 ? 1.0 : ( pick < 0.7 ? 2.0 : 3.0 ) ) : ( pick < 0.86 ? 2.0 : 1.0 ) );
 		float drift = textureLod( uNoise, p / 118.0 + 0.7, 0.0 ).g + ( clump - 0.485 ) * 0.35;
 		float which = textureLod( uNoise, p / 390.0 + 0.2, 0.0 ).b;
 		float flower = 0.0;
-		if ( sb.g < 0.4 && dune < 0.3 && coverDice() < smoothstep( 0.64, 0.84, drift ) * 0.5 * uClimate.w ) {
+		if ( sb.g < 0.4 && dune < 0.3 && barren < 0.5 && coverDice() < smoothstep( 0.64, 0.84, drift ) * 0.5 * uClimate.w ) {
 			flower = 1.0;
 			kind = which < 0.42 ? 6.0 : ( which < 0.53 ? 4.0 : 5.0 );
 		}
@@ -150,7 +154,7 @@ export const GRASS_VERTEX = /* glsl */`
 		transformed = vec3( p.x, s.y - 0.03 * keep, p.y ) + vec3( local.x, 0.0, local.z ) + up * local.y + vec3( push.x, -0.35 * dot( push, push ) / max( tall, 0.05 ), push.y ) * step( 0.001, keep );
 
 		float v = clamp( ( n29.b * 0.5 + n7.g * 0.5 - 0.5 ) * 1.5 + 0.5 + ( size - 0.5 ) * 0.5, 0.0, 1.0 );
-		float own = clamp( green + ( coverDice() - 0.5 ) * 0.3, 0.0, 1.0 );
+		float own = clamp( green * ( 1.0 - 0.7 * barren ) + ( coverDice() - 0.5 ) * 0.3, 0.0, 1.0 );
 		vec3 tone = grassTone( own, v );
 		if ( kind >= 4.0 && kind < 6.5 ) tone = mix( tone, vec3( 0.1, 0.15, 0.045 ), 0.6 );
 		if ( kind == 7.0 ) tone = mix( vec3( 0.2, 0.2, 0.09 ), vec3( 0.34, 0.31, 0.17 ), v );
@@ -177,7 +181,7 @@ export const BUSH_VERTEX = /* glsl */`
 		float north = clamp( -s.normal.z * 2.6, -1.0, 1.0 );
 		float fray = groundFray( p );
 		float edge = min( groundDistance( mask.r ), groundDistance( mask.g ) ) + fray;
-		float open = mask.b * smoothstep( 1.4, 4.0, edge ) * ( 1.0 - clamp( sa.r * 0.6 + sa.a + sa.b + sb.a + sb.g * 2.0, 0.0, 1.0 ) ) * ( 1.0 - smoothstep( 0.95, 1.3, s.grade ) );
+		float open = mask.b * smoothstep( 1.4, 4.0, edge ) * ( 1.0 - smoothstep( 0.1, 0.4, land.a ) ) * ( 1.0 - clamp( sa.r * 0.6 + sa.a + sa.b + sb.a + sb.g * 2.0, 0.0, 1.0 ) ) * ( 1.0 - smoothstep( 0.95, 1.3, s.grade ) );
 		float want = groundBushes( p, land.b, mask.a, north ) * open;
 		float level = mix( 0.95, 0.1, want );
 		float blob = textureLod( tCover, p / 48.0, 1.0 ).r;
@@ -234,7 +238,7 @@ export const STONE_VERTEX = /* glsl */`
 		float edge = min( groundDistance( mask.r ), groundDistance( mask.g ) );
 		float grows = 0.05 + 0.55 * bare + 0.6 * sb.r + 0.4 * sa.a + 0.35 * smoothstep( 0.45, 0.9, s.grade );
 		grows *= smoothstep( 0.4, 0.62, n7.g + 0.12 * n29.a );
-		grows *= mask.b * step( 0.9, edge ) * ( 1.0 - sb.g ) * ( 1.0 - 0.9 * sa.r ) * ( 1.0 - land.g ) * ( 1.0 - sb.b );
+		grows *= mask.b * step( 0.9, edge ) * ( 1.0 - sb.g ) * ( 1.0 - 0.9 * sa.r ) * ( 1.0 - land.g ) * ( 1.0 - sb.b ) * ( 1.0 - land.a );
 		float snow = uUseElevSnow > 0.5 ? groundSnow( p, s.y, s.normal.z ) : sb.a;
 		grows *= ( 1.0 - 0.7 * smoothstep( 0.2, 0.7, snow ) ) * ( 1.0 - smoothstep( 0.1, 0.4, min( sb.a, sa.g ) ) );
 		float dice = coverDice();

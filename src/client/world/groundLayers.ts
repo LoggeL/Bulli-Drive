@@ -1,8 +1,8 @@
 import type { Heightfield } from '../../shared/map/heightfield.js';
 import { zoneCols } from '../../shared/map/heightfield.js';
 import type { MapData } from '../../shared/map/mapData.js';
-import { ZONE } from '../../shared/map/types.js';
-import { buildGroundMask } from './groundMask.js';
+import { SURFACE, ZONE } from '../../shared/map/types.js';
+import { buildGroundMask, MASK_NEAR, MASK_RANGE, type GroundMask } from './groundMask.js';
 import { blurChannel, buildTerrainSplat } from './terrainSplat.js';
 import { TREE_SIZE, treeSpecies } from './treeSpecies.js';
 
@@ -13,7 +13,8 @@ import { TREE_SIZE, treeSpecies } from './treeSpecies.js';
 //   2     distances to the roads, open ground, moisture (groundMask.ts)
 //   3     R crowns of the trees from above (their shade beyond the shadow
 //         map, sparse grass below them), G town: 1 where the nearest road has
-//         a kerb, B wild land that carries chaparral, A 255
+//         a kerb, B wild land that carries chaparral, A paved ground beside
+//         the roads (the concrete banks of a flood channel)
 
 export const GROUND_LAYERS = 4;
 
@@ -21,12 +22,40 @@ export interface GroundLayers {
     width: number;
     height: number;
     data: Uint8Array;
+    // Whether the map has paved banks (layer 3 A)
+    banks: boolean;
 }
 
 // Share of the ground that bushes may cover per zone
 const WILD: Record<number, number> = {
     [ZONE.wild]: 1, [ZONE.hills]: 1, [ZONE.cliffs]: 0.75, [ZONE.ranch]: 0.35, [ZONE.dunes]: 0.25
 };
+
+// A road covers its own surface cells and up to one more (2 m grid); paved
+// cells further out than this from every road's edge (m) are a bank, and so
+// are the ones between them and the road
+const BANK_FROM = 1.5;
+const BANK_JOIN = 3;
+
+/** Concrete the map has beside its roads, into channel 3 of `out` (RGBA); returns whether there is any. */
+export function markBanks(hf: Heightfield, mask: GroundMask, out: Uint8Array): boolean {
+    const { cols, rows } = hf.spec;
+    const beside = 255 * (BANK_FROM + MASK_NEAR) / MASK_RANGE;
+    let any = false;
+    for (let j = 0; j < rows; j++) {
+        for (let i = 0; i < cols; i++) {
+            const p = j * cols + i;
+            if (hf.surface[p] !== SURFACE.concrete || mask.data[p * 4] < beside) continue;
+            any = true;
+            for (let v = Math.max(0, j - BANK_JOIN); v <= Math.min(rows - 1, j + BANK_JOIN); v++) {
+                for (let u = Math.max(0, i - BANK_JOIN); u <= Math.min(cols - 1, i + BANK_JOIN); u++) {
+                    if (hf.surface[v * cols + u] === SURFACE.concrete) out[(v * cols + u) * 4 + 3] = 255;
+                }
+            }
+        }
+    }
+    return any;
+}
 
 export function buildGroundLayers(map: MapData, hf: Heightfield = map.hf): GroundLayers {
     const { cols, rows, cellSize, zoneCell, originX, originZ } = hf.spec;
@@ -46,11 +75,13 @@ export function buildGroundLayers(map: MapData, hf: Heightfield = map.hf): Groun
             const p = j * cols + i;
             land[p * 4 + 1] = mask.kerb[p] * 255;
             land[p * 4 + 2] = Math.round(255 * (WILD[hf.zones[zj + Math.min(zc - 1, Math.floor(i / perZone))]] ?? 0));
-            land[p * 4 + 3] = 255;
         }
     }
     // The zones are 8 m squares
     blurChannel(land, cols, rows, 2, 6);
+    const banks = markBanks(hf, mask, land);
+    // Their rim runs askew to the grid
+    if (banks) blurChannel(land, cols, rows, 3, 1);
     for (const plant of map.plants) {
         const species = treeSpecies(plant, map);
         if (!species) continue;
@@ -66,5 +97,5 @@ export function buildGroundLayers(map: MapData, hf: Heightfield = map.hf): Groun
             }
         }
     }
-    return { width: cols, height: rows, data };
+    return { width: cols, height: rows, data, banks };
 }

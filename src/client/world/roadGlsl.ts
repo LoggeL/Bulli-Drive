@@ -304,7 +304,7 @@ export const CONCRETE_COLOR = /* glsl */`
 		vec4 n38 = texture2D( uNoise, p / 38.0 + 0.21 );
 		vec3 broom = groundDetail( diffuseColor.rgb, vec3( 0.265, 0.2, 0.145 ) );
 		vec4 grain = texture2D( tGrain, p / 1.9 );
-		vec3 road = vec3( 0.385, 0.376, 0.356 ) * mix( vec3( 1.0 ), broom, 0.4 ) * mix( 0.82, 1.14, n9.r ) * mix( 0.9, 1.08, n38.g );
+		vec3 road = groundConcrete( n9.r, n38.g, broom );
 		roadRough = 0.86;
 		if ( vRoadWall < 0.5 ) {
 			road *= 0.8 + 0.4 * grain.r;
@@ -317,6 +317,19 @@ export const CONCRETE_COLOR = /* glsl */`
 			float stain = smoothstep( 0.5, 1.0, worn.b ) * smoothstep( 0.3, 0.8, n9.r );
 			road = mix( road, road * vec3( 0.62, 0.6, 0.57 ), stain * 0.55 );
 			roadRough -= 0.18 * stain;
+			// The bed of a flood channel: a dark thread where the last water
+			// ran, silt in streaks and along the foot of the banks
+			float bed = ribbon ? texture( tGround, vec3( groundUv( p ), 3.0 ) ).a : 0.0;
+			if ( bed > 0.02 ) {
+				vec4 flow = texture2D( uNoise, vec2( vRoad.x / 7.0, vRoad.y / 140.0 ) );
+				vec4 flow2 = texture2D( uNoise, vec2( vRoad.x / 2.2 + 0.3, vRoad.y / 37.0 ) );
+				float middle = ( vRoad.x + ( texture2D( uNoise, vec2( vRoad.y / 210.0, 0.37 ) ).r - 0.44 ) * 9.0 ) / 1.1;
+				float thread = exp( -middle * middle ) * smoothstep( 0.2, 0.6, flow2.g );
+				road *= 1.0 - bed * ( 0.34 * thread + 0.2 * smoothstep( 0.45, 0.8, flow.r ) );
+				float silt = smoothstep( 0.56, 0.84, flow.b * 0.6 + flow2.r * 0.5 ) * 0.5;
+				silt = max( silt, smoothstep( vRoadB.x - 1.7, vRoadB.x + 0.2, a + ( flow2.b - 0.49 ) * 1.6 + ( n3.r - 0.44 ) * 0.8 ) );
+				road = mix( road, uGravel * 0.92 * ( 0.8 + 0.4 * grain.r ), bed * silt * 0.6 );
+			}
 ${PAINT}
 		} else {
 			// Rain washes the dirt down from the edge
@@ -357,9 +370,9 @@ export const TRACK_COLOR = (farm: boolean) => /* glsl */`
 		}
 		vec3 road = mix( loose, packed * 1.1, clamp( ruts, 0.0, 1.0 ) );
 		road *= 1.0 - 0.13 * smoothstep( 0.75, 1.15, ruts );
-		// Puddle beds: finer, darker earth
+		// Puddle beds: finer, darker
 		float bed = smoothstep( 0.5, 0.85, n1.a * n21.a * 1.6 );
-		road = mix( road, uSoil * 0.72, bed * 0.45 );
+		road = mix( road, ${farm ? 'uSoil * 0.72' : 'uTrack * 0.7'}, bed * 0.45 );
 ${farm ? `		vec4 mask = texture( tGround, vec3( groundUv( p ), 2.0 ) );
 		float green = groundGreen( p, mask.a, 0.0, 0.0 );
 		road = mix( road, grassTone( green, n3.b ) * mix( vec3( 1.0 ), pebble, 0.5 ), strip * 0.8 * uClimate.w );` : ''}
