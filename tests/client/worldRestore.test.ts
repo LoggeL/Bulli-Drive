@@ -169,6 +169,7 @@ describe('the pictures of the trees', () => {
 
     it('leave nothing on the GPU and in the page when the world goes', async () => {
         const renderer = fakeRenderer();
+        const added = vi.spyOn(renderer.domElement, 'addEventListener'), removed = vi.spyOn(renderer.domElement, 'removeEventListener');
         const trees = new TreeField(spots, WORLD_QUALITY.high.trees, 'desktop');
         await trees.prepare(renderer as unknown as THREE.WebGLRenderer);
         trees.update(camera);
@@ -176,8 +177,10 @@ describe('the pictures of the trees', () => {
         expect(renderer.geometries.size).toBeGreaterThan(spots.length);
         trees.dispose();
         expect(renderer.geometries.size).toBe(0);
-        const renders = renderer.renders;
-        fire(renderer, 'webglcontextrestored');
-        expect(renderer.renders).toBe(renders);
+        // The canvas outlives the world: a listener would keep all of it
+        for (const type of ['webglcontextlost', 'webglcontextrestored']) {
+            expect(added.mock.calls.filter(call => call[0] === type).length).toBe(1);
+            expect(removed.mock.calls.filter(call => call[0] === type)).toEqual(added.mock.calls.filter(call => call[0] === type));
+        }
     });
 });
