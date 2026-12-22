@@ -91,11 +91,11 @@ export const VEHICLE_CLASSES: Record<CarClassId, ClassParams> = {
     // All-wheel drive Typ 181: long springs, at home off the road
     jeep: carClass({
         mass: 1700, bodyLength: 4.35, bodyWidth: 1.89, bodyHeight: 1.73,
-        cgFront: 0.5, cgHeight: 0.54, yawRadius: 1.35,
+        cgFront: 0.5, cgHeight: 0.55, yawRadius: 1.35,
         wheelbase: 2.76, trackWidth: 1.576, wheelRadius: 0.37,
         drive: 'all', topSpeed: 49, accel: 7.8, gear1: 0.28, gear2: 0.48, gear3: 0.73, gear4: 1.08,
         redline: 5200, gearChange: 9, brakeDecel: 11,
-        gripFront: 1.18, gripRear: 1.24, aeroGrip: 0.1,
+        gripFront: 1.19, gripRear: 1.21, aeroGrip: 0.1,
         slipPeakFront: 9 * DEG, slipPeakRear: 8 * DEG, slideFront: 0.94, slideRear: 0.86,
         offroadGrip: 1.00, offroadDrag: 0.2,
         steerLock: 34 * DEG, steerFalloff: 14,
