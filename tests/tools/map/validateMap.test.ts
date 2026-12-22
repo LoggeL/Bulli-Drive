@@ -425,6 +425,15 @@ describe('checkTerrainMesh', () => {
         expect(checkTerrainMesh(saddle(1, 9))).toEqual([]);
         expect(checkTerrainMesh(saddle(1, 8))).toEqual([]);
     });
+
+    it('passes over the cells under a solid area, not those under an open one', () => {
+        // The saddle on asphalt everywhere, all of it under one area
+        const over = (solid: boolean) => buildRoadNetwork(network([node('a', 0, 0), node('b', 40, 0)], [edge('ab', 'a', 'b')], {
+            areas: [{ id: 'deck', polygon: [[-5000, -5000], [5000, -5000], [5000, 5000], [-5000, 5000]], y: 12, surface: 'concrete', curb: false, walls: true, solid, connects: [] }]
+        }));
+        expect(checkTerrainMesh(saddle(1, 0), over(true))).toEqual([]);
+        expect(checkTerrainMesh(saddle(1, 0), over(false))).toHaveLength(2);
+    });
 });
 
 describe('checkBoundary', () => {

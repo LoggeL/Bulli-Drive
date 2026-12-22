@@ -418,8 +418,8 @@ describe('biome features and flagship Logge Forge easter-egg catalog', () => {
         // BAKE_VERSION 6 and landing zones for 9.81 m/s² (docs/sim-v3-design.md, 5.8): the ground leads up to
         // every jump ramp, 85 m beyond it stay free (157 m at the canal, whose ramp moved
         // 2.5 m north, clear of the bank, which is concrete all along).
-        // The four billboards have posts one can hit (33b36864 before)
-        expect(bulli.worldHash).toBe('76132553');
+        // The four billboards have posts one can hit, and the Canal Leap a quay to land on (33b36864 before)
+        expect(bulli.worldHash).toBe('215256e5');
         expect(bulli.plants.filter(p => p.kind === 'palm')).toHaveLength(128);
 
         const alpen = builtMap('alpen-pass');

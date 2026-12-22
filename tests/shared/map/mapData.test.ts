@@ -4,7 +4,7 @@ import { LOT_MAX_RELIEF, LOT_RULES, LOT_SNAP, NO_LOTS_TAG, pieceFoundation, plac
 import { pointInPolygon, polylineDistance, type Vec2 } from '../../../src/shared/map/geometry.js';
 import { heightAt, surfaceAt, zoneAt } from '../../../src/shared/map/heightfield.js';
 import {
-    arenaFence, boundaryFence, CONTAINER_TOP, createMapData, FENCE_PIECE, FOUNTAIN_RADIUS, FOUNTAIN_TOP, heightfieldHash,
+    areaBlock, arenaFence, boundaryFence, CONTAINER_TOP, createMapData, FENCE_PIECE, FOUNTAIN_RADIUS, FOUNTAIN_TOP, heightfieldHash,
     JUMP_LANDING, JUMP_RUNUP, JUMP_SIDE, LANDMARK_PIECES, roadResetPose, roadUnder, zoneFence
 } from '../../../src/shared/map/mapData.js';
 import { atRockFoot, BOULDER_MAX_GRADE, groundGrade, MOLE_FLANK, placePlants, PLANT_COLLIDERS, PLANT_MAX_GRADE, plantFits, TALUS_MIN_HEIGHT } from '../../../src/shared/map/plants.js';
@@ -397,6 +397,14 @@ describe('arenaFence', () => {
         const west = arenaFence(area, { x: -260, z: 600, yaw: -Math.PI / 2, width: 10 });
         expect(west.lines).toEqual([[[-259.5, 605], [-259.5, 659.5], [-80.5, 659.5], [-80.5, 520.5], [-259.5, 520.5], [-259.5, 595]]]);
         expect(west.gate).toMatchObject({ ax: -259.5, az: 595, bx: -259.5, bz: 605 });
+    });
+});
+
+describe('areaBlock', () => {
+    it('fills a solid area from the ground up to its height', () => {
+        // Corners a, b, c, d: a-b 50 m along (0.6, 0.8), a-d 10 m along (-0.8, 0.6), middle (11, 23)
+        const block = areaBlock({ polygon: [[0, 0], [30, 40], [22, 46], [-8, 6]], y: 3 }, (x, z) => (x === 11 && z === 23 ? 1.25 : NaN));
+        expect(block).toEqual({ kind: 'obox', x: 11, z: 23, hw: 25, hd: 5, ux: -0.8, uz: 0.6, top: 1.75 });
     });
 });
 

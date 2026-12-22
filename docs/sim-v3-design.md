@@ -563,7 +563,20 @@ In diesen 504 Rennen kamen alle Autos ins Ziel, zwei brauchten einen Reset. Die 
 | 3 Sterne | 190 | 186 | 173 | 178 | 167 |
 | Überschläge ohne Stern bei 82-98 km/h | 37 von 180 | 35 von 180 | 22 von 165 | 17 von 165 | 3 von 180 |
 
-Mit Stern traf keine Fahrt eine Wand, 11 überschlugen sich trotzdem (Pritsche 2, Sport 4, Käfer 5). Offen sind die zu kurzen Sprünge: Die Südböschung steigt mit 45° und wirft das Auto hoch. Rund 35 andere Böschungen halfen nicht. Im Versuch blieb mit einer senkrechten Kaimauer aus Beton (x -334 bis -286, z 254,5 bis 260,5, Oberkante 7,6 m) nur noch ein Überschlag bei Bulli und einer bei der Pritsche, dafür prallt das Auto dann mit bis zu 20 m/s an die Mauer. Das Kartenformat kennt ein solches Bauwerk noch nicht.
+Mit Stern traf keine Fahrt eine Wand, 11 überschlugen sich trotzdem (Pritsche 2, Sport 4, Käfer 5).
+
+**Kai gegen zu kurze Sprünge.** Die Südböschung lenkt ein Auto mit 80-95 km/h nach oben um. Es verlässt ihre Kante mit rund 8 m/s Steigen und dreht sich in diesem zweiten Flug aufs Dach, auch bei nur 22° Neigung. 65 Böschungsprofile im Raster ließen in der schlechtesten Klasse mindestens 23 % kippen, mit einer Ausnahme: einer fast senkrechten Front mit ebener Fläche dahinter. Deshalb steht jetzt ein ebener Kai auf der Böschung (`canal-quay` in `roads.json`, x -334 bis -286, z 252,1 bis 266, Oberkante 7,8 m). Gemessen von 50 bis 103 km/h in Schritten von 1 km/h, neun Fahrten je Auto und Tempo. Fahrten, die schon seitlich von der Stahlrampe fallen, zählen nicht mit:
+
+| Umgekippt | Bulli | Pritsche | Sport | Käfer | Jeep |
+| --- | --- | --- | --- | --- | --- |
+| 80-95 km/h vorher | 58 % | 46 % | 25 % | 49 % | 27 % |
+| 80-95 km/h jetzt | 0 % | 0 % | 0 % | 0 % | 0 % |
+| 50-103 km/h vorher | 23 % | 15 % | 8 % | 17 % | 8 % |
+| 50-103 km/h jetzt | 1 % | 0 % | 4 % | 6 % | 3 % |
+
+Übrig bleibt je Klasse ein 2-4 km/h schmales Band zwischen 66 und 74 km/h, in dem die Stoßstange genau die Oberkante trifft. Die Sterne von 90 bis 170 km/h sind gleich. Nur an der 31-m-Grenze zählen einzelne Fahrten jetzt, die vorher umkippten.
+
+**`solid` an Flächen.** Eine Fläche mit `solid: true` ist ein Block auf dem Gelände: Ihre Seiten halten Autos auf, ihre Oberseite trägt sie (`areaBlock` in `mapData.ts`). Das Gelände darunter bleibt, wie es ist. Nötig sind `walls`, eine feste Höhe `y` und ein Rechteck.
 
 **Nach Änderungen an der Physik** neu laufen lassen: `tests/shared/sim/limits.test.ts`, `scripts/race-sim.ts` und `scripts/activities-calibrate.ts`.
 
