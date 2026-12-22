@@ -102,18 +102,22 @@ Orte und Regeln liegen je Karte in `src/shared/maps/<map>/activities.json`, das 
 | `src/client/activities/` | Schilder, Radar, Einblendungen, Codex-Seite, Speicher |
 | `tools/activities/`, `scripts/activities-calibrate.ts` | Prüfung der Orte, Probefahrten, Schwellen |
 
-**Bestückung.** Je Aktivität drei Sterne. Ein Test prüft, dass jeder Ort auf befahrbarem, trockenem Boden liegt, erreichbar ist und dass keine Straße mehr als 300 m ohne Aktivität hat.
+**Bestückung.** Je Aktivität drei Sterne. Ein Test prüft, dass jeder Ort auf befahrbarem, trockenem Boden liegt, erreichbar ist, mindestens 12 m Abstand zu einer Kreuzung hat und dass keine Straße mehr als 300 m ohne Aktivität hat.
 
 | Karte | Blitzer | Tempozonen | Driftzonen | Sprünge | Zeitfahrten | Werbetafeln | Radkappen |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Bulli Bay | 12 | 6 | 9 | 8 | 6 | 18 | 28 |
-| Alpenpass | 8 | 4 | 7 | 2 | 5 | 11 | 13 |
+| Bulli Bay | 15 | 10 | 10 | 11 | 12 | 23 | 36 |
+| Alpenpass | 8 | 5 | 7 | 2 | 5 | 11 | 13 |
 | Stunt-Forge | 5 | 2 | 4 | 5 | 2 | 8 | 12 |
 | Logge-Forge | 10 | 6 | 6 | 12 | 5 | 16 | 22 |
 
-**Regeln.** Alles startet beim Durchfahren, ohne Taste. Blitzer und Zonen gelten in beiden Richtungen, außer mit `oneWay` (Rampe oder Boost-Pad im Weg). In der Driftzone geht die laufende Kette bei Wandkontakt verloren, das schon Gutgeschriebene bleibt. Ein Sprung zählt nur mit sauberer Landung. Die Kombo verbindet Drift, Sprung, knappes Vorbeifahren, Windschatten und Topspeed und zahlt 2,5 s nach der letzten Aktion aus, ein Unfall löscht sie.
+**Neu auf Bulli Bay.** Die Orte aus 5.3 sind bestückt: Blitzer auf der Landebahn und der County Road, Tempozonen Mission Channel, Skyline Drive und Backridge Trail, Driftzonen Skyline Grade, Rattlesnake und Quarry Haul, Sprünge an `canal-leap`, `quarry-kicker` und `dune-leap`. Zeitfahrten führen über Flugplatz-Rattlesnake, County Road-Hafen, Küste, Knoll Cut, Backridge und einmal um die ganze Karte. Tafeln und Radkappen liegen unter anderem im Steinbruch, am Leuchtturm, im Rattlesnake Canyon, zwischen den Hangars und im Kanal unter dem Sprung.
 
-**Freischaltungen.** Sechs weitere Lackfarben (Level 2, 4, 6, 8, 10, 13) und das Surfbrett auf dem Dach (Level 3, im Codex abnehmbar). Die acht bisherigen Farben bleiben frei. Das Surfbrett sieht nur der Fahrer selbst, es wird nicht übertragen.
+**Sterne.** `scripts/activities-calibrate.ts` fährt jede Aktivität mit allen fünf Klassen ohne Boost. Ein und zwei Sterne richten sich nach dem zweitlangsamsten Auto, drei nach dem besten. Mit einem anderen Auto braucht man dafür meist den Boost. Die Anteile stehen in `tools/activities/calibrate.ts`. Ein Sprung über eine Lücke nennt mit `clear` die kürzeste Weite, die hinüberreicht (`canal-leap` 28 m), darunter gibt es keinen Stern.
+
+**Regeln.** Alles startet beim Durchfahren, ohne Taste. Blitzer und Zonen gelten in beiden Richtungen, außer mit `oneWay` (Rampe oder Boost-Pad im Weg). In der Driftzone geht die laufende Kette bei Wandkontakt verloren, das schon Gutgeschriebene bleibt. Ein Sprung zählt nur mit sauberer Landung. Der Flug endet, sobald ein Rad oder die Karosserie aufsetzt, ein Überschlag am Boden verdirbt die Landung und löscht die Kombo. Knapp vorbei ist ein Abstand unter 1,2 m zwischen den Karosserien, auch bei Verkehrsautos (`src/shared/traffic/nearMiss.ts`). Die Kombo verbindet Drift, Sprung, knappes Vorbeifahren, Windschatten und Topspeed und zahlt 2,5 s nach der letzten Aktion aus, ein Unfall löscht sie.
+
+**Freischaltungen.** Sechs weitere Lackfarben (Level 2, 4, 6, 8, 10, 13) und das Surfbrett auf dem Dach (Level 3, im Codex abnehmbar). Die acht bisherigen Farben bleiben frei. Das Surfbrett sehen auch die anderen: `setPaint`, `MemberInfo` und `playerUpdated` tragen das optionale Feld `surfboard`, der Binär-Snapshot ist unverändert. Der Client meldet es in jedem Raum neu.
 
 **Raum-Rekorde.** Der Server wertet seine eigenen Autozustände aus, ein Client kann kein Ergebnis einsenden. Neue Rekorde gehen als ein Ereignis `activityRecord` an alle, wer dazukommt, erhält die Liste im `roomState` (`activityRecords`, nur wenn es welche gibt). Beides ist im Protokoll v8 additiv. Bots und Autos mit `CAR_TRAFFIC` zählen nie. Kosten: 1,5 µs je Tick bei 8 Autos.
 
@@ -123,14 +127,17 @@ Orte und Regeln liegen je Karte in `src/shared/maps/<map>/activities.json`, das 
 
 **Nach Änderungen an Physik oder Straßen.**
 
-1. `npx tsx scripts/activities-calibrate.ts` fährt jede Aktivität mit jedem Auto und zeigt Vorschläge, `--write` trägt sie ein (alle Karten rund 1 Minute).
+1. `npx tsx scripts/activities-calibrate.ts` fährt jede Aktivität mit jedem Auto und zeigt Vorschläge, `--write` trägt sie ein (alle Karten rund 3 Minuten, `--only=driftZone` nur eine Art).
 2. `npx vitest run tests/tools/activities.test.ts tests/client/activities` prüft die Orte auf der neuen Karte.
 
-Die Schwellen im Repo stammen aus der bisherigen Physik (Schwerkraft 15).
+Die Schwellen im Repo stammen aus der Vierrad-Physik (5.4).
 
 **Grenzen.**
 
-- Die Probefahrten nutzen einen einfachen Fahrer. Auf dem Eis des Alpenpasses schafft er die Driftzonen nur mit Geländewagen und Pickup, dort beruhen die Schwellen auf diesen beiden.
+- Die Probefahrten nutzen einen einfachen Fahrer, von Hand sind die Schwellen nicht nachgefahren.
+- `canal-leap`: Hinter der Landung bleiben rund 38 m bis zur Wand bei (-310, 302). Wer nicht bremst oder in die Dock Street einlenkt, prallt dagegen und verliert die Kombo.
+- `quarry-kicker`: Wer von `quarry-haul` zu schnell in die Rutsche einbiegt, rutscht mit Bulli und Pickup seitlich ab.
+- `dune-leap`: Der gerade Anlauf ist nur 55 m lang, mehr als etwa 80 km/h sind ohne Boost nicht zu erreichen.
 - Rekorde gelten, solange der Raum besteht.
 - Blitzer, Tempozone und Zeitfahrt rechnen auf Client und Server getrennt. Nach einer Korrektur der Vorhersage können Anzeige und Rekord um eine Stelle abweichen.
 
@@ -197,13 +204,6 @@ Ab dem genannten Tempo wird das Auto bei 9,81 m/s² leicht. Die Kuppen wirken in
 | Canyon Road Ost | `canyon-8` 48 | (847, 53) | 99 km/h |
 | Chaparral Trail | `chaparral-trail` 80, `chaparral-trail-1b` 45, 100 | (-140, -422), (-234, -499), (-276, -535) | 95 km/h |
 | Küstenstraße | `pch-cliff-4` 118 | (-582, -486) | 91 km/h |
-
-#### Vorschläge für Aktivitäten
-
-- Driftzone auf Skyline Grade, Tempozone im Mission Channel und auf dem Skyline Drive, Blitzer auf der Landebahn.
-- Sprünge an den drei neuen Rampen, Zeitfahrt auf dem Rundkurs Flugplatz-Rattlesnake.
-- Werbetafel oder Radkappe im Steinbruch, am Leuchtturm und im Rattlesnake Canyon.
-- Noch mehr als 300 m ohne Aktivität: um (196, -845) von `skyline-1` bis `skyline-3` samt oberem Rattlesnake Canyon sowie `backridge` bei (861, -251). Bis dort etwas steht, schlägt `tests/tools/activities.test.ts` für Bulli Bay fehl.
 
 #### Erweiterungen des Kartenformats
 
