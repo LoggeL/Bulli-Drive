@@ -1,4 +1,4 @@
-import { DEFAULT_ROOM_KIND, isRoomKind } from '../../../shared/protocol.js';
+import { isRoomKind } from '../../../shared/protocol.js';
 import { DEFAULT_MAP_ID, isMapId, MAP_IDS, type MapId } from '../../../shared/map/registry.js';
 import { isPaintId, PAINT_IDS, type PaintId } from '../../../shared/paints.js';
 import { MAX_NAME_LENGTH } from '../../../shared/constants.js';
@@ -19,6 +19,12 @@ export const MENU_MAPS: readonly MapId[] = MAP_IDS;
 /** The mode cards; the time trial is reached from the race lobby and counts as Race here. */
 export const MENU_MODES = ['party', 'freeroam', 'race'] as const;
 export type MenuMode = typeof MENU_MODES[number];
+
+/**
+ * The mode of a first visit: the open world. A saved mode stays; the server's
+ * own first room (DEFAULT_ROOM_KIND, the Party) has nothing to do with it.
+ */
+export const FIRST_MODE: MenuMode = 'freeroam';
 
 /** The rows the keyboard's and the gamepad's up/down walk through. */
 export const MENU_ROWS = ['name', 'car', 'paint', 'map', 'mode', 'drive'] as const;
@@ -68,7 +74,7 @@ function write(storage: MenuStorage, key: string, value: string): void {
 /** A mode of the menu for a saved room kind (a time trial counts as Race). */
 export function menuModeFor(kind: unknown): MenuMode {
     if (kind === 'timetrial') return 'race';
-    return isRoomKind(kind) ? kind as MenuMode : DEFAULT_ROOM_KIND as MenuMode;
+    return isRoomKind(kind) ? kind as MenuMode : FIRST_MODE;
 }
 
 /** Cleans a typed name like the server does, before it is saved (the server cleans it again). */
