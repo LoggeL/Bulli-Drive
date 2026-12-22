@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { MEGA_SCALE } from '../../../src/shared/constants.js';
+import { overlapsColliders } from '../../../src/shared/sim/collision.js';
 import { DT, GHOST_EXIT_TICKS, V_SAFE } from '../../../src/shared/sim/constants.js';
 import { createFlatWorld, createGroundWorld } from '../../../src/shared/sim/scenarios.js';
 import type { CarClassId, SimCar } from '../../../src/shared/sim/types.js';
@@ -72,11 +73,12 @@ describe('v2 wall response', () => {
         expect(hitTick).toBeGreaterThanOrEqual(0);
         expect(speedAfter).toBeGreaterThan(46.5);
         // The lever on the front circle turned the nose parallel to the wall
-        // (overshooting slightly away from it) and the car keeps its speed
-        expect(car.state.yaw).toBeLessThan(0);
+        // (or slightly away from it) and the car keeps its speed
+        expect(car.state.yaw).toBeLessThan(0.1 * DEG);
         expect(car.state.yaw).toBeGreaterThan(-10 * DEG);
-        // Clear of the wall, at which its circles stand at 4.75 - 1.3
-        expect(car.state.x).toBeLessThan(3.25);
+        // Beside the wall, at which its circles stand at 4.75 - 1.3, or clear
+        // of it: which of the two hangs on the last touch
+        expect(car.state.x).toBeLessThan(3.45);
         expect(speedOf(car)).toBeGreaterThan(47);
     });
 
@@ -95,6 +97,79 @@ describe('v2 wall response', () => {
                 expect(hit, `${classId} at ${angle}°`).toBeGreaterThanOrEqual(0);
                 expect(off, `${classId} at ${angle}°`).toBeGreaterThan(hit);
                 expect(off - hit, `${classId} at ${angle}°`).toBeLessThan(4 * 60);
+            }
+        }
+    });
+
+    it('keeps the corners of the body out of a wall it leans on or slides along', () => {
+        const world = createGroundWorld(() => 0, [{ kind: 'box', x: 0, z: 40, hw: 300, hd: 0.5, top: 4 }]);
+        for (const classId of CAR_CLASS_IDS) {
+            for (const angle of [30, 45, 60, 75]) {
+                for (const speed of [1.5, 15]) {
+                    const car = spawnCar(world, 'a', classId, 0, 32, (90 - angle) * DEG, speed);
+                    const { bodyShift, bodyLength, bodyWidth } = car.params;
+                    let deepest = -Infinity;
+                    drive(car, world, 240, { throttle: speed < 5 ? 60 : 160 }, () => {
+                        const { z, yaw } = car.state;
+                        for (const end of [1, -1]) {
+                            const middle = z + (bodyShift + end * bodyLength / 2) * Math.cos(yaw);
+                            deepest = Math.max(deepest, middle + bodyWidth / 2 * Math.abs(Math.sin(yaw)) - 39.5);
+                        }
+                    });
+                    // The corners of the drawn body are rounded off by about that much
+                    expect(deepest, `${classId} at ${angle}° and ${speed} m/s`).toBeLessThan(0.25);
+                }
+            }
+        }
+    });
+
+    it('stands out of its circles only at the corners of the body, and only against flat sides', () => {
+        const probe = spawnCar(createFlatWorld(), 'a', 'jeep', 0, 0, 0);
+        const { bodyShift, colliderOffset, colliderRadius, cornerReach } = probe.params;
+        // An obstacle at an angle from straight ahead (or astern) around the
+        // front (or rear) circle: how far out of the circle it still touches
+        const reach = (kind: 'wall' | 'rail' | 'post', end: number, angle: number) => {
+            const ux = Math.sin(angle * DEG), uz = end * Math.cos(angle * DEG);
+            let out = -0.1;
+            for (; out < 0.5; out += 0.001) {
+                const from = colliderRadius + 0.1 + out;
+                const x = from * ux, z = bodyShift + end * colliderOffset + from * uz;
+                const world = createFlatWorld([kind === 'wall' ? { kind: 'obox', x, z, hw: 0.5, hd: 0.1, ux, uz, top: 4 }
+                    : kind === 'rail' ? { kind: 'segment', ax: x - uz / 2, az: z + ux / 2, bx: x + uz / 2, bz: z - ux / 2, r: 0.1, top: 4 }
+                        : { kind: 'circle', x, z, r: 0.1, top: 4 }]);
+                if (!overlapsColliders(probe.state, probe.params, world)) break;
+            }
+            return out;
+        };
+        for (const end of [1, -1]) {
+            for (const kind of ['wall', 'rail'] as const) {
+                for (const angle of [0, 90, -90, 100, -100]) expect(reach(kind, end, angle), `${kind} ${end} ${angle}°`).toBeCloseTo(0, 2);
+                for (const angle of [45, -45]) expect(reach(kind, end, angle), `${kind} ${end} ${angle}°`).toBeCloseTo(cornerReach, 2);
+                for (const angle of [22.5, -67.5]) expect(reach(kind, end, angle), `${kind} ${end} ${angle}°`).toBeCloseTo(cornerReach / 2, 2);
+            }
+            expect(reach('post', end, 45), `post ${end}`).toBeCloseTo(0, 2);
+        }
+    });
+
+    it('scrapes along the pieces of a guard rail and the fronts of a row of houses without catching on the joints', () => {
+        const rail: ColliderInput[] = [], houses: ColliderInput[] = [];
+        for (let z = -150; z < 250; z += 8) {
+            rail.push({ kind: 'segment', ax: 5, az: z, bx: 5, bz: z + 8, r: 0.15, top: 0.8 });
+            houses.push({ kind: 'box', x: 8, z: z + 4, hw: 3, hd: 4, top: 10 });
+        }
+        for (const [name, colliders] of [['rail', rail], ['houses', houses]] as const) {
+            const world = createGroundWorld(() => 0, colliders);
+            for (const classId of CAR_CLASS_IDS) {
+                const car = spawnCar(world, 'a', classId, 1, -100, 5 * DEG, 30);
+                let first = -1, hardest = 0, scraped = 0;
+                drive(car, world, 420, tick => ({ throttle: 160, steer: first >= 0 && tick > first + 30 ? 25 : 0 }), tick => {
+                    if (first < 0 && car.events.wallImpact > 0) first = tick;
+                    if (first < 0 || tick < first + 40) return;
+                    hardest = Math.max(hardest, car.events.wallImpact);
+                    if (car.state.wallTicks < 3) scraped++;
+                });
+                expect(scraped, `${classId}, ${name}`).toBeGreaterThan(60);
+                expect(hardest, `${classId}, ${name}`).toBeLessThan(1);
             }
         }
     });

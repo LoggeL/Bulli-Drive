@@ -41,7 +41,7 @@ export const VEHICLE_CLASSES: Record<CarClassId, ClassParams> = {
         steerLock: 34 * DEG, steerFalloff: 14,
         suspFreq: 1.35, suspDamping: 0.38, suspTravel: 0.2, antiRollFront: 0.5, antiRollRear: 0.2,
         catchSpeed: 28, driftFill: 1.0,
-        colliderRadius: 1.3, colliderOffset: 1.16, bodyShift: 0.12
+        colliderRadius: 1.3, colliderOffset: 1.16, cornerReach: 0.18, bodyShift: 0.12
     }),
     // Heavy workhorse: slow to turn, hard to upset, pushes the most
     pickup: carClass({
@@ -56,7 +56,7 @@ export const VEHICLE_CLASSES: Record<CarClassId, ClassParams> = {
         steerLock: 32 * DEG, steerFalloff: 14,
         suspFreq: 1.7, suspDamping: 0.42, suspTravel: 0.19, antiRollFront: 0.5, antiRollRear: 0.2,
         catchSpeed: 28, driftFill: 0.9,
-        colliderRadius: 1.4, colliderOffset: 1.06, bodyShift: -0.05
+        colliderRadius: 1.4, colliderOffset: 1.06, cornerReach: 0.15, bodyShift: -0.05
     }),
     // Porsche 356: low, stiff and exact, drifts deep
     sport: carClass({
@@ -71,7 +71,7 @@ export const VEHICLE_CLASSES: Record<CarClassId, ClassParams> = {
         steerLock: 33 * DEG, steerFalloff: 16,
         suspFreq: 2.1, suspDamping: 0.5, suspTravel: 0.14, antiRollFront: 0.6, antiRollRear: 0.3,
         catchSpeed: 28, driftFill: 1.0,
-        colliderRadius: 1.2, colliderOffset: 1.12, bodyShift: -0.03
+        colliderRadius: 1.2, colliderOffset: 1.12, cornerReach: 0.09, bodyShift: -0.03
     }),
     // Light and lively, with a playful tail: it swings back so far that the
     // help to catch it has to come in at a lower speed
@@ -87,7 +87,7 @@ export const VEHICLE_CLASSES: Record<CarClassId, ClassParams> = {
         steerLock: 36 * DEG, steerFalloff: 14,
         suspFreq: 1.65, suspDamping: 0.42, suspTravel: 0.18, antiRollFront: 0.4, antiRollRear: 0.25,
         catchSpeed: 22, driftFill: 1.15,
-        colliderRadius: 1.1, colliderOffset: 1.13, bodyShift: 0.05
+        colliderRadius: 1.1, colliderOffset: 1.13, cornerReach: 0.13, bodyShift: 0.05
     }),
     // All-wheel drive Typ 181: long springs, at home off the road
     jeep: carClass({
@@ -102,7 +102,7 @@ export const VEHICLE_CLASSES: Record<CarClassId, ClassParams> = {
         steerLock: 34 * DEG, steerFalloff: 14,
         suspFreq: 1.4, suspDamping: 0.42, suspTravel: 0.3, antiRollFront: 0.35, antiRollRear: 0.2,
         catchSpeed: 28, driftFill: 0.9,
-        colliderRadius: 1.4, colliderOffset: 0.82, bodyShift: -0.14
+        colliderRadius: 1.4, colliderOffset: 0.82, cornerReach: 0.25, bodyShift: -0.14
     })
 };
 

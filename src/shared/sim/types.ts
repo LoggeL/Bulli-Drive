@@ -102,6 +102,7 @@ export interface VehicleParams {
     driftFill: number;      // class factor of the boost fill
     colliderRadius: number; // r of the two circles
     colliderOffset: number; // c: circle centres at ±c along the heading from the middle of the body
+    cornerReach: number;    // how far the corners of the body stand out of the circles towards 45° (m)
     bodyShift: number;      // the middle of the body ahead of the centre of gravity (m)
     // Assist profile
     counterSteer: number;   // share of the slip angle the wheels steer against
