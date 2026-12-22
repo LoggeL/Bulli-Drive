@@ -70,7 +70,7 @@ Bei `SIGTERM` (Deploy, `docker stop`) oder `SIGINT`:
 4. nach 300 ms werden alle Sockets mit Close 1012 geschlossen,
 5. Exit 0, spätestens nach 5 s. Docker wartet standardmäßig 10 s, bevor es `SIGKILL` schickt.
 
-Die Clients zeigen nach einer Sekunde „Reconnecting…“, versuchen es nach 1,5 s und dann mit Backoff (1 s, 2 s, 4 s, dann alle 8 s, je ±20 %) und kommen mit dem Ticket zurück: gleiche Farbe, im Party-Room gleicher Score, das Auto spawnt neu. Hat der Deploy einen neuen Client-Build, lädt die Seite nach dem Wiederverbinden einmal neu (Build-Abgleich); das Sitzungs-Token überlebt den Reload, der Score bleibt erhalten, der Spieler landet wieder auf dem Startbildschirm.
+Die Clients zeigen nach einer Sekunde „Reconnecting…“, versuchen es nach 1,5 s, 1 s und dann etwa eine Minute lang alle 2 s (je ±20 %, danach alle 8 s wie bei jedem Verbindungsabbruch) und kommen mit dem Ticket zurück: gleiche Farbe, im Party-Room gleicher Score, das Auto spawnt neu. Hat der Deploy einen neuen Client-Build, lädt die Seite nach dem Wiederverbinden einmal neu (Build-Abgleich); das Sitzungs-Token überlebt den Reload, der Score bleibt erhalten, der Spieler landet wieder auf dem Startbildschirm.
 
 Die CI prüft im Docker-Job, dass der Container `healthy` wird und `docker stop` ihn in unter 6 s mit Exit-Code 0 beendet.
 

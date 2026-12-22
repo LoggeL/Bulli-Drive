@@ -11,6 +11,12 @@ import type { RandomSource } from '../math/rng.js';
 // each ±20 %, without end
 export const RECONNECT_STEPS_MS = [500, 1000, 2000, 4000, 8000] as const;
 export const RECONNECT_JITTER = 0.2;
+// After an announced restart the server is back within seconds: it builds
+// every map and plans the races first (2 s on a desktop, 9 s seen on a slow
+// machine). The waits stay short for about a minute, so nobody sits out an
+// 8 s step beside a server that is up
+export const RESTART_STEP_MAX_MS = 2000;
+export const RESTART_ATTEMPTS = 30;
 // A restart announced by 'shutdown' without a time
 export const RESTART_RECONNECT_MS = 1500;
 // The overlay shows after this long without a connection, and offers a
@@ -20,8 +26,9 @@ export const RELOAD_OFFER_MS = 30_000;
 // While disconnected the own car is predicted this far, then held (11.1)
 export const OFFLINE_PREDICT_MS = 250;
 
-export function reconnectDelayMs(attempt: number, random: RandomSource): number {
-    const base = RECONNECT_STEPS_MS[Math.min(Math.max(0, attempt), RECONNECT_STEPS_MS.length - 1)];
+export function reconnectDelayMs(attempt: number, random: RandomSource, restarting = false): number {
+    const step = RECONNECT_STEPS_MS[Math.min(Math.max(0, attempt), RECONNECT_STEPS_MS.length - 1)];
+    const base = restarting && attempt < RESTART_ATTEMPTS ? Math.min(step, RESTART_STEP_MAX_MS) : step;
     return Math.round(base * (1 + (random() * 2 - 1) * RECONNECT_JITTER));
 }
 

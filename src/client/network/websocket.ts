@@ -9,7 +9,7 @@ import {
     type ServerMessage
 } from '../../shared/protocol.js';
 import { decodeSnapshot } from '../../shared/net/codec.js';
-import { CLOCK_BURST_INTERVAL_MS, CLOCK_BURST_PINGS, CLOCK_INTERVAL_MS } from '../../shared/net/constants.js';
+import { CLOCK_BURST_INTERVAL_MS, CLOCK_BURST_PINGS, CLOCK_INTERVAL_MS, CLOSE_RESTART } from '../../shared/net/constants.js';
 import { closeAction, reconnectDelayMs } from '../../shared/net/reconnect.js';
 import { isPowerupType } from '../../shared/party/rules.js';
 import { resetTuning, tuningIsDefault } from '../../shared/sim/tuning.js';
@@ -86,6 +86,8 @@ let everOpened = false;
 let reconnectAttempt = 0;
 let reconnectTimer = 0;
 let restartDelayMs: number | null = null;
+// The server said it restarts, and has not been back since
+let restarting = false;
 let disconnectedAt = -1;
 // Past the splash screen: after a reconnect as a new session the car
 // spawns again right away
@@ -250,6 +252,7 @@ function onClosed(code: number, reason: string) {
     netDriver.suspend(now);
     console.warn(`Connection closed (${code}${reason ? ` ${reason}` : ''})`);
     if (disconnectedAt < 0) disconnectedAt = now;
+    if (code === CLOSE_RESTART) restarting = true;
     switch (closeAction(code, reason)) {
         case 'reload':
             // The reject handler reloads (or shows why it does not)
@@ -264,7 +267,7 @@ function onClosed(code: number, reason: string) {
         case 'reconnect': {
             // Still loading: the loader's status line says why it waits,
             // else the banner
-            const delay = Math.max(restartDelayMs ?? reconnectDelayMs(reconnectAttempt, Math.random), holdReconnectUntil - now);
+            const delay = Math.max(restartDelayMs ?? reconnectDelayMs(reconnectAttempt, Math.random, restarting), holdReconnectUntil - now);
             restartDelayMs = null;
             reconnectAttempt++;
             if (loadingScreenCovers()) showLoaderWaiting(loaderWaitingText(code), disconnectedAt);
@@ -320,6 +323,7 @@ function handleServerMessage(data: ServerMessage) {
             if (disconnectedAt >= 0) connectionInfo.reconnects++;
             connectionInfo.resumed = data.resumed;
             reconnectAttempt = 0;
+            restarting = false;
             disconnectedAt = -1;
             hideConnectionOverlay();
             clearLoaderWaiting();
@@ -373,6 +377,7 @@ function handleServerMessage(data: ServerMessage) {
         case 'shutdown':
             // A restart: come back after reconnectInMs with the ticket (11.2, 11.3)
             restartDelayMs = Math.max(0, Math.min(10_000, data.reconnectInMs));
+            restarting = true;
             if (data.resume) storageSet(RESUME_KEY, data.resume);
             return;
         case 'raceState':

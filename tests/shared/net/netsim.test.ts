@@ -241,6 +241,16 @@ describe('reconnect policy', () => {
         }
     });
 
+    it('asks at least every 2 s (±20 %) for a minute after an announced restart, then backs off', () => {
+        const waits = Array.from({ length: 32 }, (_, attempt) => reconnectDelayMs(attempt, () => 0.5, true));
+        expect(waits.slice(0, 4)).toEqual([500, 1000, 2000, 2000]);
+        expect(Math.max(...waits.slice(0, 30))).toBe(2000);
+        expect(waits.slice(0, 30).reduce((sum, wait) => sum + wait, 0)).toBeGreaterThan(55_000);
+        // Not coming back: like any lost connection
+        expect(waits.slice(30)).toEqual([8000, 8000]);
+        expect(reconnectDelayMs(10, () => 0.999, true)).toBeLessThanOrEqual(2400);
+    });
+
     it('reconnects on its own after losses and restarts, not after kicks', () => {
         expect(closeAction(1006)).toBe('reconnect');
         expect(closeAction(1012)).toBe('reconnect');

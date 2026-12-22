@@ -27,7 +27,7 @@ import WebSocket from 'ws';
 import { NetClient } from '../../src/shared/net/client.js';
 import { CAR_IDLE, CAR_LAGGY, CAR_RACE_GHOST, decodeSnapshot, encodeInputPacket, type Snapshot } from '../../src/shared/net/codec.js';
 import {
-    CLOCK_BURST_INTERVAL_MS, CLOCK_BURST_PINGS, CLOCK_INTERVAL_MS, CLOSE_POLICY, TICK_MS
+    CLOCK_BURST_INTERVAL_MS, CLOCK_BURST_PINGS, CLOCK_INTERVAL_MS, CLOSE_POLICY, CLOSE_RESTART, TICK_MS
 } from '../../src/shared/net/constants.js';
 import { NetsimConnection, type NetsimOptions } from '../../src/shared/net/netsim.js';
 import { closeAction, reconnectDelayMs } from '../../src/shared/net/reconnect.js';
@@ -211,6 +211,7 @@ export class Bot {
     private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
     private resumeTicket: string | null = null;
     private restartDelayMs: number | null = null;
+    private restarting = false;
     // Clock pings of the current room
     private pingsSent = 0;
     private nextPingAt = 0;
@@ -388,6 +389,7 @@ export class Bot {
         this.inRoom = false;
         this.net.suspend(now);
         if (this.stopped) return;
+        if (code === CLOSE_RESTART) this.restarting = true;
         const action = closeAction(code, reason);
         if (action !== 'reconnect') {
             if (code === CLOSE_POLICY && this.mode === 'flood') {
@@ -398,7 +400,7 @@ export class Bot {
             this.error(`closed by the server with ${code} (${action})`);
             return;
         }
-        const delay = this.restartDelayMs ?? reconnectDelayMs(this.reconnectAttempt, this.random);
+        const delay = this.restartDelayMs ?? reconnectDelayMs(this.reconnectAttempt, this.random, this.restarting);
         this.restartDelayMs = null;
         this.reconnectAttempt++;
         this.log(`closed with ${code}, reconnecting in ${delay} ms`);
@@ -524,6 +526,7 @@ export class Bot {
                 return;
             case 'shutdown':
                 this.restartDelayMs = Math.max(0, Math.min(10_000, msg.reconnectInMs));
+                this.restarting = true;
                 this.resumeTicket = msg.resume ?? null;
                 return;
             case 'raceState': {
@@ -613,6 +616,7 @@ export class Bot {
         this.sessionToken = msg.sessionToken;
         this.resumeTicket = null;
         this.reconnectAttempt = 0;
+        this.restarting = false;
         this.stats.welcomes.push({ at: now, playerId: msg.playerId, resumed: msg.resumed });
         if (this.playerId && this.playerId !== msg.playerId) this.log(`new session ${msg.playerId}`);
         this.playerId = msg.playerId;
