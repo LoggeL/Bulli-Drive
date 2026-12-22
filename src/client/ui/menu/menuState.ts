@@ -125,8 +125,9 @@ export function stepCar(car: CarClassId, direction: number): CarClassId {
     return step(MENU_CARS, car, direction);
 }
 
-export function stepPaint(paint: PaintId, direction: number): PaintId {
-    return step(PAINT_IDS, paint, direction);
+/** `paints`: the ones to choose from (with those unlocked in the open world). */
+export function stepPaint(paint: PaintId, direction: number, paints: readonly PaintId[] = PAINT_IDS): PaintId {
+    return step(paints, paint, direction);
 }
 
 export function stepMap(map: MapId, direction: number): MapId {
@@ -162,7 +163,7 @@ export interface MenuFocus {
  * and DRIVE rows), LB/RB change the car from anywhere. activate, settings
  * and back leave the state as it is (the controller starts or opens dialogs).
  */
-export function navigate(focus: MenuFocus, action: MenuAction, options: { skipName?: boolean } = {}): MenuFocus {
+export function navigate(focus: MenuFocus, action: MenuAction, options: { skipName?: boolean; paints?: readonly PaintId[] } = {}): MenuFocus {
     const { choice, row } = focus;
     switch (action) {
         case 'up':
@@ -175,7 +176,7 @@ export function navigate(focus: MenuFocus, action: MenuAction, options: { skipNa
         case 'right': {
             const direction = action === 'right' ? 1 : -1;
             if (row === 'car') return { choice: { ...choice, car: stepCar(choice.car, direction) }, row };
-            if (row === 'paint') return { choice: { ...choice, paint: stepPaint(choice.paint, direction) }, row };
+            if (row === 'paint') return { choice: { ...choice, paint: stepPaint(choice.paint, direction, options.paints) }, row };
             if (row === 'map') return { choice: { ...choice, map: stepMap(choice.map, direction) }, row };
             if (row === 'mode') return { choice: { ...choice, mode: stepMode(choice.mode, direction) }, row };
             return focus;

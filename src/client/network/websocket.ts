@@ -42,6 +42,7 @@ import { roomSimWorld, setGameMapWorld } from '../vehicle/simWorldClient.js';
 import { assistProfileForDevice } from '../vehicle/LocalVehicle.js';
 import { startNetPump } from '../vehicle/v2Driver.js';
 import { preferredMapId, preferredRoomKind, setCurrentRoom } from '../ui/roomMenu.js';
+import { enterActivityRoom, mountActivities, onActivityRecord } from '../activities/activities.js';
 import { onOwnPaint } from '../ui/menu/paintSync.js';
 import { helloFor } from './hello.js';
 import { netDriver, placeholderCar } from '../net/netDriver.js';
@@ -427,6 +428,8 @@ function mountActiveMap(nextMap: MapData): void {
     clearDiscoveryToasts();
     discoveryTracker.setMap(mapId, nextMap.discoveries);
 
+    mountActivities(nextMap);
+
     if (!firstWorldBuilt) {
         firstWorldBuilt = true;
         const progress = loadProgress();
@@ -493,6 +496,7 @@ function applyRoomState(data: Extract<ServerMessage, { type: 'roomState' }>, act
     setCurrentRoom(data.room);
     state.preview = { x: data.preview.x, z: data.preview.z, yaw: data.preview.yaw };
     setMapSceneRoom(data.room.kind);
+    enterActivityRoom(data.room.kind, data.activityRecords);
     const party = data.room.kind === 'party';
     if (data.items) {
         const collectedPowerups = new Set(data.items.powerups.filter(p => p.collected).map(p => p.id));
@@ -699,6 +703,9 @@ function handleEvent(event: GameEvent) {
             }
             return;
         }
+        case 'activityRecord':
+            onActivityRecord(event.playerId, event);
+            return;
     }
 }
 

@@ -108,6 +108,22 @@ describe('the main menu', () => {
         expect(paints).toEqual(['red']);
     });
 
+    it('offers a paint of the open world once the driver level has it, also while the menu is open', async () => {
+        await openMenu();
+        const { activityStore } = await import('../../src/client/activities/store.js');
+        const ids = () => $$('.paint-chip').map(chip => chip.dataset.paint);
+        expect(ids()).not.toContain('velvet');
+        // The most one combo pays: level 2
+        activityStore.combo(1e6);
+        expect(ids()).toHaveLength(9);
+        $('.paint-chip[data-paint="velvet"]').click();
+        expect(paints).toEqual(['velvet']);
+        expect(store.get('bulli-paint')).toBe('velvet');
+        // On from there with the keys: round to the first
+        key($('.paint-chip[data-paint="velvet"]'), 'ArrowRight');
+        expect(paints).toEqual(['velvet', 'sea']);
+    });
+
     it('walks the paint and the modes with the arrow keys, the carousel with left and right', async () => {
         await openMenu();
         const chip = $('.paint-chip[aria-checked="true"]');
