@@ -442,7 +442,8 @@ describe('smoothing on screen', () => {
         b.script = () => input(0);
         const headOn = mode === 'head-on';
         a.sendJson({ type: 'debugPlace', x: 300, z: 240, yaw: 0 });
-        b.sendJson({ type: 'debugPlace', x: 300.3, z: 290, yaw: headOn ? Math.PI : 0 });
+        // Without steering the uneven grass turns the car by 4° on the way to the parked one
+        b.sendJson({ type: 'debugPlace', x: headOn ? 300.3 : 298, z: 290, yaw: headOn ? Math.PI : 0 });
         // Long enough for the lead to settle behind the loss
         run(server, [a, b], 12_000);
         a.script = () => input(255);

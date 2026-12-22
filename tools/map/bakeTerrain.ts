@@ -5,12 +5,13 @@
 //  1. natural ground from base.json on the grid,
 //  2. a height profile per chain of edges (roads through joints) with node
 //     heights, junction plateaus and elevation pins,
-//  3. corridors and areas shape the terrain (flat zone, 1 : 1.5 slopes),
-//  4. surfaces: roads and areas over the natural classification,
+//  3. corridors and areas shape the terrain (flat zone, slopes of 1 : 1.5 or
+//     the road profile's `bank`),
+//  4. surfaces: roads, areas and paved banks over the natural classification,
 //  5. zones from zones.json, then quantise.
 
 import {
-    DEFAULT_MAX_GRADE, FLAT_MARGIN, flatHalfWidths, longitudinalProfile, MIN_VERTICAL_RADIUS, movingAverage,
+    DEFAULT_MAX_GRADE, EMBANKMENT_RUN, FLAT_MARGIN, flatHalfWidths, longitudinalProfile, MIN_VERTICAL_RADIUS, movingAverage,
     PROFILE_SMOOTH_WINDOW, TerrainShaper, type ConflictReport, type CorridorLine, type ProfilePin
 } from '../../src/shared/map/corridor.js';
 import {
@@ -42,7 +43,7 @@ const WATER_SURFACE_DEPTH = 0.05;
 const WET_SAND_HEIGHT = 0.5;
 // Beach sand up to this much above the beach top (cliffs are rock or grass)
 const BEACH_SAND_MARGIN = 1.5;
-// Slope from which open ground is rock (1 = 45°)
+// Slope from which open ground is rock (1 = 45°) unless base.json has its own
 const ROCK_SLOPE = 1;
 
 export interface BakeInput {
@@ -310,6 +311,27 @@ function inRanges(ranges: readonly { from: number; to: number }[], edge: RoadEdg
 // ground drop cleanly below the poured retaining-wall face (+1.5 m beyond sidewalk).
 export const WALL_FLAT_EXTRA = 0.8;
 
+// Along a chain with banks (profile `bank`) the bank's grade (1 / run) rises
+// by at most this much per metre: a twist the 2 m terrain mesh still follows
+export const BANK_TWIST = 0.022;
+// Largest h00 + h11 - h10 - h01 (m) of a grid cell a paved bank may cover: the
+// terrain mesh misses the sim's ground there by a quarter of it (2.5 cm)
+export const BANK_MAX_TWIST = 0.1;
+
+// Raises the values along the polyline until none falls faster than `rate`
+// per metre in either direction
+function easeAlong(x: readonly number[], z: readonly number[], values: number[], rate: number): void {
+    const pass = (from: number, to: number, step: number) => {
+        for (let k = from; k !== to; k += step) {
+            const dx = x[k] - x[k - step], dz = z[k] - z[k - step];
+            const least = values[k - step] - rate * Math.sqrt(dx * dx + dz * dz);
+            if (values[k] < least) values[k] = least;
+        }
+    };
+    pass(1, values.length, 1);
+    pass(values.length - 2, -1, -1);
+}
+
 // One corridor polyline per chain: the samples of its edges in chain order
 // (the joint sample once), with per-vertex height, flat half widths, walls
 // and surface. Left and right swap on edges walked against their direction.
@@ -318,6 +340,7 @@ export function corridorLine(net: RoadNetwork, chain: RoadChain, heights: Map<st
     const halfLeft: number[] = [], halfRight: number[] = [];
     const wallLeft: number[] = [], wallRight: number[] = [];
     const surface: number[] = [], surfaceHalf: number[] = [];
+    const run: number[] = [], bankSurface: number[] = [];
     chain.parts.forEach((part, p) => {
         const edge = net.edges[part.edge];
         const ys = heights.get(edge.id)!;
@@ -347,9 +370,19 @@ export function corridorLine(net: RoadNetwork, chain: RoadChain, heights: Map<st
             surface.push(SURFACE[edge.profile.surface]);
             // Drivable width + 1 m (8.1)
             surfaceHalf.push(edge.halfWidth + 1);
+            const bank = edge.profile.bank;
+            run.push(bank?.run ?? EMBANKMENT_RUN);
+            bankSurface.push(bank?.surface ? SURFACE[bank.surface] : -1);
         }
     });
-    return { x, z, y, halfLeft, halfRight, wallLeft, wallRight, surface, surfaceHalf };
+    // Where edges with a bank of their own meet, the gentler bank runs on
+    // into the next edge and steepens there gradually
+    if (chain.parts.some(part => net.edges[part.edge].profile.bank)) {
+        const grade = run.map(r => -1 / r);
+        easeAlong(x, z, grade, BANK_TWIST);
+        grade.forEach((g, k) => { run[k] = -1 / g; });
+    }
+    return { x, z, y, halfLeft, halfRight, wallLeft, wallRight, surface, surfaceHalf, run, bankSurface };
 }
 
 // Mean natural height over the grid points inside a polygon (its first
@@ -603,11 +636,24 @@ export function bakeTerrain(input: BakeInput): BakeResult {
     // 4. Surfaces
     const surface = new Uint8Array(n);
     const surfaceCounts: Record<string, number> = {};
+    const rockSlope = base.rockSlope ?? ROCK_SLOPE;
     const names = Object.keys(SURFACE) as (keyof typeof SURFACE)[];
+    // A bank is paved only where the 2 m terrain mesh follows it, not in the
+    // creases where another road's slope meets it
+    const twisted = (i: number, j: number): boolean => {
+        for (let b = Math.max(0, j - 1); b <= Math.min(spec.rows - 2, j); b++) {
+            for (let a = Math.max(0, i - 1); a <= Math.min(spec.cols - 2, i); a++) {
+                const k = b * spec.cols + a;
+                if (Math.abs(heights[k] + heights[k + spec.cols + 1] - heights[k + 1] - heights[k + spec.cols]) > BANK_MAX_TWIST) return true;
+            }
+        }
+        return false;
+    };
     for (let j = 0; j < spec.rows; j++) {
         for (let i = 0; i < spec.cols; i++) {
             const k = j * spec.cols + i;
             let id = shaper.surface[k];
+            if (id < 0 && !twisted(i, j)) id = shaper.bankSurface(k);
             if (id < 0) {
                 const x = spec.originX + i * spec.cellSize, z = spec.originZ + j * spec.cellSize;
                 const h = heights[k];
@@ -619,7 +665,7 @@ export function bakeTerrain(input: BakeInput): BakeResult {
                 if (h < spec.waterLevel - WATER_SURFACE_DEPTH) id = SURFACE.water;
                 else if (coast[k] < base.beach.width && h < spec.waterLevel + WET_SAND_HEIGHT) id = SURFACE.wetSand;
                 else if (region) id = SURFACE[region];
-                else if (gx * gx + gz * gz > ROCK_SLOPE * ROCK_SLOPE) id = SURFACE.rock;
+                else if (gx * gx + gz * gz > rockSlope * rockSlope) id = SURFACE.rock;
                 else if (coast[k] < base.beach.width && h < base.beach.top + BEACH_SAND_MARGIN) id = SURFACE.sand;
                 else id = SURFACE.grass;
             }
