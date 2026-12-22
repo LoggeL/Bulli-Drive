@@ -1,9 +1,9 @@
-// Binary frames of protocol v5 (docs/phase-1b-design.md, 3.3 and 3.4,
-// docs/phase-2-design.md, 16.1, and docs/phase-1a-design.md, 26):
+// Binary frames of protocol v8 (docs/phase-1b-design.md, 3.3 and 3.4,
+// docs/phase-2-design.md, 16.1, and docs/sim-v3-design.md, 2):
 // the input uplink and the snapshot downlink. Everything else is JSON.
 // DataView, little endian. The first byte is the frame kind.
 
-import { BTN_HANDBRAKE } from '../sim/constants.js';
+import { BTN_HANDBRAKE, SIM_TUNING } from '../sim/constants.js';
 import { GEARS, matchWheels } from '../sim/drivetrain.js';
 import { createVehicleState, type VehicleInput, type VehicleModifiers, type VehicleParams, type VehicleState } from '../sim/types.js';
 import { INPUT_MAX_PER_PACKET } from './constants.js';
@@ -442,7 +442,8 @@ export function decodeRemoteState(car: CompactCar, out: VehicleState, params: Ve
     out.driftLowTicks = 0;
     out.wallTicks = 255;
     out.resetHold = 0;
-    out.reverseHold = 0;
+    // A car in reverse goes on backwards instead of braking first
+    out.reverseHold = car.gear === 0 ? SIM_TUNING.REVERSE_HOLD_TICKS : 0;
     out.ghostTicks = car.ghostTicks;
     out.ghostExit = (car.flags & CAR_GHOST_EXIT) !== 0 ? 1 : 0;
     out.wasGhost = (car.flags & CAR_WAS_GHOST) !== 0;

@@ -152,6 +152,7 @@ export function beginTick(car: SimCar, world: SimWorld): void {
     rig.scrape = rig.landing = rig.tilted = 0;
     rig.pl = rig.pu = rig.pf = rig.ql = rig.qu = rig.qf = 0;
     rig.nearCount = -1;
+    const stoodOnTop = rig.topCount > 0;
     rig.topCount = 0;
 
     s.resetHold = (buttons & BTN_RESET) !== 0 ? Math.min(s.resetHold + 1, T.RESET_HOLD_TICKS + 1) : 0;
@@ -185,6 +186,8 @@ export function beginTick(car: SimCar, world: SimWorld): void {
     }
     gatherNear(car, world);
     loadSprings(rig, p);
+    // The last probe holds unless the colliders it may stand on changed
+    if (stoodOnTop || rig.topCount > 0) rig.probeX = NaN;
     probeSuspension(car, world);
     rig.airborne = !s.grounded;
     wheelsToRig(rig, s);

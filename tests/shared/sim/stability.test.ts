@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_TERRAIN_CONFIG } from '../../../src/shared/constants.js';
 import { mulberry32 } from '../../../src/shared/math/rng.js';
+import { statesEqual } from '../../../src/shared/net/prediction.js';
 import { BTN_BOOST, BTN_HANDBRAKE, BTN_RESET } from '../../../src/shared/sim/constants.js';
 import { cosineBump, createGroundWorld, findScenario, runScenario, spawnCar } from '../../../src/shared/sim/scenarios.js';
 import { copyVehicleState, createVehicleState, type AssistProfile, type SimCar, type VehicleInput, type VehicleState } from '../../../src/shared/sim/types.js';
@@ -124,6 +125,8 @@ describe('v2 stability', () => {
 });
 
 describe('v2 determinism', () => {
+    let expected: VehicleState | null = null;
+
     it('repeats every golden scenario bit for bit', () => {
         for (const name of ['handbrake-drift-sport', 'contact-chain-three', 'contact-pit', 'ghost-through-car-and-building']) {
             const first = runScenario(findScenario(name)).cars.map(car => car.state);
@@ -157,6 +160,47 @@ describe('v2 determinism', () => {
         copyVehicleState(replay.state, snapshot!);
         drive(replay, world, 60, tick => script(tick + 60));
         expect(replay.state).toStrictEqual(car.state);
+    });
+
+    it('steps a car rebuilt from its state alone exactly like the one that drove there', () => {
+        // Every tick a fresh car gets the state before it and must end up
+        // where the car that has been driving does: anything the sim keeps
+        // outside VehicleState shows here (the axes in the last bits, the
+        // last look at the ground, the colliders it stands on)
+        const bumpy = createGroundWorld(
+            (x, z) => 1.5 * Math.sin(x / 11) * Math.cos(z / 13) + (z > 60 ? 0.12 : 0),
+            [{ kind: 'circle', x: 3, z: 90, r: 6, top: 1.2 }, { kind: 'box', x: 0, z: 160, hw: 8, hd: 1, top: Infinity }]
+        );
+        for (const classId of CAR_CLASS_IDS) {
+            const car = spawnCar(bumpy, 'a', classId, 0, 0, 0, 12);
+            let air = 0, wall = 0;
+            drive(car, bumpy, 420, tick => {
+                // On top of the low collider, slowly off its edge
+                const onTop = tick >= 150 && tick < 260;
+                if (tick === 150) Object.assign(car.state, { x: 3, y: 1.4, z: 92, yaw: 0, vx: 0, vz: 3, vy: 0 });
+                // A Party ghost falls through it for a moment
+                car.mods.ghost = tick >= 160 && tick < 164;
+                // Then into the wall at an angle
+                if (tick === 260) Object.assign(car.state, { x: 0, y: 2, z: 146, yaw: 0.4, vx: 6, vz: 14, vy: 0 });
+                const input = {
+                    throttle: onTop ? 40 : tick % 200 < 170 ? 255 : 0, brake: onTop || tick % 200 < 170 ? 0 : 255,
+                    steer: onTop ? 0 : Math.round(Math.sin(tick / 25) * 110),
+                    buttons: (!onTop && tick % 160 < 14 ? BTN_HANDBRAKE : 0) | (tick > 300 ? BTN_BOOST : 0)
+                };
+                const fresh = createSimCar('a', classId);
+                copyVehicleState(fresh.state, car.state);
+                Object.assign(fresh.mods, car.mods);
+                drive(fresh, bumpy, 1, input);
+                expected = fresh.state;
+                return input;
+            }, tick => {
+                expect(statesEqual(car.state, expected!), `${classId} tick ${tick}`).toBe(true);
+                if (!car.state.grounded) air++;
+                if (car.events.wallImpact > 0) wall++;
+            });
+            expect(air).toBeGreaterThan(0);
+            expect(wall).toBeGreaterThan(0);
+        }
     });
 
     it('ignores the bit of the removed jump (4)', () => {

@@ -48,6 +48,18 @@ function hermite(p0: number, m0: number, p1: number, m1: number, s: number): num
     return (2 * s3 - 3 * s2 + 1) * p0 + (s3 - 2 * s2 + s) * m0 + (-2 * s3 + 3 * s2) * p1 + (s3 - s2) * m1;
 }
 
+// Vertical speed to go on with past the newest sample: all of it in the air.
+// On its wheels a car follows the grade it stands on (its pitch), and only a
+// little of what is left is not the springs' swing (a landing at 8 m/s would
+// go on into the ground)
+const SWING_MAX = 1;
+function climb(c: CompactCar): number {
+    if ((c.flags & CAR_GROUNDED) === 0) return c.vy;
+    const ahead = c.vx * Math.sin(c.yaw) + c.vz * Math.cos(c.yaw);
+    const grade = -ahead * Math.tan(Math.max(-1, Math.min(1, c.pitch)));
+    return Math.max(grade - SWING_MAX, Math.min(grade + SWING_MAX, c.vy));
+}
+
 export function createRemotePose(): RemotePose {
     return { x: 0, y: 0, z: 0, yaw: 0, speed: 0, vy: 0, pitch: 0, roll: 0, car: null, extrapolated: false };
 }
@@ -118,7 +130,7 @@ export class RemoteTrack {
             const ahead = Math.min(Math.max(0, r - newest.tick), EXTRAPOLATE_MAX_TICKS) * DT;
             const c = newest.car;
             out.x = c.x + c.vx * ahead;
-            out.y = c.y + ((c.flags & CAR_GROUNDED) !== 0 ? 0 : c.vy * ahead);
+            out.y = c.y + climb(c) * ahead;
             out.z = c.z + c.vz * ahead;
             out.yaw = wrapAngle(c.yaw + c.yawRate * ahead);
             out.speed = c.vx * Math.sin(c.yaw) + c.vz * Math.cos(c.yaw);

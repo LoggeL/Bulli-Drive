@@ -359,7 +359,7 @@ export class FrameProbe {
         const o = net.offset;
         this.last = {
             tick, alpha, shown: { ...this.shown },
-            raw: { x: this.shown.x - o.x, y: this.shown.y - o.y, z: this.shown.z - o.z, yaw: this.shown.yaw - o.yaw }
+            raw: { x: this.shown.x - o.x, y: this.shown.y - o.y, z: this.shown.z - o.z, yaw: this.shown.yaw - o.yaw, pitch: this.shown.pitch - o.pitch, roll: this.shown.roll - o.roll }
         };
     }
 }

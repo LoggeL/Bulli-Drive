@@ -11,7 +11,7 @@
 import type { SimWorld } from '../world/colliders.js';
 import { SIM_TUNING as T } from './constants.js';
 import { ground, groundAt } from './ground.js';
-import { compliance, pushBody, shiftBody, type Rig } from './rig.js';
+import { buildAxes, compliance, pushBody, shiftBody, type Rig } from './rig.js';
 import type { SimCar, VehicleParams, VehicleState } from './types.js';
 
 // A strut leaning more than this against the ground's normal carries nothing
@@ -98,10 +98,14 @@ function springEnergy(rig: Rig, axle: number, travel: number): number {
  * rose further than its slope explains (a kerb, the edge of a ramp, the
  * landing on one), the spring was compressed for free: the car pays with
  * its speed, as a wheel climbing a step takes it out of the drive.
+ * last: after the last substep the axes come from the state's angles, as at
+ * the start of the next tick. Turned step by step they differ in the last
+ * bits, and a car restored from a snapshot would part from the server's.
  */
-export function probeAfterMove(car: SimCar, world: SimWorld): void {
+export function probeAfterMove(car: SimCar, world: SimWorld, last: boolean): void {
     const rig = car.rig, s = car.state;
     if (rig.frozen) return;
+    if (last) buildAxes(rig, s);
     const { height, gradX, gradZ, px, pz, travel } = rig;
     const h0 = height[0], h1 = height[1], h2 = height[2], h3 = height[3];
     const x0 = px[0], x1 = px[1], x2 = px[2], x3 = px[3];

@@ -84,7 +84,7 @@ export function stepWorld(cars: SimCar[], world: SimWorld): void {
             }
         }
         for (let i = 0; i < count; i++) {
-            if (!cars[i].kinematic) probeAfterMove(cars[i], world);
+            if (!cars[i].kinematic) probeAfterMove(cars[i], world, k === SUBSTEPS - 1);
         }
     }
 
