@@ -164,7 +164,8 @@ const SWING_TURN = 0.25;
 const SWING_SPEED = 8;
 const SWING_SLIP = 0.2;
 const SWING_TICKS = 10;
-const SWING_REST = 90;
+// Longer than the car is in such a bend: one tap for each
+const SWING_REST = 150;
 // Farther off the line than this (m) for OFF_LINE_RESET_TICKS: reset
 const OFF_LINE_RESET = 25;
 const OFF_LINE_RESET_TICKS = 120;
@@ -494,11 +495,12 @@ export class LineDriver {
         const fx = Math.sin(s.yaw), fz = Math.cos(s.yaw);
         if (fx * hit.tx + fz * hit.tz < 0 && dx * fx + dz * fz < 0) steer = dx * fz - dz * fx > 0 ? 127 : -127;
 
-        // Pedals like the road bots
+        // Pedals like the road bots, a little lighter: at part throttle the
+        // engine pulls well, and the car ahead must not be run into
         let throttle: number, brake: number;
         const error = limit - u;
         if (error >= 0) {
-            throttle = Math.round(255 * Math.max(0, Math.min(1, 0.35 + error / 5)));
+            throttle = Math.round(255 * Math.max(0, Math.min(1, 0.22 + error / 4.2)));
             brake = 0;
         } else if (error < -1.5 && u > 2) {
             throttle = 0;
