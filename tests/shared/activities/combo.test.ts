@@ -81,6 +81,18 @@ describe('combo chain', () => {
         expect(combo.actions).toBe(0);
     });
 
+    it('loses everything on the roof, and has no use for a roll in the air', () => {
+        go(1, 20);
+        go(120, 20, { slide: HARD });
+        go(30, 20, { air: true, change: () => { state.roll = 3; } });
+        expect(combo.total).toBe(400);
+        go(1, 20, { air: true, change: () => { events.scrape = 20; } });
+        expect(log.at(-1)).toEqual(['lost', 400]);
+        // Sliding along on it is neither a drift nor a flight
+        go(200, 20, { slide: HARD, change: () => { events.scrape = 20; } });
+        expect(combo.total).toBe(0);
+    });
+
     it('says nothing about a chain that is worth little', () => {
         go(1, 20);
         go(30, 20, { slide: HARD });

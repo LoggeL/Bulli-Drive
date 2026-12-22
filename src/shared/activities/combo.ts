@@ -4,9 +4,9 @@
 // the factor. The chain pays out when it ends cleanly; a crash takes it.
 
 import { SIM_HZ } from '../sim/constants.js';
-import type { SimCar, VehicleState } from '../sim/types.js';
+import type { SimCar, StepEvents, VehicleState } from '../sim/types.js';
 import { carGap, NEAR_MISS_GAP, NearMissWatch, relativeSpeed } from '../traffic/nearMiss.js';
-import { CAR_BREAK, driftPoints, FLIGHT_MIN_TICKS, TELEPORT_STEP, WALL_BREAK } from './rules.js';
+import { CAR_BREAK, driftPoints, FLIGHT_MIN_TICKS, onGround, overturned, TELEPORT_STEP, WALL_BREAK } from './rules.js';
 
 export const COMBO_KINDS = ['drift', 'jump', 'nearMiss', 'slipstream', 'topSpeed'] as const;
 export type ComboKind = typeof COMBO_KINDS[number];
@@ -107,14 +107,15 @@ export class ComboTracker {
         const jumped = dx * dx + dz * dz > TELEPORT_STEP * TELEPORT_STEP;
         this.lastX = state.x;
         this.lastZ = state.z;
-        if (events.reset || jumped || events.wallImpact > WALL_BREAK * 2 || events.carImpact > CAR_BREAK) {
+        if (events.reset || jumped || events.wallImpact > WALL_BREAK * 2 || events.carImpact > CAR_BREAK
+            || (overturned(state) && onGround(state, events))) {
             this.stepPasses(car, others, true);
             this.crash();
             return;
         }
         for (let i = 0; i < this.idle.length; i++) this.idle[i]++;
         this.score('drift', driftPoints(state));
-        this.stepJump(state);
+        this.stepJump(state, events);
         this.stepPasses(car, others, events.carImpact > 0);
         this.stepSlipstream(state, others);
         const speed = Math.sqrt(state.vx * state.vx + state.vz * state.vz);
@@ -142,8 +143,8 @@ export class ComboTracker {
         this.listener.action?.(kind);
     }
 
-    private stepJump(state: Readonly<VehicleState>): void {
-        if (!state.grounded) {
+    private stepJump(state: Readonly<VehicleState>, events: Readonly<StepEvents>): void {
+        if (!onGround(state, events)) {
             if (this.airTicks++ === 0) {
                 this.airX = state.x;
                 this.airZ = state.z;

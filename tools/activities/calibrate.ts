@@ -1,38 +1,45 @@
-// Proposes star thresholds from what the cars reach with the current sim.
-// Speeds, jumps and times go by the slowest car, so three stars are open to
-// every one of them; drift points by the middle one, because all-wheel drive
-// hardly slides. A driver has the boost on top of all of this.
+// Proposes star thresholds from what the cars reach with the current sim, all
+// without boost. One star is for the first go with some heart in it, two for
+// a good one, in almost any car: both go by a slow one. Three stars go by the car
+// that is best at it, driven well; in another one the boost has to make up
+// for it.
 
 import { lowerIsBetter, type ActivitiesFile, type ActivityDef, type ActivityKind, type StarThresholds } from '../../src/shared/activities/schema.js';
 
-// Share of the reference for one, two and three stars, and what they are rounded to
-const SHARES: Record<ActivityKind, { of: [number, number, number]; step: number }> = {
-    speedTrap: { of: [0.55, 0.75, 0.92], step: 5 },
-    speedZone: { of: [0.55, 0.75, 0.92], step: 5 },
-    driftZone: { of: [0.2, 0.45, 0.8], step: 50 },
-    stuntJump: { of: [0.5, 0.72, 0.9], step: 1 },
-    timeRun: { of: [1.6, 1.25, 1.06], step: 1 }
+// Shares of a slow car's result for one and two stars, of the best
+// car's for three, and what they are rounded to
+const SHARES: Record<ActivityKind, { one: number; two: number; three: number; step: number }> = {
+    speedTrap: { one: 0.6, two: 0.82, three: 1, step: 5 },
+    speedZone: { one: 0.6, two: 0.82, three: 0.97, step: 5 },
+    driftZone: { one: 0.25, two: 0.55, three: 0.9, step: 50 },
+    stuntJump: { one: 0.65, two: 0.85, three: 1, step: 1 },
+    timeRun: { one: 1.5, two: 1.2, three: 1.03, step: 1 }
 };
 
-/** The result the thresholds go by, null when hardly any car got one. */
-export function reference(kind: ActivityKind, results: readonly (number | null)[]): number | null {
+export interface Reference { slow: number; best: number }
+
+/** The results the thresholds go by, null when no car got one. */
+export function reference(kind: ActivityKind, results: readonly (number | null)[]): Reference | null {
     const reached = results.filter((value): value is number => value !== null && value > 0).sort((a, b) => a - b);
     if (reached.length === 0) return null;
-    if (kind === 'driftZone') return reached[reached.length >> 1];
-    return lowerIsBetter(kind) ? reached[reached.length - 1] : reached[0];
+    if (lowerIsBetter(kind)) reached.reverse();
+    // Not the last one of many: a car that tips over at one ramp would set the stars for all
+    return { slow: reached[reached.length > 3 ? 1 : 0], best: reached[reached.length - 1] };
 }
 
-export function proposeStars(kind: ActivityKind, ref: number): StarThresholds {
-    const { of, step } = SHARES[kind];
+/** `clear`: a jump shorter than this has not made it over, so it earns nothing. */
+export function proposeStars(kind: ActivityKind, { slow, best }: Reference, clear = 0): StarThresholds {
+    const { one, two, three, step } = SHARES[kind];
     const lower = lowerIsBetter(kind);
-    const stars = of.map(share => Math.max(step, (lower ? Math.ceil : Math.floor)(ref * share / step + (lower ? -1e-9 : 1e-9)) * step)) as StarThresholds;
-    // Rounding may have made two of them the same
+    const round = (value: number) => Math.max(step, (lower ? Math.ceil(value / step - 1e-9) : Math.floor(value / step + 1e-9)) * step);
+    const stars: StarThresholds = [Math.max(round(slow * one), Math.ceil(clear)), round(slow * two), round(best * three)];
+    // Each harder than the one before, also after rounding
     if (lower) {
         stars[1] = Math.max(stars[1], stars[2] + step);
         stars[0] = Math.max(stars[0], stars[1] + step);
     } else {
-        stars[1] = Math.max(stars[1], stars[0] + step);
-        stars[2] = Math.max(stars[2], stars[1] + step);
+        stars[2] = Math.max(stars[2], stars[0] + 2 * step);
+        if (stars[1] <= stars[0] || stars[1] >= stars[2]) stars[1] = round((stars[0] + stars[2]) / 2);
     }
     return stars;
 }
