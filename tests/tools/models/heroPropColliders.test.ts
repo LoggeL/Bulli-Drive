@@ -51,6 +51,16 @@ function outside(c: ColliderInput, x: number, z: number): number {
     return Math.hypot(Math.max(0, Math.abs(dx * c.uz - dz * c.ux) - c.hw), Math.max(0, Math.abs(dx * c.ux + dz * c.uz) - c.hd));
 }
 
+interface Standing { model: string; x: number; z: number; yaw: number; scale?: number }
+/** How far from its colliders the model's farthest solid point lies. */
+function deepest(prop: Standing, colliders: readonly ColliderInput[]): number {
+    const scale = prop.scale ?? 1, sin = Math.sin(prop.yaw), cos = Math.cos(prop.yaw);
+    return Math.max(...solidPoints(prop.model).map(([lx, lz]) => {
+        const x = prop.x + (lx * cos + lz * sin) * scale, z = prop.z + (lz * cos - lx * sin) * scale;
+        return Math.min(Infinity, ...colliders.map(c => outside(c, x, z)));
+    }));
+}
+
 describe('hero props and billboards', () => {
     beforeAll(() => MeshoptDecoder.ready);
 
@@ -64,16 +74,17 @@ describe('hero props and billboards', () => {
         for (const { prop, colliders } of [...map.heroProps.map(prop => ({ prop, colliders: heroPropColliders(prop) })), ...billboards]) {
             if (OUT_OF_REACH.has(prop.model)) continue;
             expect(map.colliders, prop.id).toEqual(expect.arrayContaining(colliders));
-            const scale = prop.scale ?? 1, sin = Math.sin(prop.yaw), cos = Math.cos(prop.yaw);
-            const deepest = Math.max(...solidPoints(prop.model).map(([lx, lz]) => {
-                const x = prop.x + (lx * cos + lz * sin) * scale, z = prop.z + (lz * cos - lx * sin) * scale;
-                return Math.min(Infinity, ...colliders.map(c => outside(c, x, z)));
-            }));
-            expect(deepest, `${prop.id}: a car gets this far into the model`).toBeLessThan(0.5);
+            expect(deepest(prop, colliders), `${prop.id}: a car gets this far into the model`).toBeLessThan(0.5);
         }
         // A car (2 m wide) fits under the board, between the posts
         for (const { prop, colliders } of billboards) {
             for (const c of colliders) expect(outside(c, prop.x, prop.z), prop.id).toBeGreaterThan(1);
         }
     }, 20_000);
+
+    // No map has a gantry sign without its gantry prop yet
+    it.each(['roadside', 'gantry'] as const)('a %s sign alone stands in the colliders of its legs', kind => {
+        const sign = { id: 'sign', kind, texture: 'sign_ppk_bulli', x: 0, z: 0, yaw: 0, width: 12, height: 4 } as const;
+        expect(deepest({ ...sign, ...billboardStand(sign) }, billboardColliders([], [sign]))).toBeLessThan(0.5);
+    });
 });

@@ -380,7 +380,7 @@ export function heroPropColliders(prop: HeroPropDef): ColliderInput[] {
 }
 
 // The two legs of each stand in the model's own axes (m, measured on the
-// GLBs, tests/shared/map/multiMap.test.ts): concrete feet, posts and the
+// GLBs, tests/tools/models/heroPropColliders.test.ts): concrete feet, posts and the
 // struts behind them. Between them a car fits under the board.
 const leg = (dx: number, dz: number, hw: number, hd: number, top: number): HeroPropCollider => ({ kind: 'obox', dx, dz, hw, hd, top });
 export const STAND_LEGS: Readonly<Record<ReturnType<typeof billboardStand>['model'], readonly HeroPropCollider[]>> = {
