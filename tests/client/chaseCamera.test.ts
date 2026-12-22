@@ -160,4 +160,15 @@ describe('the race camera', () => {
         expect(tall.position.y).toBeLessThanOrEqual(5 + 1e-9);
         expect(tall.position.y).toBeGreaterThanOrEqual(wide.position.y - 1e-9);
     });
+
+    it('shows the car above the thumb controls of the smallest phone', () => {
+        // iPhone SE: 320 x 568, the topmost control beside the middle (AUTO)
+        // begins at 378 px (tests/e2e-render/touch-hud.spec.ts)
+        const phone = new THREE.PerspectiveCamera(60, 320 / 568, 0.1, 1000);
+        new ChaseCamera(RACE_CAMERA).update(1 / 60, phone, { position: new THREE.Vector3(0, 0, 0), yaw: 0, speedRatio: 0, boost: false }, true);
+        phone.updateMatrixWorld();
+        // The rear tyres on the ground, the lowest thing of the car in view
+        const y = new THREE.Vector3(0, 0, -1.6).project(phone).y;
+        expect((1 - y) / 2 * 568).toBeLessThan(378);
+    });
 });

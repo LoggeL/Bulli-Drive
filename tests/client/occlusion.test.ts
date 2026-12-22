@@ -36,13 +36,6 @@ describe('sightLine', () => {
         expect(along(across)).toBeCloseTo(0.45, 6);
     });
 
-    it('ends at a wall given as a segment, at its thickness', () => {
-        expect(along(world({ kind: 'segment', ax: -5, az: 6, bx: 5, bz: 6, r: 0.5, top: 3 }))).toBeCloseTo(0.55, 6);
-        // The line passes 0.3 m beside its end
-        expect(along(world({ kind: 'segment', ax: -5, az: 6, bx: -0.3, bz: 6, r: 0.5, top: 3 }))).toBeLessThan(1);
-        expect(along(world({ kind: 'segment', ax: -5, az: 6, bx: -0.6, bz: 6, r: 0.5, top: 3 }))).toBe(1);
-    });
-
     it('keeps the radius of the ray away from it', () => {
         expect(along(world({ kind: 'box', x: 0, z: 7, hw: 3, hd: 2, top: 8 }), 0.5)).toBeCloseTo(0.45, 6);
     });
@@ -57,9 +50,11 @@ describe('sightLine', () => {
         expect(sightLine(house, 0, 1, 0, 0, 11, 10)).toBe(1);
     });
 
-    it('sees past palms, lamp posts and rails', () => {
+    it('sees past palms and lamp posts, over rails and through the fence of an arena', () => {
         expect(along(world({ kind: 'circle', x: 0, z: 5, r: 0.4, top: 12 }))).toBe(1);
-        expect(along(world({ kind: 'segment', ax: -5, az: 6, bx: 5, bz: 6, r: 0.2, top: 1.05 }))).toBe(1);
+        expect(along(world({ kind: 'segment', ax: -5, az: 6, bx: 5, bz: 6, r: 0.15, top: 0.8 }))).toBe(1);
+        // No car gets over it, so its collider has no upper edge
+        expect(along(world({ kind: 'segment', ax: -5, az: 6, bx: 5, bz: 6, r: 0.15, top: Infinity }))).toBe(1);
     });
 
     it('does not count what the start itself stands in', () => {

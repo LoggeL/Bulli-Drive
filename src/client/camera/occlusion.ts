@@ -4,7 +4,9 @@ import type { Collider, SimWorld } from '../../shared/world/colliders.js';
 // camera and the car (camera/ChaseCamera.ts), and whether the low sun
 // reaches it (effects/tyreEffects.ts). The colliders are the houses, rocks
 // and walls the player sees; thin things (palms, lamp posts, signs) and low
-// ones (rails, kerbs) hide nothing for longer than a blink and are left out.
+// ones (kerbs) hide nothing for longer than a blink and are left out, and
+// so are the segments: guard rails and the fences around a map and an
+// arena, which one sees through although no car gets over them.
 
 const THIN = 0.75;
 const LOW = 1.4;
@@ -30,7 +32,7 @@ function hides(c: Collider): boolean {
     if (c.top < LOW) return false;
     switch (c.kind) {
         case 'circle': return c.r >= THIN;
-        case 'segment': return true;
+        case 'segment': return false;
         default: return Math.min(c.hw, c.hd) >= THIN / 2;
     }
 }
@@ -43,13 +45,7 @@ function clipFootprint(c: Collider, ox: number, oz: number, dx: number, dz: numb
         case 'obox':
             return slab(x * c.ux + z * c.uz, dx * c.ux + dz * c.uz, c.hd + pad)
                 && slab(x * c.uz - z * c.ux, dx * c.uz - dz * c.ux, c.hw + pad);
-        case 'segment': {
-            // The capsule as a box along its line
-            const lx = c.bx - c.ax, lz = c.bz - c.az, length = Math.hypot(lx, lz) || 1;
-            const ux = lx / length, uz = lz / length;
-            return slab(x * ux + z * uz, dx * ux + dz * uz, length / 2 + c.r + pad)
-                && slab(x * uz - z * ux, dx * uz - dz * ux, c.r + pad);
-        }
+        case 'segment': return false;
         case 'circle': {
             const r = c.r + pad;
             const a = dx * dx + dz * dz, b = x * dx + z * dz, q = x * x + z * z - r * r;

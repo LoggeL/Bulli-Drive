@@ -1583,9 +1583,10 @@ canvas {
 }
 
 /* The camera's view: seldom used, so small, at the edge above the horn
-   (--camera-bottom: where the column of the layout ends) */
+   (--camera-bottom, --camera-right: where the column of the layout ends
+   and its middle) */
 .control-btn.action.camera {
-    right: 9px;
+    right: var(--camera-right, 9px);
     bottom: var(--camera-bottom, 182px);
     width: 44px;
     height: 44px;
@@ -1724,6 +1725,7 @@ canvas {
         width: 150px;
         height: 142px;
         --camera-bottom: 142px;
+        --camera-right: 4px;
     }
 
     .control-btn.action.shoot,
@@ -1786,6 +1788,7 @@ canvas {
         width: 84px;
         height: 208px;
         --camera-bottom: 222px;
+        --camera-right: 4px;
     }
 
     .control-btn.action.shoot,
@@ -1842,6 +1845,7 @@ canvas {
         width: 138px;
         height: 140px;
         --camera-bottom: 141px;
+        --camera-right: 4px;
     }
 
     .control-btn.action.shoot,

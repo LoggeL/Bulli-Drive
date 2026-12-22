@@ -31,6 +31,9 @@ export interface ChaseProfile {
     // portraitMaxHeight
     portraitScale: number;
     portraitMaxHeight: number;
+    // ... and how much lower it looks there (m): the car stands higher in the
+    // picture, clear of the thumb controls
+    portraitLookDrop: number;
     // Spring of the heading (rad/s, critically damped): the camera trails a
     // steady turn by 2 · rate / spring
     yawSpring: number;
@@ -74,6 +77,7 @@ export const RACE_CAMERA: ChaseProfile = {
     // streetFurniture.ts) with something to spare: at 5 m one hung right
     // before the lens where the street falls away
     portraitMaxHeight: 4.4,
+    portraitLookDrop: 0.35,
     yawSpring: 8,
     followDamping: 8,
     positionDamping: 14,
@@ -442,7 +446,7 @@ export class ChaseCamera {
         this.desiredLookAt.set(
             car.x + forwardX * ahead + leftX * (this.driftShift * 0.45),
             // The nose of the picture dips under the brakes
-            this.followY + p.lookAtY + this.airLookBias + surge * 0.35,
+            this.followY + p.lookAtY - (portrait !== 1 ? p.portraitLookDrop : 0) + this.airLookBias + surge * 0.35,
             car.z + forwardZ * ahead + leftZ * (this.driftShift * 0.45)
         );
         if (jump) {
