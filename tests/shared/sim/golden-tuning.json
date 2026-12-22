@@ -38,7 +38,7 @@
     "AIR_ROLL": 2.4,
     "AIR_RATE_MAX": 0.7,
     "AIR_ROLL_RATE_MAX": 2,
-    "HULL_FRICTION": 0.45,
+    "HULL_FRICTION": 0.35,
     "HULL_RESTITUTION": 0.1,
     "RIGHT_AFTER_TICKS": 90,
     "RIGHT_RATE": 2.4,

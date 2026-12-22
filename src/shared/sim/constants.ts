@@ -96,7 +96,7 @@ export const SIM_TUNING = {
     AIR_RATE_MAX: 0.7,
     AIR_ROLL_RATE_MAX: 2,
     // Body on the ground: friction, rebound
-    HULL_FRICTION: 0.45,
+    HULL_FRICTION: 0.35,
     HULL_RESTITUTION: 0.1,
     // Righting an overturned car: after this many ticks, with this turning
     // speed (rad/s) and strength (rad/s²); after RIGHT_GIVE_UP ticks it is reset

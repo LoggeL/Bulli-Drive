@@ -217,4 +217,21 @@ describe('the player in the air', () => {
         expect(car.state.pitch).toBeGreaterThan(-5 * DEG);
         expect(idle.state.roll).toBeCloseTo(15 * DEG, 6);
     });
+
+    it('brings the nose back into the flight path under throttle after an edge taken at an angle', () => {
+        // An edge that lifts one side first leaves about 0.35 rad/s: 40° over a jump of 2 s
+        const jump = (yawRate: number, input: Parameters<typeof drive>[3]) => {
+            const world = createFlatWorld();
+            const car = flying(world, 'bulli', 32, 60);
+            car.state.yawRate = yawRate;
+            drive(car, world, 120, input);
+            return car.state.yaw;
+        };
+        expect(jump(0.35, {})).toBeCloseTo(0.7, 2);
+        expect(Math.abs(jump(0.35, { throttle: 255 }))).toBeLessThan(6 * DEG);
+        expect(Math.abs(jump(-0.35, { throttle: 255 }))).toBeLessThan(6 * DEG);
+        // The player who steers has the say, and a real spin goes on
+        expect(jump(0.35, { throttle: 255, steer: 127 })).toBeGreaterThan(40 * DEG);
+        expect(jump(4, { throttle: 255 })).toBeGreaterThan(360 * DEG);
+    });
 });
