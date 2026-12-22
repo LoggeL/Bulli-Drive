@@ -1,10 +1,10 @@
 import type { ComboTracker } from '../../shared/activities/combo.js';
 import { starsFor } from '../../shared/activities/rules.js';
 import type { ActivityDef } from '../../shared/activities/schema.js';
-import type { ActivityAttempt } from '../../shared/activities/tracker.js';
+import type { AbortReason, ActivityAttempt, ActivityResult } from '../../shared/activities/tracker.js';
 import type { Unlock } from '../../shared/activities/progress.js';
 import type { ActivityRecord } from '../../shared/protocol.js';
-import { clock, COMBO_LABELS, distanceText, KIND_LABELS, nextGoal, points, unlockText, valueText } from './format.js';
+import { clock, COMBO_LABELS, distanceText, endText, KIND_LABELS, nextGoal, points, unlockText, valueText } from './format.js';
 import { drawIcon, kindCell } from './icons.js';
 import type { ResultGain } from './store.js';
 
@@ -21,6 +21,12 @@ const COMBO_SHOWN = 120;
 const COMBO_END_MS = 1500;
 // The live numbers change at most this often
 const LIVE_MS = 80;
+// A drift zone with less than this share of its first star: driven through, not tried
+const PASSED_BY = 0.15;
+
+export function passedBy(activity: ActivityDef, value: number): boolean {
+    return activity.kind === 'driftZone' && value < activity.stars[0] * PASSED_BY;
+}
 
 interface Card {
     activity: ActivityDef | null;
@@ -120,18 +126,28 @@ export class ActivityHud {
 
     // ---- Result cards ----
 
-    result(activity: ActivityDef, value: number, stars: number, clean: boolean, gain: ResultGain): void {
+    result({ activity, value, stars, clean, ended }: ActivityResult, gain: ResultGain): void {
         const best = gain.best;
         const goal = nextGoal(activity, Math.max(stars, best?.stars ?? 0));
         const note = !clean ? 'Rough landing, no stars'
+            : passedBy(activity, value) ? 'Slide through the bends to score'
             : gain.better && gain.before ? `New best, was ${valueText(activity.kind, gain.before.value)}`
                 : gain.better && stars > 0 ? 'First best'
                     : best && !gain.better ? `Your best ${valueText(activity.kind, best.value)}` : '';
         this.push({
             activity, cell: kindCell(activity.kind, best?.stars ?? 0),
-            eyebrow: KIND_LABELS[activity.kind], title: activity.name, value: valueText(activity.kind, value),
+            eyebrow: ended ? endText(activity.kind, ended) : KIND_LABELS[activity.kind], title: activity.name, value: valueText(activity.kind, value),
             note: [note, goal && `next star ${goal}`].filter(Boolean).join(' · '),
             stars, fresh: Math.max(0, stars - (gain.before?.stars ?? 0)), short: stars === 0
+        });
+    }
+
+    /** An attempt is over without a result: the reason first, phones have no room for the note. */
+    ended({ activity, value, chain }: ActivityAttempt, reason: AbortReason): void {
+        const slid = activity.kind === 'driftZone' ? Math.floor((value + chain) / 10) * 10 : 0;
+        this.push({
+            activity, cell: null, eyebrow: endText(activity.kind, reason), title: activity.name, value: '',
+            note: slid > 0 ? `${points(slid)} pts not counted` : '', stars: null, fresh: 0, short: true
         });
     }
 
@@ -156,7 +172,8 @@ export class ActivityHud {
     record(record: ActivityRecord, activity: ActivityDef, own: boolean): void {
         if (own) {
             const card = [this.shown, ...this.waiting].find(entry => entry?.activity?.id === activity.id && entry.stars);
-            if (!card) return;
+            // Why the drift zone ended early is the more useful line
+            if (!card || card.eyebrow !== KIND_LABELS[activity.kind]) return;
             card.eyebrow = 'Room record';
             if (card === this.shown) this.render(card);
             return;
@@ -233,7 +250,8 @@ export class ActivityHud {
         const goal = activity.kind === 'timeRun'
             // The best star still in reach
             ? stars > 0 ? `${'★'.repeat(stars)} until ${nextGoal(activity, stars - 1)}` : 'Out of time'
-            : stars < 3 ? `${'★'.repeat(stars + 1)} at ${nextGoal(activity, stars)}` : '★★★';
+            : attempt.outside > 0 ? 'Back to the road'
+                : stars < 3 ? `${'★'.repeat(stars + 1)} at ${nextGoal(activity, stars)}` : '★★★';
         setText(this.liveNote, activity.kind === 'timeRun' && activity.gates.length > 2
             ? `${goal} · ${attempt.gate}/${activity.gates.length - 1}` : goal);
         setText(this.liveValue, activity.kind === 'timeRun' ? clock(value).slice(0, -1)

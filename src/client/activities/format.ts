@@ -1,6 +1,7 @@
 import type { Unlock } from '../../shared/activities/progress.js';
 import type { ActivityDef, ActivityKind } from '../../shared/activities/schema.js';
 import type { ComboKind } from '../../shared/activities/combo.js';
+import type { AbortReason } from '../../shared/activities/tracker.js';
 import { paintById } from '../../shared/paints.js';
 
 // The words and numbers of the activities on screen, in one place for the
@@ -38,6 +39,15 @@ export const KIND_COLORS: Readonly<Record<ActivityKind, string>> = {
     stuntJump: '#873223',
     timeRun: '#3d5b2c'
 };
+
+/** Why an attempt ended without a result. */
+export function endText(kind: ActivityKind, reason: AbortReason): string {
+    switch (reason) {
+        case 'left': return kind === 'timeRun' ? 'Left the route' : 'Left the zone';
+        case 'timeout': return 'Time\'s up';
+        case 'reset': return 'Ended by the reset';
+    }
+}
 
 /** 1240 → "1,240" */
 export function points(value: number): string {

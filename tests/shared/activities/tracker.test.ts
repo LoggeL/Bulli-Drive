@@ -46,7 +46,10 @@ describe('speed zone', () => {
     it('ends without a result when the car leaves the road, turns back or stops', () => {
         const left = driver({ activities: [ZONE] });
         left.go(60, 0, 20);
-        left.go(60, Math.PI / 2, 20);
+        // 5 m of road and 6 m beside it are still the zone: 33 ticks at 20 m/s
+        left.go(32, Math.PI / 2, 20);
+        expect(left.log).toEqual([{ started: 'zone' }]);
+        left.go(3, Math.PI / 2, 20);
         expect(left.log).toEqual([{ started: 'zone' }, { aborted: 'zone', reason: 'left' }]);
 
         const back = driver({ activities: [ZONE] });
@@ -59,6 +62,23 @@ describe('speed zone', () => {
         parked.go(60, 0, 20);
         parked.go(30 * 60 + 60, 0, 0);
         expect(parked.log).toEqual([{ started: 'zone' }, { aborted: 'zone', reason: 'timeout' }]);
+    });
+
+    it('ends at its finish line also for a car that slides over it beside the road', () => {
+        const d = driver({ activities: [ZONE] });
+        d.go(60, 0, 20);
+        d.go(24, Math.PI / 2, 20);
+        d.go(300, 0, 20);
+        expect(d.results()).toHaveLength(1);
+    });
+
+    it('times by the clock of the room when the client skipped ticks', () => {
+        const d = driver({ activities: [ZONE] });
+        d.go(180, 0, 20);
+        // Held up for 2.5 s on the way: 100 m in 7.5 s instead of 5
+        d.tracker.step(d.state, d.events, 150);
+        d.go(180, 0, 20);
+        expect(d.results()).toEqual([{ activity: ZONE, value: 48, stars: 0, clean: true }]);
     });
 
     it('drops the attempt at a reset and at a jump of the position', () => {
@@ -127,6 +147,57 @@ describe('drift zone', () => {
         slide(d, 1, 20, HARD, 1);
         slide(d, 300, 20, 0);
         expect(d.results()[0].value).toBe(230);
+    });
+});
+
+describe('a car that slides off the drift zone', () => {
+    const HARD = 40 * Math.PI / 180;
+    // 12 m of road, 6 m of slack: beyond 12 m from the middle it is outside
+    const out = (d: Driver, ticks: number) => d.go(ticks, Math.PI / 2, 20);
+
+    it('may come back within four seconds, and gets nothing for sliding out there', () => {
+        const d = driver({ activities: [DRIFT] });
+        slide(d, 90, 20, HARD);
+        out(d, 60);
+        const before = d.tracker.attempts[0].value + d.tracker.attempts[0].chain;
+        expect(d.tracker.attempts[0].outside).toBeGreaterThan(0);
+        slide(d, 120, 20, HARD);
+        expect(d.tracker.attempts[0].value + d.tracker.attempts[0].chain).toBeLessThan(before * 1.4);
+        d.go(60, -Math.PI / 2, 20);
+        expect(d.tracker.attempts[0]).toMatchObject({ running: true, outside: 0 });
+        slide(d, 180, 20, HARD);
+        expect(d.results()).toHaveLength(1);
+        expect(d.results()[0].ended).toBeUndefined();
+    });
+
+    it('ends after that, or at once when it is far away', () => {
+        const slow = driver({ activities: [DRIFT] });
+        slow.go(60, 0, 20);
+        out(slow, 45);
+        slow.go(230, 0, 0);
+        expect(slow.log).toHaveLength(1);
+        slow.go(20, 0, 0);
+        expect(slow.log.at(-1)).toEqual({ aborted: 'drift', reason: 'left' });
+        const far = driver({ activities: [DRIFT] });
+        far.go(60, 0, 20);
+        // 12 m and 25 m: 111 ticks at 20 m/s
+        out(far, 113);
+        expect(far.log.at(-1)).toEqual({ aborted: 'drift', reason: 'left' });
+    });
+
+    it('keeps the first star for a good slide, never the second', () => {
+        const d = driver({ activities: [DRIFT] });
+        d.go(31, 0, 20);
+        // 80 m of sliding are 800 points and more: over the second star of 1000 with the chain
+        slide(d, 240, 20, HARD);
+        out(d, 120);
+        expect(d.results()).toEqual([{ activity: DRIFT, value: 990, stars: 1, clean: true, ended: 'left' }]);
+        const little = driver({ activities: [DRIFT] });
+        little.go(31, 0, 20);
+        slide(little, 60, 20, HARD);
+        out(little, 120);
+        expect(little.results()).toEqual([]);
+        expect(little.log.at(-1)).toEqual({ aborted: 'drift', reason: 'left' });
     });
 });
 
@@ -226,16 +297,74 @@ describe('time run', () => {
         expect(d.log.filter(entry => 'started' in entry)).toHaveLength(1);
     });
 
-    it('is dropped far off the way and after twice the time of the first star', () => {
+    it('is over once the car drives away from the next gate or stands still', () => {
         const away = driver({ activities: [RUN] });
         away.go(60, 0, 20);
-        // 50 m between the gates plus 150 m
-        away.go(660, Math.PI / 2, 20);
+        // 40 m from the gate it turns off to the side: 80 m more are too many after 113 m
+        away.go(335, Math.PI / 2, 20);
+        expect(away.log).toEqual([{ started: 'run' }]);
+        away.go(10, Math.PI / 2, 20);
         expect(away.log.at(-1)).toEqual({ aborted: 'run', reason: 'left' });
-        const slow = driver({ activities: [RUN] });
-        slow.go(60, 0, 20);
-        slow.go(25 * 60, 0, 0.1);
-        expect(slow.log.at(-1)).toEqual({ aborted: 'run', reason: 'timeout' });
+        expect(away.tracker.run).toBeNull();
+
+        const long: ActivityDef = { ...RUN, stars: [100, 80, 50] };
+        const parked = driver({ activities: [long] });
+        parked.go(60, 0, 20);
+        parked.go(19 * 60, 0, 0);
+        expect(parked.log).toHaveLength(1);
+        parked.go(90, 0, 0);
+        expect(parked.log.at(-1)).toEqual({ aborted: 'run', reason: 'left' });
+    });
+
+    it('is over ten seconds after the time for its first star', () => {
+        const d = driver({ activities: [RUN] });
+        d.go(60, 0, 20);
+        // Creeps on for 20 s in all, 10 s of them too late
+        d.go(19 * 60, 0, 0.5);
+        expect(d.log).toHaveLength(1);
+        d.go(60, 0, 0.5);
+        expect(d.log.at(-1)).toEqual({ aborted: 'run', reason: 'timeout' });
+    });
+
+    describe('with the start of another one on the way', () => {
+        const OTHER: ActivityDef = {
+            id: 'other', kind: 'timeRun', name: 'Other', stars: [10, 8, 5],
+            gates: [{ x: 0, z: 40, yaw: 0, width: 10 }, { x: 0, z: 160, yaw: 0, width: 10 }]
+        };
+
+        it('goes on alone to its end; only then another one starts', () => {
+            // In both orders of the list
+            for (const activities of [[RUN, OTHER], [OTHER, RUN]]) {
+                const d = driver({ activities });
+                d.go(150, 0, 20);
+                expect(d.tracker.run?.activity.id).toBe('run');
+                d.go(300, 0, 20);
+                expect(d.log.filter(entry => 'started' in entry)).toEqual([{ started: 'run' }]);
+                expect(d.results().map(result => result.activity.id)).toEqual(['run']);
+                expect(d.tracker.run).toBeNull();
+                // Back over the start of the other one
+                d.go(400, Math.PI, 20);
+                d.go(200, 0, 20, s => { if (s.z < 12) s.z = 12; });
+                expect(d.log.filter(entry => 'started' in entry)).toEqual([{ started: 'run' }, { started: 'other' }]);
+            }
+        });
+
+        it('makes way for it as soon as the car has left it', () => {
+            const side = (x: number) => ({ x, z: 20, yaw: Math.PI / 2, width: 10 });
+            const d = driver({ activities: [RUN, { ...OTHER, gates: [side(60), side(560)] }] });
+            const started = () => d.log.flatMap(entry => 'started' in entry ? [entry.started] : []);
+            d.go(60, 0, 20);
+            // Turns off, over the other start: too early
+            d.go(300, Math.PI / 2, 20);
+            expect(d.tracker.run?.activity.id).toBe('run');
+            d.go(60, Math.PI / 2, 20);
+            expect(d.tracker.run).toBeNull();
+            // Round and over it once more
+            d.go(270, -Math.PI / 2, 20);
+            expect(started()).toEqual(['run']);
+            d.go(120, Math.PI / 2, 20);
+            expect(started()).toEqual(['run', 'other']);
+        });
     });
 });
 
