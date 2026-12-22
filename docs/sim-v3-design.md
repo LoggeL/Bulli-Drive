@@ -589,6 +589,11 @@ Hochkant rutscht die Pille in die zweite Reihe neben dem Radar. Die Maße stehen
 
 **Einstieg.** Neue Spieler starten in Free Roam (`FIRST_MODE` in `ui/menu/menuState.ts`), eine gespeicherte Wahl bleibt. Die Vorgabe des Servers für Clients ohne Angabe ist weiter Party.
 
+**Erstes Bild.** Das Menü zeigt das Auto je Karte an einem Stellplatz mit Landschaft dahinter (`showroomSpot` in `src/shared/map/registry.ts`). Ladebild und Kartenkacheln sind Aufnahmen aus dem Spiel. DRIVE nimmt auf jeder Karte den Kran über den Himmel. Einzelheiten in [`docs/ui.md`](ui.md) 3.3, 4.1 und 6.
+
+- **Nach einer Kartenänderung:** `tests/client/showroomSpots.test.ts` meldet, wenn etwas im Weg steht. Dann `showroomSpot` versetzen.
+- **Nach einer Änderung an Licht, Autos oder Karten:** `npm run build`, dann `npx tsx tools/ui/keyart.ts` und `npx tsx tools/ui/map-cards.ts`.
+
 **Lesbarkeit.** Kleinster Kontrast der Texte gegen das, was wirklich dahinter liegt (acht Blickrichtungen in der Stadt, Handy quer und Desktop): 4,9 um 15 Uhr, 5,4 um 18 Uhr, 7,2 um 22 Uhr. Zurückgetretene Chips sind davon ausgenommen.
 
 **Prüfung.** `tests/e2e-render/touch-hud.spec.ts` misst in acht Handy- und Tabletgrößen Überlappungen, freie Straße, Zielgrößen und die Lage der Knöpfe, auch mit langen Namen und in Rennen und Party. `tests/e2e/mobile.spec.ts` prüft das Menü quer und Lenken, DRIFT und BOOST mit drei Fingern. `tests/client/hudFocus.test.ts` prüft das Zurücktreten.
