@@ -19,10 +19,13 @@
 //
 //   npm run screenshots -- --out=shots/after                 # build + capture
 //   npm run screenshots -- --out=shots/after --gl=swiftshader
+//   npm run screenshots -- --out=shots/dusk --time=18.2      # hour of the day, 0 to 24
 //   npx tsx scripts/screenshots.ts --compare=shots/before,shots/after --out=shots/compare
 //
 // --gl=gpu (default) renders on the machine's GPU (ANGLE/Metal on macOS) and
-// falls back to SwiftShader when no GPU context comes up. --compare writes one
+// falls back to SwiftShader when no GPU context comes up. The clock stands at
+// --time (default 15, a clear afternoon), so two sets show the same light.
+// --compare writes one
 // side-by-side image per view that exists in both folders (compare-<view>.png).
 // For the chase camera views stats.json also records how much of the frame
 // the car takes (carWidth/carHeight, fractions of the image).
@@ -41,18 +44,22 @@ interface Options {
     out: string;
     gl: 'gpu' | 'swiftshader';
     port: number;
+    time: number;
     only: string[] | null;
     compare: [string, string] | null;
 }
 
 function parseArgs(argv: string[]): Options {
-    const options: Options = { out: 'screenshots', gl: 'gpu', port: 8260, only: null, compare: null };
+    const options: Options = { out: 'screenshots', gl: 'gpu', port: 8260, time: 15, only: null, compare: null };
     for (const arg of argv) {
         const [key, value = ''] = arg.replace(/^--/, '').split('=');
         if (key === 'out') options.out = value;
         else if (key === 'gl' && (value === 'gpu' || value === 'swiftshader')) options.gl = value;
         else if (key === 'port') options.port = Number(value);
-        else if (key === 'only') options.only = value.split(',').filter(Boolean);
+        else if (key === 'time') {
+            options.time = Number(value);
+            if (!(options.time >= 0 && options.time < 24)) throw new Error('--time needs an hour from 0 to 24, e.g. --time=18.2');
+        } else if (key === 'only') options.only = value.split(',').filter(Boolean);
         else if (key === 'compare') {
             const [before, after] = value.split(',');
             if (!before || !after) throw new Error('--compare needs two folders: --compare=before,after');
@@ -61,6 +68,9 @@ function parseArgs(argv: string[]): Options {
     }
     return options;
 }
+
+// The page with the clock held (--time)
+let pagePath = '/?e2e=1';
 
 const log = (message: string) => process.stderr.write(`[shots] ${message}\n`);
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
@@ -181,7 +191,7 @@ async function join(browser: Browser, contextOptions: BrowserContextOptions, bas
 
     // The Bulli, as every view expects
     await page.addInitScript(() => localStorage.setItem('bulli-car-type', 'bulli'));
-    await page.goto('/?e2e=1');
+    await page.goto(pagePath);
     await page.locator('#loading-screen').waitFor({ state: 'detached', timeout: 90_000 });
     await page.locator('#splash-name-input').fill(name);
     const tap = (selector: string) => (contextOptions.hasTouch ? page.locator(selector).tap() : page.locator(selector).click());
@@ -620,7 +630,7 @@ async function captureMenu(browser: Browser, baseURL: string, options: Options, 
             localStorage.setItem('bulli-car-type', 'bulli');
             localStorage.setItem('bulli-paint', 'sea');
         });
-        await page.goto('/?e2e=1');
+        await page.goto(pagePath);
         await page.locator('#loading-screen').waitFor({ state: 'detached', timeout: 90_000 });
         await settle(page, 1500);
         if (want(name)) await shoot(page, options.out, name, stats);
@@ -679,6 +689,7 @@ async function compare(browser: Browser, [beforeDir, afterDir]: [string, string]
 
 async function main() {
     const options = parseArgs(process.argv.slice(2));
+    pagePath = `/?e2e=1&time=${options.time}`;
     fs.mkdirSync(options.out, { recursive: true });
 
     if (options.compare) {

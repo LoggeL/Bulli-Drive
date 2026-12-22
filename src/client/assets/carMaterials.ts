@@ -133,6 +133,12 @@ function patchAtlas(material: THREE.Material): void {
             .replace('#include <common>', `#include <common>
                 uniform vec3 uLamps;
                 varying float vCarSide;`)
+            // Software WebGL has no environment map: with nothing to mirror,
+            // chrome would be black. It is grey paint there
+            .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
+                #ifndef USE_ENVMAP
+                metalnessFactor *= 0.25;
+                #endif`)
             .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
                 {
                     vec3 lampEmit = totalEmissiveRadiance;
@@ -146,7 +152,7 @@ function patchAtlas(material: THREE.Material): void {
                     }
                 }`);
     };
-    material.customProgramCacheKey = () => 'bulli-car-atlas-lamps-v2';
+    material.customProgramCacheKey = () => 'bulli-car-atlas-lamps-v3';
 }
 
 /** Installs the game's shader patch of a car material (once per material object). */
