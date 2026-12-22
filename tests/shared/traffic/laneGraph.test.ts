@@ -226,6 +226,20 @@ describe('junctions', () => {
     });
 });
 
+// Metres between the pickup on a lane and the nearest of some posts: circles of
+// 1.4 m, 1.1 m before and behind its middle (vehicleClasses.ts), every 25 cm
+function hullRoom(lane: Lane, posts: { x: number; z: number; r: number }[]): number {
+    let room = Infinity;
+    for (let k = 1; k < lane.count; k++) for (let t = 0; t < 1; t += 0.125) {
+        const x = lane.x[k - 1] + t * (lane.x[k] - lane.x[k - 1]), z = lane.z[k - 1] + t * (lane.z[k] - lane.z[k - 1]);
+        const yaw = Math.atan2(lane.x[k] - lane.x[k - 1], lane.z[k] - lane.z[k - 1]);
+        for (const p of posts) for (const end of [-1.1, 1.1]) {
+            room = Math.min(room, Math.hypot(x + end * Math.sin(yaw) - p.x, z + end * Math.cos(yaw) - p.z) - p.r - 1.4);
+        }
+    }
+    return room;
+}
+
 describe('dead ends', () => {
     it('ends the lane where there is no room to turn', () => {
         const { net, graph } = graphOf(straightRoad(), flatWorld());
@@ -244,10 +258,17 @@ describe('dead ends', () => {
         const loop = free.graph.lanes[lane.next[0]];
         expect(loop.kind).toBe('turnaround');
         expect(loop.next).toEqual([laneOf(free.net, free.graph, 'main', false).index]);
-        // Posts all over the lot
-        const posts = Array.from({ length: 8 }, (_, i) => ({ kind: 'circle' as const, x: 604 + 7 * i, z: 0, r: 0.5, top: 3 }));
+        // Posts all over the lot, 7 m apart
+        const posts = [-28, -21, -14, -7, 0, 7, 14, 21, 28].flatMap(z =>
+            Array.from({ length: 8 }, (_, i) => ({ kind: 'circle' as const, x: 604 + 7 * i, z, r: 0.5, top: 3 })));
         const blocked = graphOf(file, flatWorld(posts));
         expect(laneOf(blocked.net, blocked.graph, 'main').end).toBe(true);
+        // One row of them leaves a loop with room for the widest car
+        const row = posts.filter(p => p.z === 0), world = flatWorld(row);
+        const open = graphOf(file, world);
+        const round = open.graph.lanes[laneOf(open.net, open.graph, 'main').next[0]];
+        expect(round.kind).toBe('turnaround');
+        expect(hullRoom(round, row)).toBeGreaterThan(0.55);
     });
 });
 
@@ -257,6 +278,19 @@ describe('what a car cannot drive', () => {
         const { net, graph } = graphOf(straightRoad(), flatWorld([{ kind: 'circle', x: 300, z: 2.5, r: 0.4, top: 2 }]));
         expect(graph.closed.map(c => [net.edges[c.edge].id, c.forward])).toEqual([['main', true]]);
         expect(graph.lanes.map(l => l.forward)).toEqual([false]);
+    });
+
+    it('leaves room beside the widest car, and before its nose', () => {
+        const lanes = (x: number, z: number) => graphOf(straightRoad(), flatWorld([{ kind: 'circle', x, z, r: 0.1, top: 2 }])).graph.lanes.map(l => l.forward);
+        // The lane's middle is at z = 2.5, the pickup 2.8 m wide, and 20 cm
+        // of room. Wherever along the lane the post stands
+        for (let x = 300; x < 302; x += 0.25) {
+            expect(lanes(x, 2.5 + 1.4 + 0.1 + 0.15)).toEqual([false]);
+            expect(lanes(x, 2.5 + 1.4 + 0.1 + 0.25)).toEqual([true, false]);
+        }
+        // Behind the end of the road (x = 600), where the nose still gets to
+        expect(lanes(600 + 1.1 + 1.4 + 0.1 + 0.15, 2.5)).toEqual([false]);
+        expect(lanes(600 + 1.1 + 1.4 + 0.1 + 0.25, 2.5)).toEqual([true, false]);
     });
 
     it('leaves out the lane over a ramp, also a low one', () => {

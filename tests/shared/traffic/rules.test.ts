@@ -8,12 +8,12 @@ import { carGap, nearMiss, NearMissWatch, relativeSpeed } from '../../../src/sha
 import { ignoreBoostPads, placeOnLane } from '../../../src/shared/traffic/placing.js';
 import { lateralLimit, roadRank, roadSpeed, steerLimit, stopSpeed, travelTime } from '../../../src/shared/traffic/rules.js';
 import { inView, sees, type Viewer } from '../../../src/shared/traffic/sight.js';
-import { SIGNAL_CYCLE, SIGNAL_GREEN, SIGNAL_YELLOW, signalPhase } from '../../../src/shared/traffic/signals.js';
+import { SIGNAL_CYCLE, SIGNAL_GREEN, SIGNAL_YELLOW, signalPhase, signalSeconds } from '../../../src/shared/traffic/signals.js';
 import { stepWorld } from '../../../src/shared/sim/world.js';
 import { createSimWorld } from '../../../src/shared/world/colliders.js';
 import { FLAT_TERRAIN } from '../../../src/shared/sim/scenarios.js';
 import { edge, network, node, PROFILE } from '../map/fixtures.js';
-import { crossing, curveOf, flatWorld, graphOf, laneOf } from './helpers.js';
+import { crossing, curveOf, flatWorld, graphOf, laneOf, TrafficSim } from './helpers.js';
 
 const G = 9.81;
 const kmh = (p: Parameters<typeof roadSpeed>[0]) => Math.round(roadSpeed(p) * 3.6);
@@ -217,6 +217,31 @@ describe('placing', () => {
         expect(late).toBeLessThan(graph.lanes[lane.next[0]].speed[0] + 1);
         // Solid at once: nobody is near where a traffic car appears
         expect(car.state.ghostTicks).toBe(0);
+    });
+
+    it('sets a car so that it can stop at the light it is about to reach', () => {
+        const world = flatWorld();
+        const { net, graph } = graphOf(crossing({ control: 'signal' }), world);
+        const west = laneOf(net, graph, 'west');
+        // Straight on at full speed is the only way: a turn or a dead end
+        // to come would slow the car down anyway
+        for (const next of west.next) graph.lanes[next].through = Math.abs(graph.lanes[next].turn) < 0.2;
+        let set = 0;
+        for (let before = 5; before <= 60; before += 5) {
+            const sim = new TrafficSim(graph, world);
+            while (signalPhase(signalSeconds(sim.scene.tick), west.axis) !== 'red') sim.scene.tick++;
+            const { car, driver } = sim.add(west, west.stopAt - before, 'pickup');
+            // Six seconds of red: it is at the line by then or still on its way
+            let front = -Infinity;
+            sim.step(6 * 60, () => {
+                if (signalPhase(signalSeconds(sim.scene.tick), west.axis) !== 'red') return;
+                expect(driver.route[0]).toBe(west.index);
+                front = Math.max(front, driver.station + car.params.colliderOffset + car.params.colliderRadius - west.stopAt);
+            });
+            set++;
+            expect(front).toBeLessThan(0.5);
+        }
+        expect(set).toBe(12);
     });
 
     it('rolls over boost pads as if they were not there', () => {

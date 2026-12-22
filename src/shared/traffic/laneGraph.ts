@@ -14,6 +14,7 @@ import { junctionRadius, roadSurfaceIdAt, type RoadEdgeData, type RoadNetwork, t
 import type { RoadProfile } from '../map/roadSchema.js';
 import { pointAt } from '../map/spline.js';
 import { SURFACE } from '../map/types.js';
+import { CAR_CLASS_IDS, createVehicleParams } from '../sim/vehicleClasses.js';
 import type { Collider, SimWorld } from '../world/colliders.js';
 import { CREST_ACCEL, DECEL, lateralLimit, roadRank, roadSpeed } from './rules.js';
 
@@ -101,9 +102,10 @@ const STOP_LINE = 1.8;
 // Turning round at a dead end: radii of the loop, tries further into the lot
 const LOOP_RADII = [9, 8, 7];
 const LOOP_STARTS = [0, 4, 8, 12, 16, 20];
-// Clearance of a lane's middle from obstacles (m; more where the car turns:
-// its corners reach further out) and how high one must stand to count
-const CLEARANCE: Record<LaneKind, number> = { road: 1.35, junction: 2.1, turnaround: 2.3 };
+// Room between the hull of the widest car on a lane and an obstacle (m; more
+// where it turns: a driver is not on the line there) and how high an
+// obstacle must stand to count
+export const HULL_ROOM: Record<LaneKind, number> = { road: 0.2, junction: 0.7, turnaround: 0.6 };
 const OBSTACLE_TOP = 0.25;
 const OBSTACLE_BASE = 2.5;
 const MAX_GRADE = 0.3;
@@ -256,16 +258,32 @@ export function colliderDistance(c: Collider, x: number, z: number): number {
     }
 }
 
-// Why a car cannot drive over these points, null when it can
-function blockedAt(world: SimWorld, x: number, z: number, clearance: number): string | null {
+/**
+ * The hull that every car of the traffic fits into: two circles like in the
+ * sim (collision.ts), this far before and behind the middle of the car.
+ */
+export const WIDEST_HULL = (() => {
+    const all = CAR_CLASS_IDS.map(id => createVehicleParams(id));
+    return { radius: Math.max(...all.map(p => p.colliderRadius)), offset: Math.max(...all.map(p => p.colliderOffset)) };
+})();
+
+// Why a car cannot stand with its middle at a point of a lane, null when it can
+function blockedAt(world: SimWorld, lane: Lane, k: number): string | null {
+    const x = lane.x[k], z = lane.z[k];
     if (world.rampAt(x, z) >= 0) return 'ramp';
     const ground = world.groundHeight(x, z);
     if (ground < world.waterLevel - 0.1) return 'water';
-    const count = world.grid.query(x - clearance, z - clearance, x + clearance, z + clearance, world.queryBuffer);
-    for (let k = 0; k < count; k++) {
-        const c = world.colliders[world.queryBuffer[k]];
+    const clearance = WIDEST_HULL.radius + HULL_ROOM[lane.kind], reach = WIDEST_HULL.offset + clearance;
+    const count = world.grid.query(x - reach, z - reach, x + reach, z + reach, world.queryBuffer);
+    for (let i = 0; i < count; i++) {
+        const c = world.colliders[world.queryBuffer[i]];
         if (c.base + c.top < ground + OBSTACLE_TOP || c.base > ground + OBSTACLE_BASE) continue;
-        if (colliderDistance(c, x, z) < clearance) return `obstacle (${c.kind})`;
+        // From the rear circle to the front one, so that nothing slips
+        // through between two points of the lane
+        for (let end = -1; end <= 1; end += 0.5) {
+            const along = end * WIDEST_HULL.offset;
+            if (colliderDistance(c, x + lane.tx[k] * along, z + lane.tz[k] * along) < clearance) return `obstacle (${c.kind})`;
+        }
     }
     return null;
 }
@@ -273,7 +291,7 @@ function blockedAt(world: SimWorld, x: number, z: number, clearance: number): st
 function whyClosed(world: SimWorld, lane: Lane): { why: string; at: number } | null {
     let last = NaN;
     for (let k = 0; k < lane.count; k++) {
-        const why = blockedAt(world, lane.x[k], lane.z[k], CLEARANCE[lane.kind]);
+        const why = blockedAt(world, lane, k);
         if (why) return { why, at: k };
         const y = world.groundHeight(lane.x[k], lane.z[k]);
         const ds = k > 0 ? lane.s[k] - lane.s[k - 1] : 0;
