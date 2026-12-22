@@ -18,3 +18,21 @@ export const SPEEDO_SCALE_MAX_KMH = 320;
 export function speedoFill(kmh: number, scaleMaxKmh: number = SPEEDO_SCALE_MAX_KMH): number {
     return Math.max(0, Math.min(kmh / scaleMaxKmh, 1));
 }
+
+// The rev counter's band ends a little past the redline; the last part up to
+// it is where the next gear is due
+const REV_BAND_END = 1.1;
+export const REV_WARN = 0.92;
+
+/** Share of the rev band to fill, 1 = its end past the redline. */
+export function revFill(rpm: number, redline: number): number {
+    return Math.max(0, Math.min(1, rpm / redline / REV_BAND_END));
+}
+
+/** Where the red part of the band begins (share of the band). */
+export const REV_RED_FROM = REV_WARN / REV_BAND_END;
+
+/** The gear as the driver reads it: 0 is reverse. */
+export function gearLabel(gear: number): string {
+    return gear === 0 ? 'R' : String(gear);
+}
