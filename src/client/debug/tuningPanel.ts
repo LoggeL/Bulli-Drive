@@ -84,7 +84,7 @@ const FOLDERS: [string, Knob[]][] = [
         g('SUSP_BUMP', 0.2, 2, 0.05), g('SUSP_REBOUND', 0.2, 2, 0.05), g('BUMP_FROM', 0.2, 0.9, 0.01), g('BUMP_STIFFNESS', 0, 20, 0.5)
     ]],
     ['Luft', [
-        g('AIR_PITCH', 0, 6, 0.1), g('AIR_YAW', 0, 6, 0.1), g('AIR_ROLL', 0, 6, 0.1), g('AIR_RATE_MAX', 0, 4, 0.1)
+        g('AIR_PITCH', 0, 6, 0.1), g('AIR_YAW', 0, 6, 0.1), g('AIR_ROLL', 0, 6, 0.1), g('AIR_RATE_MAX', 0, 4, 0.1), g('AIR_ROLL_RATE_MAX', 0, 6, 0.1)
     ]],
     ['Fahrwerk', [
         c('mass', 600, 3000, 10), c('cgFront', 0.35, 0.65, 0.01),

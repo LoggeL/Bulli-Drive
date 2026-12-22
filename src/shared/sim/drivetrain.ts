@@ -42,7 +42,7 @@ export function engineTorque(x: number): number {
 
 /** Speed (m/s) at the redline in a gear (0 = reverse). */
 export function gearSpeed(p: VehicleParams, gear: number): number {
-    if (gear <= 0) return T.REV_TOP / 0.95;
+    if (gear <= 0) return T.REV_TOP / (1 + LIMITER);
     return p.topSpeed * (gear === 1 ? p.gear1 : gear === 2 ? p.gear2 : gear === 3 ? p.gear3 : p.gear4);
 }
 

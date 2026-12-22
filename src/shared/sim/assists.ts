@@ -23,6 +23,8 @@ const TIP_STEER = 0.25;
 const STEER_ASSIST_FROM = 5;
 const STABILITY_FROM = 4;
 const STABILITY_FULL = 10;
+// Sideways acceleration (m/s²) the steering asks for at most when reversing
+const REVERSE_LATERAL = 6;
 // Speed range (m/s) over which the yaw damping fades in
 const DAMP_FROM = 22, DAMP_FULL = 60;
 // Share of the spin guard left while the handbrake is pulled
@@ -59,6 +61,12 @@ export function steerWheels(car: SimCar, u: number, w: number): void {
         const give = inner < TIP_FROM ? 1 - (1 - TIP_STEER) * (TIP_FROM - inner) / (TIP_FROM - TIP_FULL) : 1;
         const reach = T.STEER_SLIP_MAX * p.slipPeakFront * (give > TIP_STEER ? give : TIP_STEER);
         target = clamp(target, travel - reach, travel + reach);
+    }
+    if (u < 0 && !rig.handbrake) {
+        // Backwards the steered axle is the rear one: no more than the tyres
+        // follow, or the car snaps around (with the handbrake it may)
+        const most = Math.atan(REVERSE_LATERAL * p.wheelbase / (u * u + 0.01));
+        target = clamp(target, -most, most);
     }
     target = clamp(target, -lock, lock);
     const fade = 1 / (1 + speed / T.STEER_RATE_FADE);

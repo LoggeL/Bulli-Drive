@@ -91,9 +91,10 @@ export const SIM_TUNING = {
     R_MAX: 9,
     // Air: turning by the player (rad/s²) and the rate it goes up to (rad/s)
     AIR_PITCH: 1.8,
-    AIR_YAW: 1.6,
+    AIR_YAW: 1.2,
     AIR_ROLL: 2.4,
-    AIR_RATE_MAX: 1.4,
+    AIR_RATE_MAX: 0.7,
+    AIR_ROLL_RATE_MAX: 2,
     // Body on the ground: friction, rebound
     HULL_FRICTION: 0.45,
     HULL_RESTITUTION: 0.1,

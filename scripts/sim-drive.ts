@@ -15,6 +15,8 @@ import { overlapsColliders } from '../src/shared/sim/collision.js';
 import { placeVehicle } from '../src/shared/sim/vehicle.js';
 import { CAR_CLASS_IDS } from '../src/shared/sim/vehicleClasses.js';
 import { stepVehicle } from '../src/shared/sim/world.js';
+import { SIM_SURFACE_ICE, SIM_SURFACE_SNOW } from '../src/shared/sim/surfaces.js';
+import { SURFACE } from '../src/shared/map/types.js';
 import type { SimWorld } from '../src/shared/world/colliders.js';
 
 const arg = (name: string): string | undefined => process.argv.find(a => a.startsWith(`--${name}=`))?.slice(name.length + 3);
@@ -214,13 +216,15 @@ const manoeuvres: Record<string, (id: CarClassId) => string> = {
     ramp(id) {
         const out: string[] = [];
         const world = createGroundWorld(() => 0, [], [{ x: 0, z: 50, yaw: 0, width: 8, length: 12, height: 1.8 }]);
-        for (const v of [10, 20, 30, 42]) {
+        for (const v of [14, 20, 30, 42]) for (const [name, keys] of [['coast', {}], ['gas', { gas: true }], ['gas+left', { gas: true, steer: 1 }], ['brake', { brake: true }]] as [string, Keys][]) {
             const car = start(id, v, world);
-            let air = 0, top = 0, impact = 0, pitchLow = 0, pitchHigh = 0, gain = 0, over = false;
+            let air = 0, top = 0, impact = 0, pitchLow = 0, pitchHigh = 0, gain = 0, over = false, landPitch = 0, landRoll = 0, landYaw = 0, was = true;
             const e0 = energy(car);
             for (let t = 0; t < 5 * SIM_HZ; t++) {
-                step(car, world, { gas: car.state.z < 40 && false });
+                step(car, world, car.state.grounded ? car.state.z < 40 ? { gas: v < 40 } : {} : keys);
                 if (!car.state.grounded) air++;
+                else if (!was && air > 20 && landPitch === 0) { landPitch = car.state.pitch; landRoll = car.state.roll; landYaw = car.state.yaw; }
+                was = car.state.grounded;
                 top = Math.max(top, car.state.y);
                 impact = Math.max(impact, car.events.landedImpact);
                 pitchLow = Math.min(pitchLow, car.state.pitch);
@@ -228,7 +232,7 @@ const manoeuvres: Record<string, (id: CarClassId) => string> = {
                 gain = Math.max(gain, energy(car) - e0);
                 if (car.state.overTicks > 0) over = true;
             }
-            out.push(`v${v}: air ${f(air / SIM_HZ, 2)} s top ${f(top, 2)} m impact ${f(impact)} pitch${deg(pitchLow)}..${deg(pitchHigh)} v→${f(speed(car))} energy +${gain.toFixed(2)}${over ? ' OVER' : ''}`);
+            out.push(`v${v} ${name.padEnd(8)}: air ${f(air / SIM_HZ, 2)} s top ${f(top, 2)} m impact ${f(impact)} pitch${deg(pitchLow)}..${deg(pitchHigh)} landing pitch${deg(landPitch)} roll${deg(landRoll)} yaw${deg(landYaw)} v→${f(speed(car))}${over ? ' OVER' : ''}`);
         }
         return '\n      ' + out.join('\n      ');
     },
@@ -273,6 +277,62 @@ const manoeuvres: Record<string, (id: CarClassId) => string> = {
             out.push(`${grade * 100} %: crept ${drift.toFixed(4)} m, climbs at ${f(forwardSpeed(up.state))}`);
         }
         return out.join('; ');
+    },
+    reverse(id) {
+        const car = start(id, 0);
+        let t = 0;
+        while (forwardSpeed(car.state) > -8 && t < 600) { step(car, flat, { brake: true }); t++; }
+        const t8 = t;
+        for (let k = 0; k < 240; k++) step(car, flat, { brake: true });
+        const top = forwardSpeed(car.state);
+        let beta = 0;
+        for (let k = 0; k < 120; k++) { step(car, flat, { brake: true, steer: 1 }); beta = Math.max(beta, Math.abs(Math.atan2(car.state.vx * Math.cos(car.state.yaw) - car.state.vz * Math.sin(car.state.yaw), -forwardSpeed(car.state)))); }
+        const yaw = car.state.yaw;
+        let stop = 0;
+        while (forwardSpeed(car.state) < 1 && stop < 600) { step(car, flat, { gas: true }); stop++; }
+        return `8 m/s back after ${f(t8 / SIM_HZ, 2)} s, top ${f(top)}, full lock 2 s: turned${deg(yaw)}° β${deg(beta)}, forwards again after ${f(stop / SIM_HZ, 2)} s`;
+    },
+    // Full throttle on ice and snow: start, corner, brake
+    winter(id) {
+        const out: string[] = [];
+        for (const [name, surface] of [['snow', SIM_SURFACE_SNOW], ['ice', SIM_SURFACE_ICE], ['sand', SURFACE.sand], ['grass', SURFACE.grass]] as const) {
+            const world = { ...createGroundWorld(() => 0, [], [], 6000), surfaceAt: () => surface };
+            const car = start(id, 0, world);
+            let t = 0;
+            while (forwardSpeed(car.state) < 20 && t < 3000) { step(car, world, { gas: true }); t++; }
+            let beta = 0, sum = 0;
+            for (let k = 0; k < 180; k++) {
+                const vx = car.state.vx, vz = car.state.vz;
+                step(car, world, { gas: true, steer: 1 });
+                beta = Math.max(beta, Math.abs(slipAngle(car.state)));
+                sum += lateral(car, vx, vz) / 180;
+            }
+            const b = start(id, 20, world);
+            let k = 0;
+            while (speed(b) > 0.3 && k < 3000) { step(b, world, { brake: true }); k++; }
+            for (let i = 0; i < 2400; i++) step(car, world, { gas: true });
+            out.push(`${name}: 0-72 km/h ${f(t / SIM_HZ)} s, corner ø${f(sum, 2)}g β${deg(beta)}, 72-0 ${f(b.state.z)} m, top ${f(speed(car))}`);
+        }
+        return '\n      ' + out.join('\n      ');
+    },
+    wall(id) {
+        const out: string[] = [];
+        const world = createGroundWorld(() => 0, [{ kind: 'box', x: 5, z: 0, hw: 0.25, hd: 3000, top: 3 }]);
+        for (const [v, angle] of [[15, 90], [40, 90], [40, 10], [40, 30], [30, 45]]) {
+            const car = spawnCar(world, 'a', id, -8, 0, angle * DEG, v, profile);
+            let up = 0, roll = 0, pitch = 0, air = 0, hit = 0, spin = 0;
+            for (let t = 0; t < 180; t++) {
+                step(car, world, { gas: true });
+                if (car.events.wallImpact > hit) hit = car.events.wallImpact;
+                up = Math.max(up, car.state.y);
+                roll = Math.max(roll, Math.abs(car.state.roll));
+                pitch = Math.max(pitch, Math.abs(car.state.pitch));
+                spin = Math.max(spin, Math.abs(car.state.yawRate));
+                if (!car.state.grounded) air++;
+            }
+            out.push(`v${v} ${angle}°: hit ${f(hit)} up ${f(up, 2)} m roll${deg(roll)} pitch${deg(pitch)} air ${air} spin ${f(spin)} v→${f(speed(car))} heading${deg(car.state.yaw)}`);
+        }
+        return '\n      ' + out.join('\n      ');
     },
     // Across country on the real map with random keys: from points all over
     // the map, backing up when stuck

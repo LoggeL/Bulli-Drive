@@ -30,9 +30,8 @@ function towards(rate: number, now: number, most: number): number {
 export function flyControl(rig: Rig, s: VehicleState): void {
     rig.turnL = rig.turnU = rig.turnF = 0;
     if (rig.steer !== 0) {
-        const rate = rig.steer * T.AIR_RATE_MAX;
-        if (rig.handbrake) rig.turnF = towards(-rate, s.rollRate, T.AIR_ROLL);
-        else rig.turnU = towards(rate, s.yawRate, T.AIR_YAW);
+        if (rig.handbrake) rig.turnF = towards(-rig.steer * T.AIR_ROLL_RATE_MAX, s.rollRate, T.AIR_ROLL);
+        else rig.turnU = towards(rig.steer * T.AIR_RATE_MAX, s.yawRate, T.AIR_YAW);
     }
     if (rig.brakePedal > 0) {
         rig.turnL = towards(rig.brakePedal * T.AIR_RATE_MAX, s.pitchRate, T.AIR_PITCH);
