@@ -11,6 +11,8 @@ import { mulberry32 } from '../src/shared/math/rng.js';
 import { BTN_BOOST, BTN_HANDBRAKE, DEG, SIM_HZ, SIM_TUNING } from '../src/shared/sim/constants.js';
 import { createGroundWorld, forwardSpeed, slipAngle, spawnCar } from '../src/shared/sim/scenarios.js';
 import type { AssistProfile, CarClassId, SimCar } from '../src/shared/sim/types.js';
+import { overlapsColliders } from '../src/shared/sim/collision.js';
+import { placeVehicle } from '../src/shared/sim/vehicle.js';
 import { CAR_CLASS_IDS } from '../src/shared/sim/vehicleClasses.js';
 import { stepVehicle } from '../src/shared/sim/world.js';
 import type { SimWorld } from '../src/shared/world/colliders.js';
@@ -272,38 +274,52 @@ const manoeuvres: Record<string, (id: CarClassId) => string> = {
         }
         return out.join('; ');
     },
-    // Across country on the real map with random keys
+    // Across country on the real map with random keys: from points all over
+    // the map, backing up when stuck
     bay(id) {
-        const map = loadMap('bulli-bay');
+        const map = loadMap(arg('map') ?? 'bulli-bay');
         const world = map.simWorld;
-        let resets = 0, over = 0, air = 0, worst = 0, hits = 0, scrape = 0, flips = 0, slow = 0;
-        const runs = 6, seconds = 40;
+        let resets = 0, over = 0, air = 0, hits = 0, scrape = 0, flips = 0, slow = 0, gain = 0, gainAt = '', push = 0, sum = 0, total = 0, long = 0;
+        const runs = Number(arg('runs') ?? 20), seconds = 30;
         for (let run = 0; run < runs; run++) {
             const rng = mulberry32(100 + run);
-            const spawn = map.spawns.freeRoam[run % map.spawns.freeRoam.length];
-            const car = spawnCar(world, 'a', id, spawn.x, spawn.z, spawn.yaw, 0, profile);
-            let steer = 0, gas = true, hand = false, brake = false, lastOver = 0;
+            const car = spawnCar(world, 'a', id, 0, 0, 0, 0, profile);
+            for (let tries = 0; tries < 1000; tries++) {
+                const half = world.bound * 0.8;
+                placeVehicle(car.state, world, (rng() * 2 - 1) * half, (rng() * 2 - 1) * half, rng() * 6.28);
+                if (car.state.y > world.waterLevel + 1 && !overlapsColliders(car.state, car.params, world) && Math.abs(car.state.pitch) + Math.abs(car.state.roll) < 0.4) break;
+            }
+            let steer = 0, gas = true, hand = false, brake = false, lastOver = 0, stuck = 0, back = 0, flight = 0;
             for (let t = 0; t < seconds * SIM_HZ; t++) {
                 if (t % 30 === 0) {
                     steer = [0, 0, 0, 1, -1][Math.floor(rng() * 5)];
                     const r = rng();
                     gas = r < 0.85; brake = r > 0.95; hand = r > 0.85 && r < 0.9;
                 }
-                const vy = car.state.vy;
-                step(car, world, { steer, gas, brake, hand });
-                if (car.events.reset) resets++;
-                if (car.state.overTicks > 0) over++;
-                if (car.state.overTicks > 0 && lastOver === 0) flips++;
-                lastOver = car.state.overTicks;
-                if (!car.state.grounded) air++;
+                const s = car.state;
+                const vy = s.vy, e = energy(car), v = Math.hypot(s.vx, s.vy, s.vz), x = s.x, z = s.z;
+                stuck = v < 1 ? stuck + 1 : 0;
+                if (stuck > 40) { back = 90; stuck = 0; }
+                step(car, world, back-- > 0 ? { brake: true, steer: run % 2 === 0 ? 1 : -1 } : { steer, gas, brake, hand });
+                if (s.overTicks > 0) over++;
+                if (s.overTicks > 0 && lastOver === 0) flips++;
+                lastOver = s.overTicks;
+                flight = s.grounded ? 0 : flight + 1;
+                long = Math.max(long, flight);
+                if (!s.grounded) air++;
                 if (car.events.wallImpact > 1) hits++;
                 if (car.events.scrape > 1) scrape++;
-                if (speed(car) < 2 && t > 120) slow++;
-                if (!car.events.reset) worst = Math.max(worst, car.state.vy - vy);
+                if (v < 2) slow++;
+                sum += v;
+                total++;
+                if (car.events.reset) { resets++; continue; }
+                push = Math.max(push, s.vy - vy);
+                // Energy per kg beyond what the engine can add in a tick
+                const extra = energy(car) - e - car.params.accel * (v + 1) / SIM_HZ;
+                if (extra > gain && !car.events.boostPadTriggered) { gain = extra; gainAt = `run ${run} tick ${t} at ${x.toFixed(0)},${z.toFixed(0)} v ${v.toFixed(0)} over ${s.overTicks}`; }
             }
         }
-        const total = runs * seconds * SIM_HZ;
-        return `resets ${resets}, overturned ${flips}x (${f(100 * over / total)} %), air ${f(100 * air / total)} %, wall ticks ${hits}, scraping ${f(100 * scrape / total)} %, slow ${f(100 * slow / total)} %, hardest push up ${f(worst)} m/s per tick`;
+        return `ø ${f(sum / total)} m/s, resets ${resets}, overturned ${flips}x (${f(100 * over / total)} %), air ${f(100 * air / total)} % (longest ${f(long / SIM_HZ, 2)} s), wall ticks ${hits}, scraping ${f(100 * scrape / total)} %, slow ${f(100 * slow / total)} %, hardest push up ${f(push)} m/s, energy from nowhere ${f(gain)} J/kg ${gainAt}`;
     }
 };
 

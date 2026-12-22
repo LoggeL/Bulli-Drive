@@ -191,7 +191,6 @@ export function beginTick(car: SimCar, world: SimWorld): void {
     const w = s.vx * rig.lx + s.vy * rig.ly + s.vz * rig.lz;
     steerWheels(car, u, w);
     runDrivetrain(car, u, wet);
-    rig.tractionSlip = p.tractionSlip;
 
     // Surfaces under the wheels
     let calm = 0;
@@ -209,8 +208,8 @@ export function beginTick(car: SimCar, world: SimWorld): void {
         s.airTicks = Math.min(s.airTicks + 1, TICK_COUNTER_MAX);
     } else {
         ev.surface = world.surfaceAt(s.x, s.z);
-        ev.surfaceFront = rig.surface[rig.load[0] > rig.load[1] ? 0 : 1];
-        ev.surfaceRear = rig.surface[rig.load[2] > rig.load[3] ? 2 : 3];
+        ev.surfaceFront = rig.surface[rig.travel[0] > rig.travel[1] ? 0 : 1];
+        ev.surfaceRear = rig.surface[rig.travel[2] > rig.travel[3] ? 2 : 3];
     }
     rig.hullNear = hullNearGround(car, world);
 }

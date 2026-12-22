@@ -31,7 +31,7 @@ export const VEHICLE_CLASSES: Record<CarClassId, ClassParams> = {
     // Tall, soft, engine in the back: leans deep into every corner
     bulli: carClass({
         mass: 1500, bodyLength: 4.92, bodyWidth: 2.07, bodyHeight: 2.23,
-        cgFront: 0.54, cgHeight: 0.62, yawRadius: 1.42,
+        cgFront: 0.54, cgHeight: 0.6, yawRadius: 1.42,
         wheelbase: 2.76, trackWidth: 1.573, wheelRadius: 0.383,
         drive: 'rear', topSpeed: 50, accel: 7.2, gear1: 0.29, gear2: 0.49, gear3: 0.74, gear4: 1.08,
         redline: 5000, gearChange: 10, brakeDecel: 11,
@@ -48,8 +48,8 @@ export const VEHICLE_CLASSES: Record<CarClassId, ClassParams> = {
         mass: 1950, bodyLength: 4.92, bodyWidth: 2.01, bodyHeight: 2.21,
         cgFront: 0.48, cgHeight: 0.58, yawRadius: 1.5,
         wheelbase: 2.76, trackWidth: 1.573, wheelRadius: 0.383,
-        drive: 'rear', topSpeed: 47, accel: 6.4, gear1: 0.29, gear2: 0.49, gear3: 0.74, gear4: 1.08,
-        redline: 4600, gearChange: 12, brakeDecel: 11,
+        drive: 'rear', topSpeed: 47, accel: 7.1, gear1: 0.29, gear2: 0.49, gear3: 0.74, gear4: 1.08,
+        redline: 4600, gearChange: 11, brakeDecel: 11,
         gripFront: 1.16, gripRear: 1.27, aeroGrip: 0.12,
         slipPeakFront: 8.5 * DEG, slipPeakRear: 6.5 * DEG, slideFront: 0.92, slideRear: 0.85,
         offroadGrip: 0.92, offroadDrag: 0.6,

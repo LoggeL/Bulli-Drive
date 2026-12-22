@@ -6,11 +6,19 @@
 
 import { DEG, DT, SIM_TUNING as T } from './constants.js';
 import type { Rig } from './rig.js';
+import { innerLoad } from './suspension.js';
 import type { SimCar, VehicleParams } from './types.js';
 
 // Slip angle over which the counter-steer fades in
 const COUNTER_FROM = 3 * DEG;
 const COUNTER_FULL = 9 * DEG;
+// Wheelspin the traction control takes away while a slide runs out
+const TRACTION_CUT = 0.6;
+// Load on the inner wheels (share of their rest load; below 0: how far they
+// hang) from which the steering is held back, and where TIP_STEER is left
+const TIP_FROM = 0.15;
+const TIP_FULL = -0.35;
+const TIP_STEER = 0.25;
 // Speeds (m/s) from which steering assist and stability assist work
 const STEER_ASSIST_FROM = 5;
 const STABILITY_FROM = 4;
@@ -34,14 +42,22 @@ export function steerWheels(car: SimCar, u: number, w: number): void {
     const s = car.state, p = car.params, rig = car.rig;
     const speed = Math.abs(u);
     const lock = p.steerLock;
+    rig.tractionSlip = p.tractionSlip;
     let target = rig.steer * lock / (1 + speed / p.steerFalloff);
     if (u > STEER_ASSIST_FROM && !rig.airborne) {
         const beta = Math.abs(Math.atan2(w, u));
         // Direction the front axle travels in, against the body
         const travel = Math.atan2(w + rig.front * s.yawRate, u);
         const slide = clamp((beta - COUNTER_FROM) / (COUNTER_FULL - COUNTER_FROM), 0, 1);
-        target += p.counterSteer * slide * travel;
-        const reach = T.STEER_SLIP_MAX * p.slipPeakFront;
+        // Hands off, the front wheels swing into the direction of travel by
+        // themselves, so the car straightens; steering into the corner holds the slide
+        const free = 1 - Math.abs(rig.steer);
+        target += (p.counterSteer + (T.SELF_ALIGN - p.counterSteer) * free) * slide * travel;
+        rig.tractionSlip *= 1 - TRACTION_CUT * slide * free;
+        // On two wheels the steering gives way before the car tips over
+        const inner = innerLoad(rig);
+        const give = inner < TIP_FROM ? 1 - (1 - TIP_STEER) * (TIP_FROM - inner) / (TIP_FROM - TIP_FULL) : 1;
+        const reach = T.STEER_SLIP_MAX * p.slipPeakFront * (give > TIP_STEER ? give : TIP_STEER);
         target = clamp(target, travel - reach, travel + reach);
     }
     target = clamp(target, -lock, lock);

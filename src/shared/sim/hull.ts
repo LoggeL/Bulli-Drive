@@ -7,7 +7,7 @@ import type { SimWorld } from '../world/colliders.js';
 import { DT, SIM_TUNING as T } from './constants.js';
 import { ground, groundAt } from './ground.js';
 import { compliance, pushBody, shiftBody } from './rig.js';
-import type { SimCar, VehicleParams } from './types.js';
+import type { SimCar } from './types.js';
 
 // Points as shares of the half width, the height and the half length; the
 // bumpers and the belly lie at fixed heights above the ground (m)
@@ -19,7 +19,10 @@ const POINTS: readonly (readonly [number, number, number, boolean])[] = [
     [1, 0.5, 0.85, false], [-1, 0.5, 0.85, false], [1, 0.5, -0.85, false], [-1, 0.5, -0.85, false],
     [0.75, 1, 0.45, false], [-0.75, 1, 0.45, false], [0.75, 1, -0.45, false], [-0.75, 1, -0.45, false]
 ];
-const COUNT = POINTS.length;
+const BODY_POINTS = POINTS.length;
+// Plus the four tyres, while the car lies so far over that their springs do
+// not carry it (suspension.ts): it rolls back onto them, not through them
+const COUNT = BODY_POINTS + 4;
 // The first points are the ones an upright car can touch the ground with
 const UPRIGHT_POINTS = 7;
 const ITERATIONS = 4;
@@ -35,24 +38,20 @@ const UPRIGHT = 0.85;
 const OVER = 0.55;
 const OVER_SPEED = 5;
 const OVER_TURN = 2.5;
+// Ticks without a wheel on the ground from which a car at a standstill is stranded
+const STRANDED_TICKS = 60;
 // Acceleration per missing turning rate while righting (1/s)
 const RIGHT_GAIN = 15;
 // Righted from here on (cos)
 const RIGHTED = 0.93;
 
 // Contacts of the substep (module scratch)
-const at = new Int32Array(COUNT);
 const lever = new Float64Array(COUNT * 3);
 const normal = new Float64Array(COUNT * 3);
 const depth = new Float64Array(COUNT);
 const grip = new Float64Array(COUNT);
 const pushed = new Float64Array(COUNT);
 const moved = new Float64Array(COUNT);
-
-function pointY(k: number, p: VehicleParams): number {
-    const q = POINTS[k];
-    return q[3] ? q[1] : q[1] * p.bodyHeight;
-}
 
 /** Whether the hull can reach the ground within this tick (checked once per tick). */
 export function hullNearGround(car: SimCar, world: SimWorld): boolean {
@@ -83,8 +82,19 @@ export function pushHull(car: SimCar, world: SimWorld, dt: number): void {
     const halfWidth = p.bodyWidth / 2, halfLength = p.bodyLength / 2, centre = (rig.front + rig.rear) / 2;
     let count = 0;
     for (let k = 0; k < COUNT; k++) {
-        const q = POINTS[k];
-        const side = q[0] * halfWidth, up = pointY(k, p), along = q[2] * halfLength + centre;
+        const wheel = k - BODY_POINTS;
+        let side: number, up: number, along: number;
+        if (wheel < 0) {
+            const q = POINTS[k];
+            side = q[0] * halfWidth;
+            up = q[3] ? q[1] : q[1] * p.bodyHeight;
+            along = q[2] * halfLength + centre;
+        } else {
+            if (rig.facing[wheel] !== 0) continue;
+            side = (wheel & 1) === 0 ? rig.half : -rig.half;
+            up = 0;
+            along = wheel < 2 ? rig.front : rig.rear;
+        }
         const x = s.x + (rig.lx * side + rig.ux * up + rig.fx * along) * scale;
         const y = s.y + (rig.ly * side + rig.uy * up + rig.fy * along) * scale;
         const z = s.z + (rig.lz * side + rig.uz * up + rig.fz * along) * scale;
@@ -94,7 +104,6 @@ export function pushHull(car: SimCar, world: SimWorld, dt: number): void {
         const deep = (ground[0] - y) * inv;
         if (!(deep > 0) || deep > DEPTH_MAX * scale) continue;
         const c = count++;
-        at[c] = k;
         depth[c] = deep;
         lever[c * 3] = side; lever[c * 3 + 1] = up - p.cgHeight; lever[c * 3 + 2] = along;
         normal[c * 3] = (rig.ly - gx * rig.lx - gz * rig.lz) * inv;
@@ -151,8 +160,10 @@ export function rightCar(car: SimCar): boolean {
     const s = car.state, rig = car.rig;
     const righting = s.overTicks >= T.RIGHT_AFTER_TICKS;
     if (rig.uy > (righting ? RIGHTED : OVER)) {
-        s.overTicks = 0;
-        return false;
+        // Upright, but hanging on its belly with all wheels in the air
+        const stranded = s.airTicks >= STRANDED_TICKS && s.vx * s.vx + s.vy * s.vy + s.vz * s.vz < 1;
+        s.overTicks = stranded ? s.overTicks + 1 : 0;
+        return s.overTicks >= T.RIGHT_AFTER_TICKS;
     }
     if (!righting) {
         const slow = s.vx * s.vx + s.vy * s.vy + s.vz * s.vz < OVER_SPEED * OVER_SPEED

@@ -67,6 +67,17 @@ export function probeSuspension(car: SimCar, world: SimWorld): void {
     }
 }
 
+/**
+ * Load on the lighter side of the car from the springs alone, as a share of
+ * its load at rest; below 0 its wheels are off the ground, by their free
+ * travel over the static compression. From the pose, before the tick moves it.
+ */
+export function innerLoad(rig: Rig): number {
+    const left = (rig.travel[0] * rig.spring[0] + rig.travel[2] * rig.spring[1]) / (rig.rest[0] + rig.rest[1]);
+    const right = (rig.travel[1] * rig.spring[0] + rig.travel[3] * rig.spring[1]) / (rig.rest[0] + rig.rest[1]);
+    return 1 + (left < right ? left : right);
+}
+
 // Energy (J) the spring and the bump rubber of an axle's wheel hold at a
 // travel, from their free length; past the end of the travel the weight on
 // top is lifted

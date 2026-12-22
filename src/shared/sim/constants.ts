@@ -79,6 +79,8 @@ export const SIM_TUNING = {
     // Steering assist: slip angle the front tyres are steered to at most,
     // as a share of their peak
     STEER_SLIP_MAX: 1.15,
+    // How far released front wheels turn into a slide (1 = the direction of travel)
+    SELF_ALIGN: 1.15,
     // Stability assist: spin guard stiffness (1/s²), slip angle damping
     // (1/s) from this slip angle on, yaw damping at high speed (1/s)
     K_SPIN: 12,
