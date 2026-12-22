@@ -75,7 +75,7 @@ describe('the card of a result', () => {
         expect(card().shown).toBe(false);
         hud.record({ activity: 'jump', value: 41, stars: 3, name: '<b>Kalle</b>' }, JUMP, false);
         // A name is text, whatever is in it
-        expect(card()).toMatchObject({ shown: true, title: '<b>Kalle</b>: 41.0 m', note: 'Dune' });
+        expect(card()).toMatchObject({ shown: true, eyebrow: 'Room record · Dune', title: '<b>Kalle</b>: 41.0 m' });
     });
 });
 

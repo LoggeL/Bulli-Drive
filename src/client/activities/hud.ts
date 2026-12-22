@@ -162,9 +162,9 @@ export class ActivityHud {
             return;
         }
         this.push({
-            activity, cell: kindCell(activity.kind, record.stars), eyebrow: 'Room record',
+            activity, cell: kindCell(activity.kind, record.stars), eyebrow: `Room record · ${activity.name}`,
             title: `${record.name || 'A driver'}: ${valueText(activity.kind, record.value)}`,
-            value: '', note: activity.name, stars: null, fresh: 0, short: false
+            value: '', note: '', stars: null, fresh: 0, short: false
         });
     }
 
