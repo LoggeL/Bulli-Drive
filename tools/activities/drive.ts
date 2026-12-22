@@ -1,6 +1,7 @@
 // Drives the activities with the current sim to find out what is possible:
 // a pursuit driver on the way by road, faster and faster until it leaves the
-// road, a slide along the drift zones, a run at every ramp. The results come
+// road, one that slides through the bends of the drift zones, a run at every
+// ramp. The results come
 // from the same ActivityTracker the game uses. Nothing here knows how the
 // sim works inside, only its inputs, so it measures any version of it.
 
@@ -9,7 +10,8 @@ import { lowerIsBetter, type ActivityDef, type StuntJumpDef } from '../../src/sh
 import { slipAngle } from '../../src/shared/activities/rules.js';
 import type { MapData } from '../../src/shared/map/mapData.js';
 import { forwardSpeed, pursuitSteer } from '../../src/shared/race/pursuit.js';
-import { BTN_HANDBRAKE } from '../../src/shared/sim/constants.js';
+import { BTN_BOOST, BTN_HANDBRAKE } from '../../src/shared/sim/constants.js';
+import { matchWheels } from '../../src/shared/sim/drivetrain.js';
 import type { CarClassId } from '../../src/shared/sim/types.js';
 import { createSimCar, spawnVehicle } from '../../src/shared/sim/vehicle.js';
 import { stepWorld } from '../../src/shared/sim/world.js';
@@ -19,6 +21,7 @@ import { roadWay, runUp, type Way } from './routes.js';
 const G = 9.81;
 const SPACING = 2;
 
+/** k: curvature (1/m), + = to the left */
 interface Line { x: Float64Array; z: Float64Array; k: Float64Array; n: number }
 
 // Evenly spaced points, corners of the road network rounded off
@@ -44,7 +47,7 @@ function toLine(way: Way): Line {
     for (let i = W; i < n - W; i++) {
         const a = Math.atan2(line.x[i] - line.x[i - W], line.z[i] - line.z[i - W]);
         const b = Math.atan2(line.x[i + W] - line.x[i], line.z[i + W] - line.z[i]);
-        line.k[i] = Math.abs(Math.atan2(Math.sin(b - a), Math.cos(b - a))) / (W * SPACING);
+        line.k[i] = Math.atan2(Math.sin(b - a), Math.cos(b - a)) / (W * SPACING);
     }
     return line;
 }
@@ -52,26 +55,42 @@ function toLine(way: Way): Line {
 // Highest speed at every point for this much grip (g), braking included
 function speedLimit(line: Line, grip: number, top: number): Float64Array {
     const v = new Float64Array(line.n);
-    for (let i = 0; i < line.n; i++) v[i] = Math.min(top, Math.sqrt(grip * G / Math.max(line.k[i], 1e-5)));
+    for (let i = 0; i < line.n; i++) v[i] = Math.min(top, Math.sqrt(grip * G / Math.max(Math.abs(line.k[i]), 1e-5)));
     const brake = Math.min(1, grip) * G * 0.8;
     for (let i = line.n - 2; i >= 0; i--) v[i] = Math.min(v[i], Math.sqrt(v[i + 1] * v[i + 1] + 2 * brake * SPACING));
     return v;
 }
 
+/** How to throw the car into a bend and keep it sliding. */
+export interface Slide {
+    /** Bends tighter than this (1/m) */
+    from: number;
+    /** Handbrake for at most this long (ticks) */
+    handbrake: number;
+    /** Steering per radian the car heads past the way */
+    gain: number;
+}
+
 export interface Style {
     grip: number;
-    /** Hold the car sideways at about this angle (rad) on the handbrake */
-    slide?: number;
+    slide?: Slide;
     maxSpeed?: number;
+    boost?: boolean;
 }
 
 const OFF_LINE = 9;
+// Steering into the bend that holds a slide, and the angle (rad) the
+// handbrake is let go at
+const SLIDE_STEER = 0.8;
+const SLIDE_SET = 0.3;
+// More slip than a slow tight bend has without sliding (rad)
+const SLIP_CALM = 0.2;
 
 /**
- * One car alone along the way, from a standing start or rolling at `speed`.
- * Returns the results of the wanted activity.
+ * One car alone along the way, rolling at `speed` from its start. Returns
+ * the results of the wanted activity.
  */
-export function drive(map: MapData, activity: ActivityDef, car: CarClassId, way: Way, style: Style, speed = 0): ActivityResult[] {
+export function drive(map: MapData, activity: ActivityDef, car: CarClassId, way: Way, style: Style, speed: number): ActivityResult[] {
     const world = map.simWorld;
     const line = toLine(way);
     const sim = createSimCar('calibrate', car);
@@ -80,32 +99,48 @@ export function drive(map: MapData, activity: ActivityDef, car: CarClassId, way:
     spawnVehicle(s, world, line.x[0], line.z[0], yaw);
     s.vx = Math.sin(yaw) * speed;
     s.vz = Math.cos(yaw) * speed;
+    matchWheels(s, sim.params);
     const limit = speedLimit(line, style.grip, Math.min(style.maxSpeed ?? Infinity, 90));
     const results: ActivityResult[] = [];
     const tracker = new ActivityTracker(compileActivities({ activities: [activity], signs: [], collectibles: [] }, () => 0), { result: result => results.push(result) });
-    let at = 0, stuck = 0;
+    const point = (i: number) => Math.min(line.n - 1, i);
+    // The bend being slid through (sign of its curvature, 0: none), for how long
+    let at = 0, stuck = 0, bend = 0, slideTicks = 0;
     for (let tick = 0; tick < 60 * 400; tick++) {
         while (at < line.n - 1 && Math.hypot(line.x[at + 1] - s.x, line.z[at + 1] - s.z) <= Math.hypot(line.x[at] - s.x, line.z[at] - s.z)) at++;
         const off = Math.hypot(line.x[at] - s.x, line.z[at] - s.z);
         if (at >= line.n - 3 || off > OFF_LINE) break;
-        const u = forwardSpeed(s);
+        const u = forwardSpeed(s), slip = slipAngle(s);
         const reach = 5 + 0.32 * Math.max(0, u);
-        const ahead = Math.min(line.n - 1, at + Math.round(reach / SPACING));
+        const ahead = point(at + Math.round(reach / SPACING));
+        const want = limit[point(at + Math.round(u * 0.12 / SPACING))];
         const input = sim.input;
-        input.steer = pursuitSteer(s, sim.params, u, line.x[ahead], line.z[ahead], reach);
-        const want = limit[Math.min(line.n - 1, at + Math.round(u * 0.12 / SPACING))];
-        const error = want - u;
-        input.throttle = error > 0 ? Math.round(255 * Math.min(1, 0.3 + error / 4)) : 0;
-        input.brake = error < -1 ? Math.round(255 * Math.min(1, -error / 5)) : 0;
         input.buttons = 0;
-        if (style.slide !== undefined && tracker.attempts[0].running) {
-            const slip = slipAngle(s);
-            if (slip < style.slide && off < 3.5 && u > 9) input.buttons = BTN_HANDBRAKE;
-            if (slip > 0.15 && error > -4) {
-                input.throttle = 255;
-                input.brake = 0;
+        if (style.slide && tracker.attempts[0].running) {
+            const { from } = style.slide;
+            const next = line.k[point(at + Math.round((3 + u * 0.45) / SPACING))], now = line.k[point(at + 2)];
+            if (bend && (u < 5 || (Math.abs(next) > from && Math.sign(next) !== bend) || (Math.abs(next) < from * 0.7 && Math.abs(now) < from * 0.7))) bend = 0;
+            if (!bend && Math.abs(next) > from && u > 8) {
+                bend = Math.sign(next);
+                slideTicks = 0;
             }
-        } else if (u > 5 && slipAngle(s) > 0.14) input.throttle = 0;
+        }
+        if (bend) {
+            // Off the way by the direction the car moves in, not its nose
+            const past = Math.atan2(line.x[ahead] - s.x, line.z[ahead] - s.z) - Math.atan2(s.vx, s.vz);
+            const steer = bend * SLIDE_STEER + style.slide!.gain * Math.atan2(Math.sin(past), Math.cos(past));
+            input.steer = Math.round(127 * Math.max(-1, Math.min(1, steer)));
+            if (slip < SLIDE_SET && slideTicks++ < style.slide!.handbrake) input.buttons = BTN_HANDBRAKE;
+            input.throttle = Math.hypot(s.vx, s.vz) > want * 1.15 ? 0 : 255;
+            input.brake = 0;
+        } else {
+            input.steer = pursuitSteer(s, sim.params, u, line.x[ahead], line.z[ahead], reach);
+            const error = want - u;
+            input.throttle = error > 0 ? Math.round(255 * Math.min(1, 0.3 + error / 4)) : 0;
+            input.brake = error < -1 ? Math.round(255 * Math.min(1, -error / 5)) : 0;
+            if (u > 5 && slip > SLIP_CALM) input.throttle = 0;
+            if (style.boost && error > 5 && slip < SLIP_CALM / 2) input.buttons = BTN_BOOST;
+        }
         stepWorld([sim], world);
         tracker.step(s, sim.events);
         if (sim.events.reset) break;
@@ -119,8 +154,11 @@ export function drive(map: MapData, activity: ActivityDef, car: CarClassId, way:
 // ---- Best results ----
 
 const GRIPS = [0.35, 0.5, 0.65, 0.8, 0.95, 1.1, 1.3, 1.5, 1.8, 2.2, 2.7];
-const DRIFT_SPEEDS = [14, 20, 28];
-const SLIDES = [0.35, 0.5, 0.7];
+const slides = (grips: readonly number[]): Style[] => grips.flatMap(grip => [0.012, 0.022].flatMap(from => [25, 60].flatMap(handbrake =>
+    [1, 2.5].map(gain => ({ grip, maxSpeed: 30, slide: { from, handbrake, gain } })))));
+const DRIFTS = slides([0.5, 0.7, 0.9, 1.1]);
+// For ice, where none of those stays on the road
+const ICE_DRIFTS = slides([0.1, 0.15, 0.2, 0.28, 0.36]);
 
 function better(activity: ActivityDef, a: number | null, b: number): number {
     return a === null ? b : lowerIsBetter(activity.kind) ? Math.min(a, b) : Math.max(a, b);
@@ -180,12 +218,14 @@ export function bestResult(map: MapData, activity: ActivityDef, car: CarClassId)
         }
         case 'speedZone':
         case 'driftZone': {
-            const slides = activity.kind === 'driftZone';
-            const styles: Style[] = slides ? DRIFT_SPEEDS.flatMap(maxSpeed => [0.35, 0.6, 1, 1.6].flatMap(grip => SLIDES.map(slide => ({ grip, slide, maxSpeed })))) : GRIPS.map(grip => ({ grip }));
+            const styles = activity.kind === 'driftZone' ? [DRIFTS, ICE_DRIFTS] : [GRIPS.map(grip => ({ grip }))];
             let best: number | null = null;
-            for (const back of activity.oneWay ? [false] : [false, true]) {
-                const value = bestOf(map, activity, car, pathWay(map, activity.path, back), styles, 8);
-                if (value !== null) best = better(activity, best, value);
+            for (const set of styles) {
+                for (const back of activity.oneWay ? [false] : [false, true]) {
+                    const value = bestOf(map, activity, car, pathWay(map, activity.path, back), set, 8);
+                    if (value !== null) best = better(activity, best, value);
+                }
+                if (best !== null) break;
             }
             return best;
         }

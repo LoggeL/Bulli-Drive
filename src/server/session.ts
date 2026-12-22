@@ -56,6 +56,8 @@ export class Session {
     color: number;
     carType = 'bulli';
     profile: ProfileId = 'standard';
+    // The surfboard on the car's roof, for show
+    surfboard = false;
     room: Room | null = null;
     member: RoomMember | null = null;
     // Round trip from the WebSocket pings (ms), -1 = not measured yet: the

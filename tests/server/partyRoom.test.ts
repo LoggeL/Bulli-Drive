@@ -216,6 +216,26 @@ describe('session messages', () => {
         expect(other.transport.of('playerUpdated')).toEqual([{ type: 'playerUpdated', id: alice.id, carType: 'bulli', profile: 'touch' }]);
     });
 
+    it('puts a surfboard on the car and takes it off, for the room and for newcomers', () => {
+        const alice = player('Alice');
+        const other = player('Other');
+        handleClientMessage(lobby, alice, { type: 'setPaint', paint: 'sea' }, 40_000);
+        steps(room, 1, 40_000);
+        other.transport.clear();
+        handleClientMessage(lobby, alice, { type: 'setPaint', paint: 'sea', surfboard: true }, 42_000);
+        steps(room, 1, 42_000);
+        expect(other.transport.of('playerUpdated')).toEqual([{ type: 'playerUpdated', id: alice.id, surfboard: true }]);
+        // Another paint leaves the board where it is
+        handleClientMessage(lobby, alice, { type: 'setPaint', paint: 'orange' }, 44_000);
+        steps(room, 1, 44_000);
+        expect(other.transport.of('playerUpdated').at(-1)).toEqual({ type: 'playerUpdated', id: alice.id, color: 0xC8612A });
+        expect(room.memberInfo(alice.member!).surfboard).toBe(true);
+        handleClientMessage(lobby, alice, { type: 'setPaint', paint: 'orange', surfboard: false }, 46_000);
+        steps(room, 1, 46_000);
+        expect(other.transport.of('playerUpdated').at(-1)).toEqual({ type: 'playerUpdated', id: alice.id, surfboard: false });
+        expect(room.memberInfo(alice.member!)).not.toHaveProperty('surfboard');
+    });
+
     it('keeps the paint of a player still in the menu to itself until the car is announced', () => {
         const other = player('Other');
         const alice = fakeSession('Alice');

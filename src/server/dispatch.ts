@@ -58,9 +58,10 @@ export function handleClientMessage(lobby: RoomManager, session: Session, data: 
         case 'setPaint': {
             // A palette paint only (the schema checks the id); shown to the
             // room with the car changes, rate limited there
-            const color = paintById(msg.paint).hex;
-            if (session.color === color) return 'ok';
+            const color = paintById(msg.paint).hex, surfboard = msg.surfboard ?? session.surfboard;
+            if (session.color === color && session.surfboard === surfboard) return 'ok';
             session.color = color;
+            session.surfboard = surfboard;
             if (room && member) room.onSessionChanged(member, { paint: true });
             return 'ok';
         }
