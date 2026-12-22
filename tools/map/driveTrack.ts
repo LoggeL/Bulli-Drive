@@ -13,17 +13,19 @@ import type { MapTrackDef } from '../../src/shared/map/routeToTrack.js';
 import { mulberry32 } from '../../src/shared/math/rng.js';
 import { raceInputFilter } from '../../src/shared/race/inputFilter.js';
 import { LineDriver } from '../../src/shared/race/lineDriver.js';
-import { advanceProgress, createCourse, createRaceProgress, resetBeforeNextGate } from '../../src/shared/race/progress.js';
+import { createBotCourse } from '../../src/shared/race/drivingLine.js';
+import { advanceProgress, createRaceProgress, resetBeforeNextGate } from '../../src/shared/race/progress.js';
 import { createRaceWorld } from '../../src/shared/race/raceWorld.js';
-import { buildRacingLine } from '../../src/shared/race/racingLine.js';
 import type { BotLevel, TrackDef } from '../../src/shared/race/types.js';
-import type { CarClassId } from '../../src/shared/sim/types.js';
+import type { CarClassId, VehicleState } from '../../src/shared/sim/types.js';
 import { createSimCar, spawnVehicle } from '../../src/shared/sim/vehicle.js';
 import { stepWorld } from '../../src/shared/sim/world.js';
 
 export const TICK_RATE = 60;
 // Ticks before the start (countdown), as in the phase 2 bot tests
 export const START_TICKS = 60;
+// A flight belongs to a ramp the car's centre left at most this long ago
+const LEAVE_TICKS = 15;
 
 // ramp: the index of the track's ramp the flight began on, -1 anywhere else
 export interface Flight { x: number; z: number; ticks: number; ramp: number }
@@ -43,14 +45,16 @@ export interface DriveResult {
 
 /**
  * One bot alone from grid slot 0 until the finish (or `maxSeconds`), as the
- * phase 2 bot tests race it. Deterministic for a seed.
+ * phase 2 bot tests race it. Deterministic for a seed. disturb: called
+ * before every tick of the race, may push the car about.
  */
-export function driveTrack(map: MapData, track: MapTrackDef, car: CarClassId, level: BotLevel = 'medium', seed = 1, maxSeconds = 400): DriveResult {
+export function driveTrack(map: MapData, track: MapTrackDef, car: CarClassId, level: BotLevel = 'medium', seed = 1, maxSeconds = 900,
+    disturb?: (s: VehicleState, passed: number) => void): DriveResult {
     const def = track as unknown as TrackDef;
     const world = createRaceWorld(map, def);
     // The race world's ramps: the map's first, then the track's
     const first = map.ramps.length;
-    const course = createCourse(def, buildRacingLine(def), world.surfaceAt, world.terrainHeight);
+    const course = createBotCourse(def, world);
     const sim = createSimCar('bot', car);
     const slot = track.grid[0];
     spawnVehicle(sim.state, world, slot.x, slot.z, slot.yaw);
@@ -58,15 +62,23 @@ export function driveTrack(map: MapData, track: MapTrackDef, car: CarClassId, le
     driver.startRace(START_TICKS);
     const progress = createRaceProgress();
     const flights: Flight[] = [];
+    // Ramp the car was last on and when: its last wheel leaves the lip while
+    // its centre is already past it
+    let lastRamp = -1, lastRampTick = -Infinity;
     let resets = 0, missedGates = 0, missed = false, topSpeed = 0, air = 0, takeoff: Flight | null = null;
     for (let t = 1; t < START_TICKS + TICK_RATE * maxSeconds && progress.status === 'racing'; t++) {
+        if (t >= START_TICKS) disturb?.(sim.state, progress.passed);
         // A missed gate: the reset puts the car back before it (RaceBot)
         if (progress.missedGate) driver.requestReset();
         driver.drive(sim.state, sim.params, t, START_TICKS, [], sim.input);
         raceInputFilter(t < START_TICKS ? 'countdown' : 'racing', t, START_TICKS, sim.input);
         const x0 = sim.state.x, z0 = sim.state.z;
         const at = world.rampAt(x0, z0);
-        const onRamp = at >= first ? at - first : -1;
+        if (at >= first) {
+            lastRamp = at - first;
+            lastRampTick = t;
+        }
+        const onRamp = t - lastRampTick <= LEAVE_TICKS ? lastRamp : -1;
         stepWorld([sim], world);
         const reset = sim.events.reset;
         if (reset) resets++;

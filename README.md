@@ -96,9 +96,9 @@ keeps the player's session and car for 30 s. Details, environment variables
 and the restart policy: [docs/ops.md](docs/ops.md).
 
 ### URL flags
-The game drives with the fixed-step v2 physics (single-track model with
-drift, boost and car contact, see
-[docs/phase-1a-design.md](docs/phase-1a-design.md)) without any flag.
+The game drives with the fixed-step sim v3 (a rigid body on four sprung
+wheels with drift, boost and car contact, see
+[docs/sim-v3-design.md](docs/sim-v3-design.md)) without any flag.
 
 - `?sandbox=1` opens the offline test pad of the v2 physics instead of the
   map (always v2, no server connection needed). See below.
@@ -219,7 +219,8 @@ src/client/           Browser game (three.js)
   net/                The own car's prediction (NetDriver) and the remote cars
   controls/           Keyboard and touch (joystick, action buttons)
   ui/                 HUD, speedometer, minimap, screens, WebGL context-loss notice
-  effects/            Particles, sounds, adaptive render quality
+  effects/            Tyre marks, smoke and dust, particles, synthesised car
+                      sounds, adaptive render quality
   debug/              Perf overlay (?debug=perf), v2 tuning panel (?tune=1)
   vehicle/, input/,   v2 physics on the client: car model, local sim car,
   camera/, game/      input manager, chase camera, fixed-step loop, hooks
@@ -298,12 +299,14 @@ game, LODs, lamps, scale against the sim hull) in [docs/cars.md](docs/cars.md).
 - **R (hold):** Reset the car onto the nearest road
 - **E:** Shoot projectile
 - **F:** Honk
+- **V:** Camera: near, far, on the hood. Hold the mouse button to look around
 
 On touch screens auto-gas drives once you touch the stick, which steers and
 brakes when pulled back; hold **DRIFT** for the handbrake and **BOOST** to
 boost, **AUTO** switches auto-gas on and off, and holding **RESET** puts the
 car back onto the road. Gamepads (standard mapping) work too: RT/LT gas and
-brake, A drift, B boost, Back reset, X shoot, LB honk.
+brake, A drift, B boost, Back reset, X shoot, LB honk, Y camera, right stick
+look around. The camera button does the same as **V**.
 
 There is no jump button: the car rides on a suspension and leaves the ground
 by itself over crests, bumps and ramps taken fast enough, and lands on its

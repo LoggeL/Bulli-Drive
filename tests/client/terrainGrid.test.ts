@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { mapFor } from '../../src/server/maps.js';
 import { heightAt, surfaceAt } from '../../src/shared/map/heightfield.js';
 import { nearestRoad } from '../../src/shared/map/roadNetwork.js';
@@ -11,6 +11,16 @@ import {
     createLevelArrays, fillLevelIndex, fillLevelVertices, horizonHeight, levelCentre, levelSpacing, levelSquare,
     MIN_HALF, RECENTRE_SPACINGS, type HeightFn, type LevelArrays, type TerrainGridConfig
 } from '../../src/client/world/terrainGrid.js';
+
+// The sea loads its foam picture; without a renderer there is none
+vi.mock('../../src/client/world/textures.js', async () => {
+    const { Texture } = await import('three');
+    return {
+        worldTexture: () => new Texture(),
+        cloneWorldTexture: (source: InstanceType<typeof Texture>) => source.clone(),
+        whenWorldTextureLoaded: () => Promise.resolve()
+    };
+});
 
 // The terrain rings of the client (src/client/world/terrainGrid.ts,
 // docs/phase-3-design.md E7, A32 and A59): the arrays the renderer uploads,
@@ -261,6 +271,69 @@ describe('the ground beyond the map', () => {
         // Right beyond the border it has hardly risen, 600 m out it is tens of metres higher
         expect(height(102, 0) - 20).toBeLessThan(0.1);
         for (const z of [-80, 0, 80]) expect(height(700, z) - 20).toBeGreaterThan(40);
+    });
+});
+
+describe('the rings in view', () => {
+    // Every triangle of the drawn ranges, as its first corner's index
+    const drawn = (mesh: THREE.Mesh) => {
+        const { start, count } = mesh.geometry.drawRange, index = mesh.geometry.index!.array;
+        const cells = new Set<number>();
+        for (let t = start; t < start + count; t += 3) cells.add(index[t] * 1e6 + index[t + 1]);
+        return cells;
+    };
+
+    it('draw every triangle that reaches into the picture, whatever the camera looks at, and less than two thirds of them at the horizon', () => {
+        const hf = makeHeightfield((x, z) => 4 * Math.sin(x / 17) * Math.cos(z / 23));
+        const field = new TerrainField(hf, { base: 0.5, half: 12, levels: 6 }, new THREE.MeshBasicMaterial());
+        const frustum = new THREE.Frustum(), v = new THREE.Vector3();
+        // Yaw all round (the first sector too), level, down, up, almost and
+        // quite vertical, upright and wide pictures
+        const views: [number, number, number, number][] = [];
+        for (let yaw = 0; yaw < 6.28; yaw += 0.37) {
+            for (const pitch of [-1.5708, -1.35, -0.7, -0.12, 0.3, 1.2]) views.push([yaw, pitch, 55, 2.16], [yaw + 0.1, pitch, 70, 0.46]);
+        }
+        let missing = 0, level = 0, all = 0;
+        views.forEach(([yaw, pitch, fov, aspect], k) => {
+            const camera = new THREE.PerspectiveCamera(fov, aspect, 0.1, 4000);
+            // Off the rings' centres by up to three spacings, like in the game
+            camera.position.set(Math.sin(k * 2.4) * 40, 6 + (k % 5) * 9, Math.cos(k * 1.7) * 40);
+            camera.rotation.set(pitch, yaw, 0, 'YXZ');
+            camera.updateMatrixWorld();
+            field.update(camera.position.x, camera.position.z);
+            field.look(camera);
+            frustum.setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+            for (const child of field.group.children) {
+                const mesh = child as THREE.Mesh, cells = drawn(mesh);
+                const index = mesh.geometry.index!.array, P = mesh.geometry.attributes.position;
+                // The rings' index stands in its buffer twice
+                const end = mesh.name === 'terrain-0' ? index.length : index.length / 2;
+                for (let t = 0; t < end; t += 3) {
+                    if (cells.has(index[t] * 1e6 + index[t + 1])) continue;
+                    if ([0, 1, 2].some(c => frustum.containsPoint(v.fromBufferAttribute(P, index[t + c])))) missing++;
+                }
+                if (pitch === -0.12 && aspect > 1) {
+                    level += cells.size;
+                    all += field.triangles() / field.group.children.length;
+                }
+            }
+        });
+        expect(missing).toBe(0);
+        expect(level / all).toBeLessThan(0.67);
+        field.dispose();
+    });
+
+    it('are drawn whole for the direction straight down', () => {
+        const field = new TerrainField(makeHeightfield(() => 0), { base: 1, half: 12, levels: 3 }, new THREE.MeshBasicMaterial());
+        const camera = new THREE.PerspectiveCamera(55, 1, 0.1, 100);
+        camera.position.y = 20;
+        camera.rotation.x = -Math.PI / 2;
+        camera.updateMatrixWorld();
+        field.update(0, 0);
+        field.look(camera);
+        const count = field.group.children.reduce((sum, mesh) => sum + (mesh as THREE.Mesh).geometry.drawRange.count / 3, 0);
+        expect(count).toBe(field.triangles());
+        field.dispose();
     });
 });
 

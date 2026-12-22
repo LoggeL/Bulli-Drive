@@ -293,12 +293,12 @@ body.in-menu #killfeed {
 }
 
 .map-card-thumb.loaded {
-    opacity: 0.62;
+    opacity: 0.82;
 }
 
 .map-card:hover .map-card-thumb.loaded,
 .map-card[aria-checked="true"] .map-card-thumb.loaded {
-    opacity: 0.84;
+    opacity: 0.96;
     transform: scale(1.06);
 }
 
@@ -306,7 +306,7 @@ body.in-menu #killfeed {
     position: absolute;
     inset: 0;
     pointer-events: none;
-    background: linear-gradient(180deg, rgba(14, 16, 19, 0.56) 0%, rgba(14, 16, 19, 0.35) 42%, rgba(14, 16, 19, 0.9) 100%);
+    background: linear-gradient(180deg, rgba(14, 16, 19, 0.6) 0%, rgba(14, 16, 19, 0.36) 32%, rgba(14, 16, 19, 0.7) 56%, rgba(14, 16, 19, 0.92) 100%);
 }
 
 .map-card-top,
@@ -342,7 +342,7 @@ body.in-menu #killfeed {
 .map-card-progress {
     font: 600 10px/1 var(--ui-font-display);
     letter-spacing: 0.06em;
-    color: rgba(243, 235, 221, 0.84);
+    color: var(--ui-paper);
     font-variant-numeric: tabular-nums;
     text-shadow: 0 1px 4px rgba(0, 0, 0, 0.8);
 }
@@ -1427,7 +1427,7 @@ body.in-menu #killfeed {
     }
 
     #splash-screen[data-mode="freeroam"] .menu-modes::after {
-        content: 'Cruise the bay. Bumping allowed.';
+        content: 'Win stars at ramps, drift zones and speed traps.';
     }
 
     #splash-screen[data-mode="race"] .menu-modes::after {
@@ -1467,13 +1467,15 @@ body.in-menu #killfeed {
 }
 
 /* ==========================================================================
-   Phones held sideways: the car left, a panel right that scrolls inside,
-   DRIVE sticky at its foot
+   Phones held sideways: the car left, a panel right with everything in view
+   from 280 px of height on (Chrome with its bars): the name beside its
+   label, one row of paint, the modes right above DRIVE. DRIVE is sticky all
+   the same, for enlarged text
    ========================================================================== */
 
 @media (orientation: landscape) and (max-height: 520px) {
     :root {
-        --menu-panel-width: min(320px, 46vw);
+        --menu-panel-width: min(380px, 47vw);
     }
 
     .menu-scrim {
@@ -1492,8 +1494,9 @@ body.in-menu #killfeed {
         height: auto;
         max-height: none;
         width: calc(var(--menu-panel-width) + env(safe-area-inset-right, 0px));
-        padding: max(12px, env(safe-area-inset-top, 0px)) max(14px, env(safe-area-inset-right, 0px)) 0 14px;
-        gap: 12px;
+        padding: max(8px, env(safe-area-inset-top, 0px)) max(14px, env(safe-area-inset-right, 0px)) 0 14px;
+        gap: 6px;
+        justify-content: space-between;
         overflow-y: auto;
         overscroll-behavior: contain;
         border-radius: 0;
@@ -1553,10 +1556,24 @@ body.in-menu #killfeed {
         margin-bottom: 0;
     }
 
-    /* Two rows of four: every chip a 44 px target (docs/ui.md 4.4) */
+    /* One row that scrolls: every chip a 44 px target (docs/ui.md 4.4), all
+       eight in view from 810 px of width on */
     .menu-paint .paint-chips {
-        grid-template-columns: repeat(4, minmax(44px, 1fr));
+        grid-template-columns: none;
+        grid-auto-flow: column;
+        grid-auto-columns: minmax(44px, 1fr);
         gap: 0;
+        overflow-x: auto;
+        overscroll-behavior-x: contain;
+        scrollbar-width: none;
+    }
+
+    .menu-paint .paint-chips::-webkit-scrollbar {
+        display: none;
+    }
+
+    .paint-chip {
+        height: 40px;
     }
 
     .paint-chip::before {
@@ -1570,17 +1587,20 @@ body.in-menu #killfeed {
     }
 
     .menu-label {
-        margin-bottom: 4px;
+        margin-bottom: 3px;
         font-size: 11px;
     }
 
-    #splash-name-input {
-        height: 44px;
+    .mode-selector-row {
+        padding: 2px;
     }
 
     .menu-modes::after {
         margin-top: 3px;
         font-size: 12px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
     }
 
     /* No room under the sticky DRIVE: the lobby explains itself */
@@ -1588,21 +1608,16 @@ body.in-menu #killfeed {
         display: none;
     }
 
-    .menu-panel {
-        gap: 8px;
-        padding-top: max(8px, env(safe-area-inset-top, 0px));
-    }
-
     .menu-drive {
         position: sticky;
         bottom: 0;
         margin: 0 -14px;
-        padding: 6px 14px max(8px, env(safe-area-inset-bottom, 0px));
+        padding: 2px 14px max(8px, env(safe-area-inset-bottom, 0px));
         background: linear-gradient(0deg, rgba(18, 20, 22, 0.94) 60%, rgba(18, 20, 22, 0));
     }
 
     #start-btn {
-        height: 50px;
+        height: 46px;
     }
 
     .menu-showcase {
@@ -1679,10 +1694,67 @@ body.in-menu #killfeed {
     }
 }
 
-/* Narrow sideways phones: a smaller wordmark keeps clear of the tools */
+/* Narrow sideways phones: a smaller wordmark keeps clear of the tools, the
+   numbers and the line under the modes fit their columns */
 @media (orientation: landscape) and (max-height: 520px) and (max-width: 640px) {
     .menu-brand .wordmark {
         width: 104px;
+    }
+
+    .car-stats {
+        gap: 9px;
+        padding-inline: 8px;
+    }
+
+    .menu-modes::after {
+        font-size: 11px;
+    }
+
+    .menu-hint .preview-row {
+        letter-spacing: -0.01em;
+    }
+}
+
+/* Where height is short, sideways or on a small upright phone (320 x 568) */
+@media (orientation: landscape) and (max-height: 520px), (orientation: portrait) and (max-height: 620px) {
+    .menu-name {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+    }
+
+    .menu-name .menu-label {
+        flex: 0 0 auto;
+        margin-bottom: 0;
+    }
+
+    .menu-name #splash-name-input {
+        flex: 1 1 0;
+        min-width: 0;
+        height: 40px;
+        padding-inline: 12px;
+    }
+
+    /* The control says what it is; screen readers still get the label */
+    .menu-modes .menu-label {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        margin: 0;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+    }
+}
+
+@media (orientation: portrait) and (max-height: 620px) {
+    #start-btn {
+        height: 50px;
+    }
+
+    /* The car is worth more here; the settings list the controls */
+    .menu-hint {
+        display: none;
     }
 }
 
@@ -1694,6 +1766,14 @@ body.in-menu #killfeed {
 
     .menu-showcase {
         bottom: 24px;
+    }
+}
+
+/* Chrome sideways with its bars (780 x 290): the rows speak for themselves */
+@media (orientation: landscape) and (max-height: 314px) {
+    .menu-paint .menu-label,
+    .menu-maps .menu-label {
+        display: none;
     }
 }
 

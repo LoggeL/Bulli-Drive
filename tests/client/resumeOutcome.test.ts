@@ -19,8 +19,8 @@ function roomState(kind: RoomKind, resume: ResumeState | undefined, members: Mem
     return { room: { id: `${kind}-1`, kind, index: 1, mapId: 'bulli-bay' as const }, resume, members };
 }
 
-const ALIVE: ResumeState = { alive: true, spawnTick: 100, powerups: [] };
-const DEAD: ResumeState = { alive: false, spawnTick: 100, powerups: [] };
+const ALIVE: ResumeState = { alive: true, road: 0, spawnTick: 100, powerups: [] };
+const DEAD: ResumeState = { alive: false, road: -1, spawnTick: 100, powerups: [] };
 
 describe('the own car after a room state', () => {
     it('undoes a death on screen when the car lives on the server', () => {

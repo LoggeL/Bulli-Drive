@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { ShowroomCamera, type ShowroomEnv } from '../../src/client/camera/ShowroomCamera.js';
-import { spawnHintFor, SHOWROOM_SPOT, TRANSITION } from '../../src/client/camera/showroom.js';
+import { SHOWROOM_SPOT, TRANSITION } from '../../src/client/camera/showroom.js';
 
 // The menu's showroom on the game camera (src/client/camera/ShowroomCamera.ts,
 // docs/ui.md 4.1 and 6) with a scripted clock: which frames it draws (lite
@@ -18,7 +18,6 @@ function setup(overrides: Partial<ShowroomEnv> = {}) {
         carFree: () => !spawned,
         spawned: () => spawned,
         frame: () => null,
-        spawnHint: () => null,
         reducedMotion: () => false,
         lite: false,
         maxFps: 0,
@@ -104,15 +103,27 @@ describe('the way into the game', () => {
         expect(seconds).toBeCloseTo(TRANSITION.rise + TRANSITION.maxHold + TRANSITION.descend, 1);
     });
 
-    it('flies directly to a near spawn, and after the same wait when the spawn never comes', async () => {
-        const near = { x: SHOWROOM_SPOT.x + 100, z: SHOWROOM_SPOT.z };
-        const spawned = setup({ spawnHint: () => near });
-        spawned.spawn();
-        expect(await drive(spawned, 10)).toBeCloseTo(TRANSITION.direct, 1);
-        // No spawn (a race that runs already): the menu must not hang
-        const waiting = setup({ spawnHint: () => near });
-        expect(await drive(waiting, 10)).toBeCloseTo(TRANSITION.rise + TRANSITION.maxHold + TRANSITION.direct, 1);
-        expect(waiting.showroom.busy).toBe(false);
+    it('cranes to a spawn next to the showroom as well: straight up, then straight down', async () => {
+        const scene = setup();
+        scene.spawn();
+        scene.frame();
+        const start = scene.camera.position.clone();
+        scene.chase.position.set(SHOWROOM_SPOT.x + 60, 8, SHOWROOM_SPOT.z);
+        scene.chase.updateMatrixWorld();
+        // Aside from both ends only at the cut, up in the sky: never through what stands between them
+        let highest = 0;
+        let ended = false;
+        void scene.showroom.startTransition(scene.camera).then(() => { ended = true; });
+        for (let i = 0; i < 600 && !ended; i++) {
+            scene.frame();
+            await Promise.resolve();
+            const { x, y, z } = scene.camera.position;
+            highest = Math.max(highest, y);
+            const aside = Math.min(Math.hypot(x - start.x, z - start.z), Math.hypot(x - scene.chase.position.x, z - scene.chase.position.z));
+            expect(aside, `frame ${i}`).toBeLessThan(0.05);
+        }
+        expect(ended).toBe(true);
+        expect(highest).toBeGreaterThan(40);
     });
 
     it('cross-fades from a still with reduced motion, also when the spawn never comes', async () => {
@@ -121,22 +132,5 @@ describe('the way into the game', () => {
         expect(seconds).toBeCloseTo(TRANSITION.rise + TRANSITION.maxHold + TRANSITION.fade, 1);
         // The still is gone with it
         expect(document.querySelector('.showroom-still')).toBeNull();
-    });
-});
-
-describe('the spawn the way into the game may count on', () => {
-    const preview = { x: -700, z: -30 };
-
-    it('is the room\'s preview in a Party or Free Roam room the menu goes on with', () => {
-        expect(spawnHintFor('party', 'party', preview)).toEqual(preview);
-        expect(spawnHintFor('freeroam', 'freeroam', preview)).toEqual(preview);
-    });
-
-    it('is unknown in a race room (its preview is a free-roam spot), on a switch of the room, and before the room', () => {
-        expect(spawnHintFor('race', 'race', preview)).toBeNull();
-        expect(spawnHintFor('timetrial', 'race', preview)).toBeNull();
-        expect(spawnHintFor('party', 'freeroam', preview)).toBeNull();
-        expect(spawnHintFor(null, 'party', preview)).toBeNull();
-        expect(spawnHintFor('party', 'party', null)).toBeNull();
     });
 });

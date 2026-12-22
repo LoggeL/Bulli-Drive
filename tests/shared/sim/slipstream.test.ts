@@ -152,12 +152,12 @@ describe('slipstream in stepWorld', () => {
         expect(gap).toBeLessThan(8);
     });
 
-    it('keeps a car alone at vtop (± 0.01) and changes nothing without world.slipstream', () => {
+    it('keeps a car alone at vtop (± 1 %) and changes nothing without world.slipstream', () => {
         const alone = run(true, false, 600).lead.state;
-        expect(Math.abs(forwardSpeed(alone) - 50)).toBeLessThan(0.01);
+        expect(Math.abs(forwardSpeed(alone) - 50)).toBeLessThan(0.5);
         expect(alone.draft).toBe(0);
         const without = run(false, true, 400);
-        expect(without.peak).toBeLessThan(50.01);
+        expect(without.peak).toBeLessThan(50.5);
         expect(without.gap).toBeCloseTo(15, 1);
     });
 

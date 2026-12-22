@@ -1,10 +1,14 @@
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
+import { promisify } from 'util';
 import zlib from 'zlib';
 import type { NextFunction, Request, Response } from 'express';
 
 // Cache and compression rules for the game's binary assets.
+
+const gzip = promisify<Buffer, zlib.ZlibOptions, Buffer>(zlib.gzip);
+const brotli = promisify<Buffer, zlib.BrotliOptions, Buffer>(zlib.brotliCompress);
 
 /**
  * Models and world textures are requested with their content hash
@@ -30,8 +34,8 @@ export function versionedAssetCache() {
 // GLBs, which meshopt lays out for a general compressor after it: Brotli
 // takes the kit's 2.09 MB down to 0.84 MB, 60 % smaller; the KTX2 textures
 // beside them are compressed already and served as they are). They are
-// compressed once at startup, off the event loop (zlib's thread pool), and
-// served with a content ETag, so a deploy that leaves them unchanged does
+// compressed once at startup, off the event loop (zlib's thread pool) and one
+// after the other (all at once they take over 1 GB), and served with a content ETag, so a deploy that leaves them unchanged does
 // not make every client download them again. Until the compressed copies
 // exist, the raw file goes out.
 
@@ -45,6 +49,17 @@ interface Entry {
 export const HDR_CONTENT_TYPE = 'image/vnd.radiance';
 export const BHF_CONTENT_TYPE = 'application/octet-stream';
 export const GLB_CONTENT_TYPE = 'model/gltf-binary';
+
+let compressing: Promise<void> = Promise.resolve();
+
+// An encoding that fails is not offered; the raw file still is
+async function compress(entry: Entry): Promise<void> {
+    const { raw } = entry;
+    entry.gzip = await gzip(raw, { level: 9 }).catch(() => undefined);
+    entry.br = await brotli(raw, {
+        params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 9, [zlib.constants.BROTLI_PARAM_SIZE_HINT]: raw.length }
+    }).catch(() => undefined);
+}
 
 // Relative paths (with /) of the files under directory with the extension
 function filesUnder(directory: string, extension: string, prefix = ''): string[] {
@@ -70,10 +85,7 @@ export function compressedAssets(directory: string, extension: string, contentTy
         const raw = fs.readFileSync(path.join(directory, name));
         const entry: Entry = { etag: `"${crypto.createHash('sha1').update(raw).digest('hex').slice(0, 20)}"`, raw };
         entries.set(name, entry);
-        zlib.brotliCompress(raw, {
-            params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 9, [zlib.constants.BROTLI_PARAM_SIZE_HINT]: raw.length }
-        }, (error, body) => { if (!error) entry.br = body; });
-        zlib.gzip(raw, { level: 9 }, (error, body) => { if (!error) entry.gzip = body; });
+        compressing = compressing.then(() => compress(entry));
     }
 
     return (request: Request, response: Response, next: NextFunction) => {

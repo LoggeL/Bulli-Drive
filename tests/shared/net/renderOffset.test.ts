@@ -1,26 +1,30 @@
+import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import {
     CONTACT_SMOOTH_MAX_MS, SMOOTH_TAU_MAX_MS, SNAP_DISTANCE
 } from '../../../src/shared/net/constants.js';
-import { createPose, interpolatePose, RenderOffset, type Pose } from '../../../src/shared/net/renderOffset.js';
+import { mulberry32 } from '../../../src/shared/math/rng.js';
+import { attitudeAngle, createPose, interpolatePose, RenderOffset, type Pose } from '../../../src/shared/net/renderOffset.js';
 import { createVehicleState } from '../../../src/shared/sim/types.js';
 
 // The render offset of a correction (8.4): the picture stays where it was
 // and the difference fades out over 100-200 ms, 300 ms at most after a
 // contact; too large a difference jumps.
 
-function pose(x: number, z: number, yaw = 0, y = 0): Pose {
-    return { x, y, z, yaw };
+function pose(x: number, z: number, yaw = 0, y = 0, pitch = 0, roll = 0): Pose {
+    return { x, y, z, yaw, pitch, roll };
 }
+
+const RAD = Math.PI / 180;
 
 describe('RenderOffset', () => {
     it('keeps the shown pose where it was at the moment of the correction', () => {
         const offset = new RenderOffset();
-        const shown = pose(10, 20, 0.3, 1);
-        const after = pose(10.4, 19.7, 0.25, 1.1);
+        const shown = pose(10, 20, 0.3, 1, 0.1, -0.2);
+        const after = pose(10.4, 19.7, 0.25, 1.1, 0.02, 0.05);
         expect(offset.correct(shown, after, false, 0)).toBe(true);
         const again = offset.applyTo({ ...after });
-        for (const key of ['x', 'y', 'z', 'yaw'] as const) expect(again[key]).toBeCloseTo(shown[key], 12);
+        for (const key of ['x', 'y', 'z', 'yaw', 'pitch', 'roll'] as const) expect(again[key]).toBeCloseTo(shown[key], 12);
     });
 
     it('adds up: a second correction starts from what is on screen with the old offset', () => {
@@ -47,11 +51,11 @@ describe('RenderOffset', () => {
         expect(large.x).toBeCloseTo(3 * Math.exp(-10 / 200), 12);
     });
 
-    it('holds a contact offset under a straight ramp down to 0 at 300 ms, in every axis and in yaw', () => {
+    it('holds a contact offset under a straight ramp down to 0 at 300 ms, in every axis and angle', () => {
         const offset = new RenderOffset();
-        // 1.2, 0.8, 1.2 m and -0.4 rad at t = 1000 ms: the ramp starts at
-        // its size (1.876 m) and 0.4 rad
-        offset.correct(pose(1.2, 1.2, -0.4, 0.8), pose(0, 0), true, 1000);
+        // 1.2, 0.8, 1.2 m and -0.4, 0.3, -0.6 rad at t = 1000 ms: the ramp
+        // starts at its size (1.876 m) and at each angle
+        offset.correct(pose(1.2, 1.2, -0.4, 0.8, 0.3, -0.6), pose(0, 0), true, 1000);
         const start = offset.size;
         // A 1 ms frame at 1200 ms: the fade alone keeps 99.5 %, the ramp
         // allows a third (100 ms of 300 left)
@@ -61,6 +65,8 @@ describe('RenderOffset', () => {
         expect(offset.y).toBeCloseTo(0.8 / 3, 9);
         expect(offset.z).toBeCloseTo(1.2 / 3, 9);
         expect(offset.yaw).toBeCloseTo(-0.4 / 3, 9);
+        expect(offset.pitch).toBeCloseTo(0.3 / 3, 9);
+        expect(offset.roll).toBeCloseTo(-0.6 / 3, 9);
     });
 
     it('drops the contact ramp when a correction without contact follows', () => {
@@ -165,15 +171,53 @@ describe('RenderOffset', () => {
         expect(offset.correct(pose(0, 0, Math.PI / 4 + 0.01), pose(0, 0, 0), false, 0)).toBe(false);
         expect(offset.correct(pose(Number.NaN, 0), pose(0, 0), false, 0)).toBe(false);
         expect(offset.correct(pose(0, 0, Math.PI / 4 - 0.01), pose(0, 0, 0), false, 0)).toBe(true);
+        // About any axis
+        expect(offset.correct(pose(0, 0, 0, 0, Math.PI / 4 + 0.01), pose(0, 0), false, 0)).toBe(false);
+        expect(offset.correct(pose(0, 0, 0, 0, 0, -Math.PI / 4 - 0.01), pose(0, 0), false, 0)).toBe(false);
+        expect(offset.correct(pose(0, 0), pose(0, 0, 0, 0, NaN), false, 0)).toBe(false);
+        expect(offset.correct(pose(0, 0, 0, 0, 0.7, 0.7), pose(0, 0), false, 0)).toBe(true);
         offset.clear();
         expect(offset.correct(pose(3.99, 0), pose(0, 0), false, 0)).toBe(true);
         expect(offset.size).toBeCloseTo(3.99, 12);
+    });
+
+    it('smooths only the place when the car went over its nose, where the angles jump by half a turn', () => {
+        const offset = new RenderOffset();
+        // Nose down 88° and, 5° further, 87° on the other side: the same turn
+        const before = pose(0, 0, 0.2, 0, 88 * RAD, 0.1), after = pose(0.5, 0, 0.2 - Math.PI, 0, 87 * RAD, 0.1 - Math.PI);
+        expect(offset.correct(before, after, false, 0)).toBe(true);
+        expect(offset).toMatchObject({ x: -0.5, yaw: 0, pitch: 0, roll: 0 });
+        // Turned by half a turn for real
+        expect(offset.correct(before, { ...after, pitch: 0, roll: 0.1 }, false, 0)).toBe(false);
     });
 
     it('takes yaw the short way across ±π', () => {
         const offset = new RenderOffset();
         expect(offset.correct(pose(0, 0, Math.PI - 0.05), pose(0, 0, -Math.PI + 0.05), false, 0)).toBe(true);
         expect(offset.yaw).toBeCloseTo(-0.1, 12);
+        // The roll too: a car on its roof, corrected by 0.1 rad
+        expect(offset.correct(pose(0, 0, 0, 0, 0, Math.PI - 0.05), pose(0, 0, 0, 0, 0, -Math.PI + 0.05), false, 0)).toBe(true);
+        expect(offset.roll).toBeCloseTo(-0.1, 12);
+    });
+
+    it('stays while only the tilt is off, and fades it', () => {
+        const offset = new RenderOffset();
+        offset.correct(pose(0, 0, 0, 0, 0.2), pose(0, 0), false, 0);
+        expect(offset.active).toBe(true);
+        offset.decay(100, 0);
+        expect(offset.pitch).toBeCloseTo(0.2 * Math.exp(-1), 12);
+    });
+});
+
+describe('attitudeAngle', () => {
+    it('is the angle of the shortest turn, as three.js has it for the order YXZ', () => {
+        const random = mulberry32(5);
+        const angle = () => (random() * 2 - 1) * Math.PI;
+        for (let i = 0; i < 200; i++) {
+            const a = pose(0, 0, angle(), 0, angle(), angle()), b = pose(0, 0, angle(), 0, angle(), angle());
+            const q = (p: Pose) => new THREE.Quaternion().setFromEuler(new THREE.Euler(p.pitch, p.yaw, p.roll, 'YXZ'));
+            expect(attitudeAngle(a, b)).toBeCloseTo(q(a).angleTo(q(b)), 6);
+        }
     });
 });
 
@@ -187,7 +231,24 @@ describe('interpolatePose', () => {
         expect(out.y).toBe(2);
         expect(out.z).toBe(3);
         expect(interpolatePose(a, b, 0.25, createPose()).y).toBe(1.5);
-        expect(createPose()).toEqual({ x: 0, y: 0, z: 0, yaw: 0 });
+        expect(createPose()).toEqual({ x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0 });
         expect(Math.abs(Math.abs(out.yaw) - Math.PI)).toBeLessThan(1e-12);
+    });
+
+    it('blends the tilt, the roll the short way', () => {
+        const a = createVehicleState(), b = createVehicleState();
+        a.pitch = -0.1; b.pitch = 0.3; a.roll = Math.PI - 0.1; b.roll = -Math.PI + 0.1;
+        const out = interpolatePose(a, b, 0.5, createPose());
+        expect(out.pitch).toBeCloseTo(0.1, 12);
+        expect(Math.abs(Math.abs(out.roll) - Math.PI)).toBeLessThan(1e-12);
+    });
+
+    it('shows the new attitude at once when the car tumbles over its nose', () => {
+        // Yaw and roll jump by half a turn there, the car itself does not
+        const a = createVehicleState(), b = createVehicleState();
+        a.pitch = b.pitch = 1.5;
+        a.yaw = 0.2; b.yaw = 0.2 + Math.PI; b.roll = Math.PI;
+        const out = interpolatePose(a, b, 0.25, createPose());
+        expect([out.yaw, out.pitch, out.roll]).toEqual([b.yaw, 1.5, Math.PI]);
     });
 });

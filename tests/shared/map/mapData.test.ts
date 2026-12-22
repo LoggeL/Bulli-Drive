@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { mapFor } from '../../../src/server/maps.js';
-import { LOT_MAX_RELIEF, LOT_RULES, LOT_SNAP, pieceFoundation, placeBuildings, type BuildingLot } from '../../../src/shared/map/buildings.js';
+import { LOT_MAX_RELIEF, LOT_RULES, LOT_SNAP, NO_LOTS_TAG, pieceFoundation, placeBuildings, type BuildingLot } from '../../../src/shared/map/buildings.js';
 import { pointInPolygon, polylineDistance, type Vec2 } from '../../../src/shared/map/geometry.js';
-import { heightAt, zoneAt } from '../../../src/shared/map/heightfield.js';
+import { heightAt, surfaceAt, zoneAt } from '../../../src/shared/map/heightfield.js';
 import {
-    arenaFence, boundaryFence, CONTAINER_TOP, createMapData, FENCE_PIECE, FOUNTAIN_RADIUS, FOUNTAIN_TOP, heightfieldHash,
-    JUMP_LANDING, JUMP_RUNUP, JUMP_SIDE, LANDMARK_PIECES, roadResetPose, zoneFence
+    areaBlock, arenaFence, boundaryFence, CONTAINER_TOP, createMapData, FENCE_PIECE, FOUNTAIN_RADIUS, FOUNTAIN_TOP, heightfieldHash,
+    JUMP_LANDING, JUMP_RUNUP, JUMP_SIDE, LANDMARK_PIECES, roadResetPose, roadUnder, zoneFence
 } from '../../../src/shared/map/mapData.js';
 import { atRockFoot, BOULDER_MAX_GRADE, groundGrade, MOLE_FLANK, placePlants, PLANT_COLLIDERS, PLANT_MAX_GRADE, plantFits, TALUS_MIN_HEIGHT } from '../../../src/shared/map/plants.js';
 import { networkRailColliders, type SegmentCollider } from '../../../src/shared/map/rails.js';
@@ -147,6 +147,15 @@ describe('placeBuildings', () => {
         expect(placeBuildings({ net, hf, areas: [], reserved })).toEqual([]);
     });
 
+    it('puts no buildings along a paved edge tagged noLots', () => {
+        const tagged = (tags: string[]) => placeBuildings({
+            net: buildRoadNetwork(network([node('w', -90, 0), node('e', 90, 0)], [edge('main', 'w', 'e', [], { tags })])),
+            hf: makeHeightfield(() => 1), areas: [], reserved: []
+        });
+        expect(tagged(['pch']).length).toBeGreaterThan(10);
+        expect(tagged(['pch', NO_LOTS_TAG])).toEqual([]);
+    });
+
     it('drops a lot on ground that differs by more than 2.5 m under it, or in the water, or in an area', () => {
         const net = straightRoad();
         // A 3 m step 15 m north of the road: every northern house straddles it
@@ -199,6 +208,17 @@ describe('plantFits', () => {
         expect(plantFits(ctx, 0, 70, r, true)).toBe(false);
         expect(plantFits(ctx, 97, -30, r, true)).toBe(false);
     });
+
+    it('keeps off worked ground beyond the roads: concrete banks, asphalt and open gravel', () => {
+        const on = (surface: number) => plantFits({ ...ctx, hf: makeHeightfield(() => 1, () => ZONE.wild, () => surface) }, -30, 40, r, true);
+        for (const surface of [SURFACE.concrete, SURFACE.asphalt, SURFACE.gravel]) expect(on(surface), `surface ${surface}`).toBe(false);
+        for (const surface of [SURFACE.grass, SURFACE.dirt, SURFACE.rock]) expect(on(surface), `surface ${surface}`).toBe(true);
+    });
+
+    it('lets a street palm stand in a paved sidewalk', () => {
+        const hf = makeHeightfield(() => 1, () => ZONE.downtown, () => SURFACE.asphalt);
+        expect(plantFits({ ...ctx, hf }, 0, 6.2, PLANT_COLLIDERS.palm.r, false)).toBe(true);
+    });
 });
 
 describe('plantFits on slopes', () => {
@@ -241,6 +261,14 @@ describe('talus at the foot of a rock face', () => {
         expect(atRockFoot(hf, -6, 30)).toBe(false);
         expect(atRockFoot(hf, -11, 30)).toBe(false);
         expect(atRockFoot(hf, 20, 30)).toBe(false);
+    });
+
+    it('scatters none on open gravel (a quarry\'s floor)', () => {
+        const gravel = makeHeightfield(height, () => ZONE.downtown, x => (x >= 0 && x < 8 ? SURFACE.rock : SURFACE.gravel));
+        const plants = placePlants({ ...ctx(), hf: gravel });
+        // Only what stands on the outermost metre of the rock itself is left
+        expect(plants.filter(p => surfaceAt(gravel, p.x, p.z) === SURFACE.gravel)).toEqual([]);
+        expect(plants.length).toBeLessThan(placePlants(ctx()).length / 2);
     });
 
     it('scatters rocks and boulders along the foot only, clear of each other and of the road', () => {
@@ -372,6 +400,14 @@ describe('arenaFence', () => {
     });
 });
 
+describe('areaBlock', () => {
+    it('fills a solid area from the ground up to its height', () => {
+        // Corners a, b, c, d: a-b 50 m along (0.6, 0.8), a-d 10 m along (-0.8, 0.6), middle (11, 23)
+        const block = areaBlock({ polygon: [[0, 0], [30, 40], [22, 46], [-8, 6]], y: 3 }, (x, z) => (x === 11 && z === 23 ? 1.25 : NaN));
+        expect(block).toEqual({ kind: 'obox', x: 11, z: 23, hw: 25, hd: 5, ux: -0.8, uz: 0.6, top: 1.75 });
+    });
+});
+
 describe('zoneFence', () => {
     it('runs round the rectangle and leaves out the stretches inside a wall, to the metre', () => {
         const none = new BoxIndex();
@@ -483,6 +519,47 @@ describe('roadResetPose', () => {
         expect(car.yaw).toBeCloseTo(0, 9);
     });
 
+    it('takes a car back onto the road it drove on last, up to 100 m away, also past a nearer one', () => {
+        const under = roadUnder(net);
+        const index = (id: string) => net.edgeById.get(id)!.index;
+        // On the north-south road at x = -70, then down beside the east-west
+        // one, 8 m from it
+        const last = under(-72, 60, -1);
+        expect(last).toBe(index('ns'));
+        // 90 m from it: down a mountainside
+        for (const x of [-50, 17]) {
+            const car = pose(x, 8, 0.3);
+            expect(reset(car, last)).toBe(true);
+            expect([car.x, car.z]).toEqual([expect.closeTo(-72.5, 6), expect.closeTo(30, 6)]);
+        }
+        // Without a last road, or 101 m from it, the nearest
+        for (const [x, road] of [[-50, -1], [-50, -2], [-70 + 101, last]]) {
+            const other = pose(x, 8, Math.PI / 2);
+            expect(reset(other, road)).toBe(true);
+            expect([other.x, other.z]).toEqual([expect.closeTo(x, 6), expect.closeTo(2.5, 6)]);
+        }
+    });
+
+    it('keeps the road a car is on over a crossing, and takes the next one beside it', () => {
+        // Two roads across each other at (0, 0) without a junction (a bridge)
+        const cross = buildRoadNetwork(network([node('w', -90, 0), node('e', 90, 0), node('n', 0, -90), node('s', 0, 90)],
+            [edge('main', 'w', 'e'), edge('over', 'n', 's')]));
+        const under = roadUnder(cross);
+        const main = cross.edgeById.get('main')!.index, over = cross.edgeById.get('over')!.index;
+        expect(under(1, 4, -1)).toBe(over);
+        expect(under(1, 4, main)).toBe(main);
+        expect(under(1, 4, over)).toBe(over);
+        // Beside both roads, and on the other one alone
+        expect(under(20, 20, main)).toBe(-1);
+        expect(under(1, 20, main)).toBe(over);
+        // Beside a road of 6 m, where the other one of 10 m would still be
+        const lane = roadUnder(buildRoadNetwork(network([node('w', -90, 0), node('e', 90, 0), node('n', 0, 40), node('s', 0, 90)],
+            [edge('wide', 'w', 'e'), edge('narrow', 'n', 's', [], { overrides: { width: 6 } })])));
+        expect(lane(2.9, 60, -1)).toBeGreaterThanOrEqual(0);
+        expect(lane(3.3, 60, -1)).toBe(-1);
+        expect(lane(60, 4.9, -1)).toBeGreaterThanOrEqual(0);
+    });
+
     it('leaves a car on an area where it is', () => {
         const car = pose(50, 40, 1);
         expect(reset(car)).toBe(false);
@@ -588,6 +665,20 @@ describe('systemic placement rules: building relief/seat/biome, multi-gate arena
         expect(placeBuildings({ net, hf: indHf, areas: [], reserved: [], biome: 'coastal' }).length).toBeGreaterThan(0);
         expect(placeBuildings({ net, hf: indHf, areas: [], reserved: [], biome: 'alpine' })).toEqual([]);
         expect(placeBuildings({ net, hf: indHf, areas: [], reserved: [], biome: 'quarry' })).toEqual([]);
+    });
+
+    it('lines residential roads in the Alps with chalets, under snow from 35 m up', () => {
+        // The road climbs along +x from 10 m to 60 m: 35 m at x = 0
+        const net = buildRoadNetwork(network([node('a', -200, 0), node('b', 200, 0)], [edge('ab', 'a', 'b')]));
+        const hf = makeHeightfield(x => 35 + x / 8, () => ZONE.residential);
+        const pieces = (biome: 'alpine' | 'coastal', keep: (lot: BuildingLot) => boolean) =>
+            new Set(placeBuildings({ net, hf, areas: [], reserved: [], biome }).filter(keep).map(lot => lot.piece));
+        // The rule reads the road's height 4 m into the lot, a lot's centre lies up to 7.5 m from its start
+        expect([...pieces('alpine', lot => lot.x > 12)].sort()).toEqual(['alpine_w10_f2_snow', 'alpine_w12_f2_snow']);
+        const valley = [...pieces('alpine', lot => lot.x < -12)];
+        expect(valley.length).toBeGreaterThan(2);
+        for (const piece of valley) expect(piece).toMatch(/^alpine_w\d+_f2_(a|b|farm)$/);
+        for (const piece of pieces('coastal', () => true)) expect(piece).toMatch(/^spanish_/);
     });
 
     it('cuts open gates in arenaFence at every area.connects road node and closes them all in Party mode', () => {
@@ -819,17 +910,20 @@ describe('Bulli Bay', () => {
     });
 
     it('keeps a 30 m run-up behind and the landing zone beyond every jump free of buildings and plants', () => {
-        // 60 m of landing since GRAVITY 15 (45 m before, docs/phase-1a-design.md 27)
-        expect(JUMP_LANDING).toBe(60);
+        // 85 m of landing since the sim falls with 9.81 (60 m with 15): off
+        // the Dune Leap a car at 130 km/h flies 78 m, and 5 m more are its length
+        expect(JUMP_LANDING).toBe(85);
         expect(JUMP_RUNUP).toBe(30);
         expect(JUMP_SIDE).toBe(4);
         for (const ramp of map.ramps) {
-            // From 30 m behind the ramp's rear edge to 60 m beyond its front
-            // edge, 4 m to each side: centred 15 m ahead, 45 m either way
+            // From 30 m behind the ramp's rear edge to 85 m beyond its front
+            // edge (155 m at the canal-leap, whose cars come down fast), 4 m to
+            // each side: centred 27.5 m (62.5 m) ahead, 57.5 m (92.5 m) either way
             const fx = Math.sin(ramp.yaw), fz = Math.cos(ramp.yaw);
+            const [ahead, half] = ramp.id === 'canal-leap' ? [62.5, 92.5] : [27.5, 57.5];
             const zone = {
-                x: ramp.x + fx * 15, z: ramp.z + fz * 15,
-                hw: ramp.width / 2 + 4, hd: ramp.length / 2 + 45, ux: fx, uz: fz
+                x: ramp.x + fx * ahead, z: ramp.z + fz * ahead,
+                hw: ramp.width / 2 + 4, hd: ramp.length / 2 + half, ux: fx, uz: fz
             };
             for (const plant of map.plants) expect(boxContains(zone, plant.x, plant.z), `${plant.kind} at ${plant.x}, ${plant.z} on ${ramp.id}`).toBe(false);
             for (const lot of map.buildings) expect(boxesOverlap(zone, placementBox(lot)), `${lot.edge} on ${ramp.id}`).toBe(false);

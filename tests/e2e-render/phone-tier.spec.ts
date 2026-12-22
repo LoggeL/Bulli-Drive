@@ -42,7 +42,10 @@ function settled(page: Page): Promise<WorldInfo> {
 // both sides, palms, the town beyond), the harbour's Harbor Boulevard with
 // its halls, a hairpin of the Ridge Road with the hills round it
 const MAIN_STREET = { x: -446, z: -20, yaw: Math.PI / 2 };
-const VIEWS = [MAIN_STREET, { x: -250, z: 298, yaw: 1.546 }, { x: 471.3, z: -390.1, yaw: -3.133 }];
+// The pier's end of Main Street: the whole street in view, the most triangles
+// of the views along the town's roads
+const PIER_END = { x: -515, z: -20, yaw: Math.PI / 2 };
+const VIEWS = [MAIN_STREET, PIER_END, { x: -250, z: 298, yaw: 1.546 }, { x: 471.3, z: -390.1, yaw: -3.133 }];
 const ground = (() => {
     const hf = mapFor().hf;
     return (x: number, z: number) => heightAt(hf, x, z);
@@ -114,17 +117,18 @@ test('the phone tier stays within 150 draw calls and 500 k triangles including s
 
 // A page whose assets do not arrive (CDN, network, transcoder all end up
 // here) must still be playable: without the car models the procedural car
-// drives, without the KTX2 world textures the world keeps its placeholders.
+// drives, without the world textures (KTX2, and the WebP pictures of
+// tools/textures/landscape.py) the world keeps its placeholders.
 // The fallbacks themselves are unit-tested (tests/client/modelCache.test.ts,
 // worldTextures.test.ts).
-test('without its car models and KTX2 textures the game joins with the procedural car, the world plainly shaded, not black', async ({ openPlayer }) => {
+test('without its car models and world textures the game joins with the procedural car, the world plainly shaded, not black', async ({ openPlayer }) => {
     const player = await openPlayer('no-assets', {
-        allowedProblems: /\/models\/manifest\.json|\.ktx2|Failed to load resource|net::ERR_FAILED/
+        allowedProblems: /\/models\/manifest\.json|\/textures\/.*\.(ktx2|webp)|Failed to load resource|net::ERR_FAILED/
     });
     const { page } = player;
     await page.route('**/models/manifest.json', route => route.fulfill({ status: 404, body: 'gone' }));
-    await page.route(/\/textures\/.*\.ktx2/, route => route.abort());
-    await joinGame(player, 'E2E No Assets', '&tier=low');
+    await page.route(/\/textures\/.*\.(ktx2|webp)/, route => route.abort());
+    await joinGame(player, 'E2E No Assets', '&tier=low', 'party');
 
     // The procedural car
     const models = await debugCall<BulliDebugSnapshot['models']>(page, 'modelsSettled');

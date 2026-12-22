@@ -366,13 +366,14 @@ function cellRange(index: SampleIndex, x: number, z: number, radius: number, out
 /**
  * Nearest point on any road's centre line within maxDistance, or null.
  * Ties go to the lower edge index, then the lower station. Writes into
- * `out` when given (no allocation), else returns a new hit.
+ * `out` when given (no allocation), else returns a new hit. With `only`,
+ * the index of an edge, it looks at that road alone.
  *
- * Not for the sim tick: a search over the index costs a few microseconds.
+ * Not for every sim tick: a search over the index costs a few microseconds.
  * Use it for resets, the minimap and tools; the tick reads surfaceAt,
  * heightAt and waterDepth from the heightfield (design 8.3).
  */
-export function nearestRoad(net: RoadNetwork, x: number, z: number, maxDistance = 50, out?: RoadHit): RoadHit | null {
+export function nearestRoad(net: RoadNetwork, x: number, z: number, maxDistance = 50, out?: RoadHit, only = -1): RoadHit | null {
     const index = net.index;
     const range = scratchRange;
     const probe = scratchProjection;
@@ -383,6 +384,7 @@ export function nearestRoad(net: RoadNetwork, x: number, z: number, maxDistance 
         for (let cx = range[0]; cx <= range[1]; cx++) {
             const cell = cz * index.cols + cx;
             for (let slot = index.cellStart[cell]; slot < index.cellStart[cell + 1]; slot++) {
+                if (only >= 0 && index.edgeOf[slot] !== only) continue;
                 const edge = net.edges[index.edgeOf[slot]];
                 const k = index.sampleOf[slot];
                 if (k + 1 >= edge.samples.length) continue;

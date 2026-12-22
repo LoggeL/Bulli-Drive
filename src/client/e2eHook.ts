@@ -1,17 +1,21 @@
 import * as THREE from 'three';
 import { state } from './state.js';
-import { focusLightingOn, lightingTier, whenSkyReady } from './render/lighting.js';
+import { focusLightingOn, lightingTier, setTimeOfDay, timeOfDay, whenSkyReady } from './render/lighting.js';
 import { textureStats, whenWorldTexturesLoaded } from './world/textures.js';
 import { frameStats } from './render/frameStats.js';
 import { models } from './assets/gameModels.js';
 import { groundHeight } from './world/ground.js';
-import { kitStatus, mapDetail, mapScene } from './world/mapScene.js';
+import { kitStatus, mapDetail, mapScene, updateMapScene } from './world/mapScene.js';
 import { palmStats, setPalmImpostorDistance, updatePalms, whenPalmImpostorsReady } from './world/palms.js';
 import { getKTX2Loader } from './assets/gltfLoader.js';
 import type { ModelCacheSnapshot } from './assets/ModelCache.js';
 import { CarModel, liveCarModels, refreshCarLods, type CarType } from './vehicle/CarModel.js';
+import { CarPose } from './vehicle/carPose.js';
+import { currentSimWorld } from './vehicle/simWorldClient.js';
+import { createVehicleParams } from '../shared/sim/vehicleClasses.js';
 import { gameHooks } from './game/hooks.js';
 import type { LocalVehicle } from './vehicle/LocalVehicle.js';
+import { matchWheels } from '../shared/sim/drivetrain.js';
 import type { VehicleInput } from '../shared/sim/types.js';
 import type { RoomInfo } from '../shared/protocol.js';
 import type { ColliderInput } from '../shared/world/colliders.js';
@@ -59,14 +63,20 @@ export interface V2Snapshot {
     yawRate: number;
     steerAngle: number;
     grounded: boolean;
-    // Suspension: body above its rest position over the wheels (m)
+    // Attitude (rad, + = nose down / left side up) and the drivetrain
+    pitch: number;
+    roll: number;
+    rpm: number;
+    gear: number;
+    skid: number;
+    // Mean suspension travel of the wheels (m, + = compressed)
     susp: number;
     // Flights off the ground (LocalVehicle): how many ended, the last
     // one's ticks in the air, highest point over the ground (m) and
     // landing impact (m/s)
     flights: { count: number; last: { ticks: number; height: number; landing: number } };
-    // The body as drawn (vehicle/bodyMotion.ts): height over the ground
-    // (m), its pitch in the world (rad, + = nose down) and the wheels' height
+    // The car as drawn (vehicle/carPose.ts): its pose point over the
+    // ground (m), its pitch (rad, + = nose down) and the wheels' height
     body: { y: number; pitch: number; airHeight: number };
     boostMeter: number;
     boosting: boolean;
@@ -227,11 +237,14 @@ function spawnModel(id: string, lod: number, x: number, z: number, yaw = 0): boo
 }
 
 // Game car models (CarModel, like a remote player's car) placed for the
-// showroom screenshots; brake/steer hold their drive look every frame
+// showroom screenshots; brake/steer hold their drive look every frame,
+// pitch/roll/lift (rad, rad, m) an attitude over the ground, its wheels
+// probed like a remote car's
 interface SpawnedCar {
     model: CarModel;
     brake: boolean;
     steer: number;
+    pose: CarPose | null;
 }
 const spawnedCars: SpawnedCar[] = [];
 let spawnedCarsHooked = false;
@@ -240,6 +253,9 @@ export interface SpawnCarOptions {
     brake?: boolean;
     steer?: number;
     surfboard?: boolean;
+    pitch?: number;
+    roll?: number;
+    lift?: number;
 }
 
 function spawnCar(carType: CarType, color: number, x: number, z: number, yaw = 0, options: SpawnCarOptions = {}): CarInfo | null {
@@ -249,12 +265,25 @@ function spawnCar(carType: CarType, color: number, x: number, z: number, yaw = 0
     model.group.rotation.y = yaw;
     model.gltf?.setSurfboard(options.surfboard ?? false);
     state.scene.add(model.group);
-    spawnedCars.push({ model, brake: options.brake ?? false, steer: options.steer ?? 0 });
+    let pose: CarPose | null = null;
+    if (options.pitch !== undefined || options.roll !== undefined || options.lift !== undefined) {
+        const params = createVehicleParams(carType);
+        pose = new CarPose(carType, params);
+        pose.fromPose({
+            x, y: groundHeight(x, z) + (options.lift ?? 0), z, yaw, pitch: options.pitch ?? 0, roll: options.roll ?? 0, scale: 1
+        });
+        pose.probe(params, currentSimWorld());
+        pose.steer = options.steer ?? 0;
+    }
+    spawnedCars.push({ model, brake: options.brake ?? false, steer: options.steer ?? 0, pose });
     gameHooks.extraModels.push(model);
     if (!spawnedCarsHooked) {
         spawnedCarsHooked = true;
         gameHooks.frame.push(() => {
-            for (const car of spawnedCars) car.model.setDriveState(0, car.steer, car.brake);
+            for (const car of spawnedCars) {
+                if (car.pose) car.model.setPose(car.pose);
+                car.model.setDriveState(0, car.steer, car.brake);
+            }
         });
     }
     return carInfo(model);
@@ -367,12 +396,17 @@ function v2Snapshot(vehicle: LocalVehicle | undefined): V2Snapshot | null {
         yawRate: s.yawRate,
         steerAngle: s.steerAngle,
         grounded: s.grounded,
-        susp: s.susp,
+        pitch: s.pitch,
+        roll: s.roll,
+        rpm: s.rpm,
+        gear: s.gear,
+        skid: s.skid,
+        susp: vehicle.car.wheels.reduce((sum, wheel) => sum + wheel.travel, 0) / vehicle.car.wheels.length,
         flights: { count: vehicle.flights, last: { ...vehicle.lastFlight } },
         body: {
-            y: vehicle.body.bodyY,
-            pitch: vehicle.body.groundPitch + vehicle.body.bodyPitch,
-            airHeight: vehicle.body.airHeight
+            y: vehicle.look.position.y - vehicle.look.ground,
+            pitch: vehicle.look.pitch,
+            airHeight: vehicle.look.airHeight
         },
         boostMeter: s.boostMeter,
         boosting: s.boosting,
@@ -479,6 +513,7 @@ function patchRenderForCameraOverride(): void {
     renderPatched = true;
     const renderer = state.renderer;
     const render = renderer.render.bind(renderer);
+    let gameDrawn = false;
     renderer.render = (scene, camera) => {
         const pose = cameraOverride;
         if (pose && camera === state.camera) {
@@ -498,11 +533,18 @@ function patchRenderForCameraOverride(): void {
             focusLightingOn(state.camera, _overrideFocus.set(...pose.lookAt));
             // Palm LOD (near geometry or impostor) for the fixed view as well
             updatePalms(state.camera);
+            // Trees, ground cover, kit and terrain cells as well
+            updateMapScene(state.camera);
             // Car LODs too
             refreshCarLods(state.camera);
         }
         render(scene, camera);
-        if (meanColorWaiters.length && camera === state.camera && renderer.getRenderTarget() === null) {
+        // With post-processing the scene goes into a target and the last pass
+        // onto the canvas (render/post/pipeline.ts)
+        if (camera === state.camera) gameDrawn = true;
+        if (gameDrawn && renderer.getRenderTarget() === null) gameDrawn = false;
+        else return;
+        if (meanColorWaiters.length) {
             const rgb = drawnMeanColor(renderer);
             for (const resolve of meanColorWaiters.splice(0)) resolve(rgb);
         }
@@ -680,6 +722,9 @@ export function installE2EHook(): void {
             }
             return models.snapshot();
         },
+        // The extension points of the sandbox, e.g. to stand in chassis
+        // values for a close-up (scripts/carview.ts)
+        hooks: gameHooks,
         modelInfo,
         loadTextureProbe,
         worldInfo,
@@ -691,6 +736,9 @@ export function installE2EHook(): void {
             await whenPalmImpostorsReady();
             return worldInfo();
         },
+        // Holds the time of day (0..24, shared/map/daylight.ts); null: the room's
+        setTimeOfDay,
+        timeOfDay,
         // Palms farther than `meters` from the camera become impostors (null:
         // the tier's distance), to look at the impostors up close
         setPalmImpostorDistance(meters: number | null): void {
@@ -769,10 +817,11 @@ export function installE2EHook(): void {
             car.speed = 0;
             // v2 physics: the sim car is the source of the pose
             car.vehicle?.place(x, z, angle);
-            const s = car.vehicle?.car.state;
-            if (s) {
-                s.vx = Math.sin(angle) * speed;
-                s.vz = Math.cos(angle) * speed;
+            const sim = car.vehicle?.car;
+            if (sim) {
+                sim.state.vx = Math.sin(angle) * speed;
+                sim.state.vz = Math.cos(angle) * speed;
+                matchWheels(sim.state, sim.params);
             }
         },
         // Closes the socket as if the connection broke: the client

@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
+import type { DiscoveriesFile } from '../../../src/shared/map/discoverySchema.js';
 import { quantizeHeight, zoneCols, zoneRows, type GridSpec, type Heightfield } from '../../../src/shared/map/heightfield.js';
 import type { MapFile, PoisFile, TrackRoute, ZonesFile } from '../../../src/shared/map/mapFiles.js';
 import { buildRoadNetwork, type RoadNetwork } from '../../../src/shared/map/roadNetwork.js';
 import type { RoadArea, RoadNetworkFile } from '../../../src/shared/map/roadSchema.js';
 import {
-    boxDistance, checkAreaRails, checkBoundary, checkConnectivity, checkCrossings, checkCurves, checkGrades, checkPois,
+    boxDistance, checkAreaRails, checkBoundary, checkConnectivity, checkCrossings, checkCurves, checkGrades, checkPois, checkPropsOffRoads,
     checkRails, checkRamp, checkTerrainMesh, checkTrack, checkZones, rampFlight, rampLip, routeFlow, segmentSegmentDistance,
     terrainMeshStats, validateMap, type Finding
 } from '../../../tools/map/validateMap.js';
@@ -358,22 +359,22 @@ describe('ramps: lip, flight, axis', () => {
         expect(rampLip(across, ramp)).toBeCloseTo(0.8, 9);
     });
 
-    it('estimates the flight from the ramp slope, the lip and the sim\'s GRAVITY = 15', () => {
+    it('estimates the flight from the ramp slope, the lip and the sim\'s GRAVITY = 9.81', () => {
         // h / L = 0.2 at 20 m/s: vy = 20 · 0.2 / √1.04 = 3.922, vh = 19.61;
-        // falls 2 m: t = (3.922 + √(3.922² + 2 · 15 · 2)) / 15 = 0.8403 s
+        // falls 2 m: t = (3.922 + √(3.922² + 2 · 9.81 · 2)) / 9.81 = 1.1532 s
         const flight = rampFlight({ ...ramp, height: 2 }, 2, 20);
-        expect(flight.time).toBeCloseTo(0.8403, 3);
-        expect(flight.distance).toBeCloseTo(16.48, 1);
+        expect(flight.time).toBeCloseTo(1.1532, 3);
+        expect(flight.distance).toBeCloseTo(22.61, 1);
     });
 
     it('follows the flight over the real ground: farther where it falls away, shorter where it rises', () => {
         // The ramp from z = -6 to 6, 2.4 m high (h / L = 0.2), level ground
         // up to its front edge, then 20 % down (or up) along +z. At 20 m/s
         // (vy 3.922, vh 19.61) from 2.4 m above the edge: over the fall the
-        // gap closes as 2.4 + 3.922 t − 7.5 t² = −0.2 · 19.61 t, t = (7.845
-        // + √(7.845² + 72)) / 15 = 1.293 s, 25.4 m; over the rise 2.4 +
-        // 3.922 t − 7.5 t² = 3.922 t, t = √(2.4 / 7.5) = 0.566 s, 11.1 m.
-        // Level: t = (3.922 + √(3.922² + 72)) / 15 = 0.885 s, 17.3 m.
+        // gap closes as 2.4 + 3.922 t − 4.905 t² = −0.2 · 19.61 t, t = (7.845
+        // + √(7.845² + 47.09)) / 9.81 = 1.862 s, 36.5 m; over the rise 2.4 +
+        // 3.922 t − 4.905 t² = 3.922 t, t = √(2.4 / 4.905) = 0.700 s, 13.7 m.
+        // Level: t = (3.922 + √(3.922² + 47.09)) / 9.81 = 1.205 s, 23.6 m.
         // The path is checked every 1/120 s, so it lands up to 1/120 s late.
         const tall = { ...ramp, length: 12, height: 2.4 };
         const falling = field((_, z) => 5 - 0.2 * Math.max(0, z - 6));
@@ -384,9 +385,9 @@ describe('ramps: lip, flight, axis', () => {
             expect(flight.distance).toBeCloseTo(19.61 * flight.time, 2);
         };
         expect(rampLip(falling, tall)).toBeCloseTo(2.4, 9);
-        expectFlight(rampFlight(tall, 2.4, 20, falling), 1.2934);
-        expectFlight(rampFlight(tall, 2.4, 20, rising), 0.5657);
-        expectFlight(rampFlight(tall, 2.4, 20, field(() => 5)), 0.8847);
+        expectFlight(rampFlight(tall, 2.4, 20, falling), 1.8621);
+        expectFlight(rampFlight(tall, 2.4, 20, rising), 0.6995);
+        expectFlight(rampFlight(tall, 2.4, 20, field(() => 5)), 1.2055);
     });
 
     it('reports a lip under 0.6 m and a ramp off the axes; 1.5708 counts as π/2', () => {
@@ -424,6 +425,41 @@ describe('checkTerrainMesh', () => {
         // Water and rock cells do not count
         expect(checkTerrainMesh(saddle(1, 9))).toEqual([]);
         expect(checkTerrainMesh(saddle(1, 8))).toEqual([]);
+    });
+
+    it('passes over the cells under a solid area, not those under an open one', () => {
+        // The saddle on asphalt everywhere, all of it under one area
+        const over = (solid: boolean) => buildRoadNetwork(network([node('a', 0, 0), node('b', 40, 0)], [edge('ab', 'a', 'b')], {
+            areas: [{ id: 'deck', polygon: [[-5000, -5000], [5000, -5000], [5000, 5000], [-5000, 5000]], y: 12, surface: 'concrete', curb: false, walls: true, solid, connects: [] }]
+        }));
+        expect(checkTerrainMesh(saddle(1, 0), over(true))).toEqual([]);
+        expect(checkTerrainMesh(saddle(1, 0), over(false))).toHaveLength(2);
+    });
+});
+
+describe('checkPropsOffRoads', () => {
+    // A straight road along x, 10 m wide (PROFILE)
+    const net = buildRoadNetwork(network([node('a', -50, 0), node('b', 50, 0)], [edge('ab', 'a', 'b')]));
+    const file = (part: Partial<DiscoveriesFile>): DiscoveriesFile =>
+        ({ format: 'bulli-discoveries', version: 1, mapId: 'test', discoveries: [], heroProps: [], billboards: [], boostPads: [], ...part });
+    const leg = (dx: number) => ({ kind: 'obox' as const, dx, dz: 0, hw: 1, hd: 1, top: 'infinity' as const });
+
+    it('lets an arch span the road and names the one whose legs stand on it', () => {
+        // Legs across the road (yaw 90 degrees: local x along -z), inner faces 5.2 and 4.4 m from its middle
+        const arch = (dx: number) => file({ heroProps: [{ id: 'arch', model: 'lmf_forge_arch', x: 0, z: 0, yaw: Math.PI / 2, colliders: [leg(-dx), leg(dx)] }] });
+        expect(net.edges[0].halfWidth).toBe(5);
+        expect(checkPropsOffRoads(net, arch(6.2))).toEqual([]);
+        expect(messages(checkPropsOffRoads(net, arch(5.4)))).toEqual(['heroProp arch stands 0.6 m into the drivable width of ab']);
+    });
+
+    it('measures round props and the posts of a billboard', () => {
+        const round = (z: number) => file({ heroProps: [{ id: 'pillar', model: 'lmf_forge_arch', x: 0, z, yaw: 0, collider: { kind: 'circle', r: 2, top: 'infinity' } }] });
+        expect(checkPropsOffRoads(net, round(7.1))).toEqual([]);
+        expect(messages(checkPropsOffRoads(net, round(6)))).toEqual(['heroProp pillar stands 1.0 m into the drivable width of ab']);
+        // Facing the road (+z): the posts' feet reach 0.8 m past the board's middle
+        const sign = (z: number) => file({ billboards: [{ id: 'sign', kind: 'roadside', texture: 'sign_ppk_bulli', x: 0, z, yaw: 0, width: 8, height: 4 }] });
+        expect(checkPropsOffRoads(net, sign(-5.9))).toEqual([]);
+        expect(messages(checkPropsOffRoads(net, sign(-4.8)))).toEqual(['billboard sign stands 1.0 m into the drivable width of ab']);
     });
 });
 
@@ -657,21 +693,24 @@ describe('checkPois', () => {
         expect(checkPois(poiNetwork(), FLAT, POI_MAP, { ...validPois(), jumps: [jump] })).toEqual([]);
         const low = { ...jump, id: 'low', x: 30, height: 0.5 };
         const out = { ...jump, id: 'out', x: 245 };
-        // Water between z = -30 and -10: a jump at z = -48 heading south
-        // (+z) leaves at z = -43 and flies 18.7 m at 25 m/s (h / L = 0.15,
-        // lip 1.5 m: vy 3.708, vh 24.72, t = (3.708 + √(3.708² + 45)) / 15
-        // = 0.758 s), landing at z = -24.3; from z = -54 at z = -30.25, on
-        // the last dry grid cell (the flight is traced every 1/120 s: up to
+        // Water 0.7 m deep between z = -30 and -10 in ground at 1 m. A jump
+        // 1 m high at z = -48 heading south (+z) leaves at z = -43 at 25 m/s
+        // (h / L = 0.1: vy 2.488, vh 24.88) and falls 2.7 m to the bottom:
+        // t = (2.488 + √(2.488² + 52.97)) / 9.81 = 1.038 s, 25.8 m, z = -17.2.
+        // From z = -54.5 it comes down on level ground after t = (2.488 +
+        // √(2.488² + 19.62)) / 9.81 = 0.772 s, 19.2 m, at z = -30.3, on the
+        // last dry grid cell (the flight is traced every 1/120 s: up to
         // 0.2 m farther)
-        const wet = field((_, z) => (z > -30 && z < -10 ? -2 : 5));
+        const wet = field((_, z) => (z > -30 && z < -10 ? -0.7 : 1));
+        const flat = { ...jump, height: 1 };
         expect(messages(checkPois(poiNetwork(), FLAT, POI_MAP, { ...validPois(), jumps: [jump, jump, low, out] }))).toEqual([
             'jump kicker: duplicate id',
             'jump low: lip 0.50 m above the ground in front (height 0.5 m less the rise of the ground), needs 0.6 m',
             'jump out reaches beyond the boundary'
         ]);
-        expect(messages(checkPois(poiNetwork(), wet, POI_MAP, { ...validPois(), jumps: [{ ...jump, z: -48 }] })))
+        expect(messages(checkPois(poiNetwork(), wet, POI_MAP, { ...validPois(), jumps: [{ ...flat, z: -48 }] })))
             .toContainEqual('jump kicker: a car at 90 km/h lands in the water or beyond the boundary');
-        expect(checkPois(poiNetwork(), wet, POI_MAP, { ...validPois(), jumps: [{ ...jump, z: -54 }] })).toEqual([]);
+        expect(checkPois(poiNetwork(), wet, POI_MAP, { ...validPois(), jumps: [{ ...flat, z: -54.5 }] })).toEqual([]);
         // A run-up of 30 m behind the rear edge, checked every 2 m: from a
         // ramp at z = 1 heading south (rear edge at z = -4) it reaches the
         // water at z = -12 (the 2 m grid: -10 is still dry); from one at
@@ -685,19 +724,23 @@ describe('checkPois', () => {
             .toEqual(['jump kicker: lip 0.50 m above the ground in front (height 0.5 m less the rise of the ground), needs 0.6 m']);
     });
 
-    it('asks the ground kept free beyond a jump (60 m) to hold the landing of a car at 130 km/h', () => {
-        // Level ground at 40 m up to the front edge (z = -35), then 30 %
+    it('asks the ground kept free beyond a jump (85 m, or as far as the ramp says) to hold the landing of a car at 130 km/h', () => {
+        // Level ground at 40 m up to the front edge (z = -35), then 17 %
         // down along +z to z = 55. At 36.11 m/s (h / L = 0.15: vy 5.356, vh 35.71)
-        // from 1.5 m above the edge: 1.5 + 5.356 t − 7.5 t² = −0.3 · 35.71 t,
-        // t = (16.07 + √(16.07² + 45)) / 15 = 2.232 s, 79.7 m: beyond 60 m
-        // less a car length. Level ground: t = (5.356 + √(5.356² + 45)) / 15
-        // = 0.929 s, 33.2 m. At 90 km/h the fall lands on dry ground.
+        // from 1.5 m above the edge: 1.5 + 5.356 t − 4.905 t² = −0.17 · 35.71 t,
+        // t = (11.43 + √(11.43² + 29.43)) / 9.81 = 2.454 s, 87.6 m: beyond 85 m
+        // less a car length. Level ground: t = (5.356 + √(5.356² + 29.43)) / 9.81
+        // = 1.323 s, 47.2 m. At 90 km/h the fall lands on dry ground.
         const jump = { id: 'kicker', x: 100, z: -40, yaw: 0, width: 6, length: 10, height: 1.5, look: 'earth' as const };
         // (level again from z = 55 on, where the arena's ramps stand)
-        const cliff = field((_, z) => 40 - 0.3 * Math.min(90, Math.max(0, z + 35)));
+        const cliff = field((_, z) => 40 - 0.17 * Math.min(90, Math.max(0, z + 35)));
         const found = messages(checkPois(poiNetwork(), cliff, POI_MAP, { ...validPois(), jumps: [jump] }));
         expect(found).toHaveLength(1);
-        expect(found[0]).toMatch(/^jump kicker: a car at 130 km\/h flies (79|80) m, beyond the 60 m kept free for the landing \(less 5 m\)$/);
+        expect(found[0]).toMatch(/^jump kicker: a car at 130 km\/h flies (87|88) m, beyond the 85 m kept free for the landing \(less 5 m\)$/);
+        // A ramp with its own landing zone: 95 m hold 88 m and the car, 92 m do not
+        const own = (landing: number) => messages(checkPois(poiNetwork(), cliff, POI_MAP, { ...validPois(), jumps: [{ ...jump, landing }] }));
+        expect(own(95)).toEqual([]);
+        expect(own(92)).toEqual([expect.stringContaining('beyond the 92 m kept free')]);
         expect(checkPois(poiNetwork(), field(() => 40), POI_MAP, { ...validPois(), jumps: [jump] })).toEqual([]);
     });
 
@@ -746,13 +789,14 @@ describe('checkTrack', () => {
         expect(findings).toEqual([]);
         expect(stats!.climb).toBe(0);
         // Two laps of about 787 m: no class can beat a standing start at the
-        // best acceleration of the classes (11 m/s²) held all the way
-        expect(stats!.fastest.time).toBeGreaterThan(Math.sqrt(2 * 2 * 780 / 11));
+        // best acceleration of the classes (10 m/s²) held all the way
+        expect(stats!.fastest.time).toBeGreaterThan(Math.sqrt(2 * 2 * 780 / 10));
         expect(stats!.slowest.time).toBeGreaterThanOrEqual(stats!.fastest.time);
         // The corners (R ≈ 12: trim 7 + half width 5) are the slowest bends:
-        // about √(14.7 · 12) m/s = 48 km/h
-        expect(stats!.minCornerSpeed).toBeGreaterThan(42);
-        expect(stats!.minCornerSpeed).toBeLessThan(54);
+        // the pickup holds 0.98 g in a steady bend (sim-drive `limits`), 0.88
+        // of it is 8.5 m/s²: about √(8.5 · 12) = 10.1 m/s = 36 km/h
+        expect(stats!.minCornerSpeed).toBeGreaterThan(34);
+        expect(stats!.minCornerSpeed).toBeLessThan(39);
     });
 
     it('reports routing errors with the track ID', () => {
@@ -810,7 +854,7 @@ describe('checkTrack', () => {
             'track loop: ramp on edge cross, which is not on the route',
             'track loop: ramp at s = 100 on bc is wider than the road'
         ]);
-        // 90 % up from x = 60 on: more than the pickup's drive (8 m/s² at
+        // 90 % up from x = 60 on: more than the pickup's drive (7.1 m/s² at
         // most) can hold against 9.81 · 0.9 = 8.83 m/s²
         const wall = field(x => 5 + 0.9 * Math.min(120, Math.max(0, x - 60)), { ...SPEC, cols: 201, rows: 201 });
         const stalls = messages(checkTrack(square(), wall, {
@@ -829,10 +873,10 @@ describe('checkTrack', () => {
         // Lap stations: ab1 0..76, M1 ..100, ab2 ..176, B's corner (6π)
         // ..194.85, bc from its s = 12: s = 100 is station 194.85 + 88
         expect(jump.s).toBeCloseTo(282.85, 1);
-        // h / L = 0.15 from 1.5 m: 0.62 s at 15 m/s .. 0.99 s at 40 m/s
+        // h / L = 0.15 from 1.5 m: 0.82 s at 15 m/s .. 1.42 s at 40 m/s
         expect(jump.speed).toBeGreaterThan(15 * 3.6);
-        expect(jump.airtime).toBeGreaterThan(0.6);
-        expect(jump.airtime).toBeLessThan(1);
+        expect(jump.airtime).toBeGreaterThan(0.82);
+        expect(jump.airtime).toBeLessThan(1.42);
         // The fastest class takes off faster and flies farther: its flight
         // is the one the landing is checked for
         expect(jump.maxSpeed).toBeGreaterThan(jump.speed + 5);
@@ -840,45 +884,44 @@ describe('checkTrack', () => {
     });
 
     it('reports a jump that lands too close before a bend to brake for it: no brakes in the air', () => {
-        // The Sport (brakeDecel 24) takes off at about 157 km/h from a ramp
-        // at s = 120 on bc and lands 46 m on, about 17 m before the corner at
-        // C (R 14 m, 54 km/h): braking from 43.6 to 15 m/s takes
-        // (43.6² − 15²)/48 = 35 m. From s = 100 (149 km/h, landing 42 m on)
-        // 41 m are left for the 31 m it needs.
+        // The Sport (brakeDecel 13) takes off at about 120 km/h from a ramp
+        // at s = 120 on bc and lands 41 m on, 22 m before the corner at C
+        // begins (R 12 m, 0.88 of 1.2 g: 40 km/h): braking from 33.2 to 11.2
+        // m/s takes (33.2² − 11.2²)/26 = 38 m. From s = 100 (113 km/h,
+        // landing 38 m on) 45 m are left for the 33 m it needs.
         const close = checkTrack(square(), big, { ...LOOP, ramps: [{ edge: 'bc', s: 120, length: 10, height: 1.5 }] });
         expect(messages(close.findings)).toEqual([expect.stringMatching(
-            /^track loop: ramp at s = 120 on bc: sport lands too close before a bend: 15\d km\/h at the lip, \d+ km\/h allowed where it lands 4\d m on \(it would have to brake in the air\)$/)]);
+            /^track loop: ramp at s = 120 on bc: sport lands too close before a bend: 1[12]\d km\/h at the lip, \d+ km\/h allowed where it lands 4\d m on \(it would have to brake in the air\)$/)]);
         expect(checkTrack(square(), big, { ...LOOP, ramps: [{ edge: 'bc', s: 100, length: 10, height: 1.5 }] }).findings).toEqual([]);
     });
 
     it('allows the fastest class 1 m/s more at the lip than where it lands, not more', () => {
         // AIR_BRAKE_TOLERANCE at its edge. Near the corner at the end of bc
-        // the Sport (about 42.5 m/s at the lip) lands where each 2 m further
-        // on its allowed speed drops by about 24 · 2 / 42 = 1.1 m/s, so the
-        // excess moves in steps of about 1.1 m/s with the touch-down. Two
+        // the Sport (about 32.1 m/s at the lip) lands where each 2 m further
+        // on its allowed speed drops by about 13 · 2 / 32 = 0.8 m/s, so the
+        // excess moves in steps of about 0.8 m/s with the touch-down. Two
         // ramps on either side of 1 m/s, excess measured (regression lock of
-        // the speed profile, not recomputed here): s 107 over 1.62 m 0.76
-        // m/s, which passes; s 110 over 1.5 m 1.24 m/s, which does not (the
-        // message shows 153 against 149 km/h)
+        // the speed profile, not recomputed here): s 112 0.5 m/s (116
+        // against 114 km/h), which passes; s 113 1.3 m/s, which does not
         const at = (s: number, height: number) => messages(checkTrack(square(), big, { ...LOOP, ramps: [{ edge: 'bc', s, length: 10, height }] }).findings);
-        expect(at(107, 1.62)).toEqual([]);
-        expect(at(110, 1.5)).toEqual([expect.stringMatching(
-            /^track loop: ramp at s = 110 on bc: sport lands too close before a bend: 153 km\/h at the lip, 149 km\/h allowed where it lands 4\d m on \(it would have to brake in the air\)$/)]);
+        expect(at(112, 1.5)).toEqual([]);
+        expect(at(113, 1.5)).toEqual([expect.stringMatching(
+            /^track loop: ramp at s = 113 on bc: sport lands too close before a bend: 116 km\/h at the lip, 111 km\/h allowed where it lands 39 m on \(it would have to brake in the air\)$/)]);
     });
 
     it('reports the slowest class\'s flight over the real ground, longer where it falls away', () => {
         // bc runs south (+z) along x = 200; the ramp at s = 100 has its front
         // edge at z = 105. The ground falls 10 % from z = 110 on: after
-        // d = 5 m the path meets it where 1.5 + vy·t − 7.5 t² = 0.5 − 0.1·vh·t,
-        // so t = ((vy + 0.1 vh) + √((vy + 0.1 vh)² + 30)) / 15 (one metre of
-        // the drop inside those 5 m); over level ground (vy + √(vy² + 45)) / 15
+        // d = 5 m the path meets it where 1.5 + vy·t − 4.905 t² = 0.5 − 0.1·vh·t,
+        // so t = ((vy + 0.1 vh) + √((vy + 0.1 vh)² + 19.62)) / 9.81 (one metre of
+        // the drop inside those 5 m); over level ground (vy + √(vy² + 29.43)) / 9.81
         const falling = field((_, z) => 5 - 0.1 * Math.max(0, z - 110), { ...SPEC, cols: 201, rows: 201, originX: -100, originZ: -100 });
         const jump = checkTrack(square(), falling, { ...LOOP, ramps: [{ edge: 'bc', s: 100, length: 10, height: 1.5 }] }).stats!.jumps[0];
         expect(jump.lip).toBeCloseTo(1.5, 9);
         const v = jump.speed / 3.6, slope = 0.15;
         const vy = v * slope / Math.sqrt(1 + slope * slope), vh = v / Math.sqrt(1 + slope * slope);
         const b = vy + 0.1 * vh;
-        const expected = (b + Math.sqrt(b * b + 30)) / 15, level = (vy + Math.sqrt(vy * vy + 45)) / 15;
+        const expected = (b + Math.sqrt(b * b + 19.62)) / 9.81, level = (vy + Math.sqrt(vy * vy + 29.43)) / 9.81;
         expect(expected).toBeGreaterThan(level + 0.05);
         // The trace steps 1/120 s and stops on the first step below ground
         expect(jump.airtime).toBeGreaterThanOrEqual(expected - 1e-9);

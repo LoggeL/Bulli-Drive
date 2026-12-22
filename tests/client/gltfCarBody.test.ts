@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as THREE from 'three';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { DRAW_ORDER } from '../../src/client/render/drawOrder.js';
 import type { RenderTier } from '../../src/client/effects/renderQuality.js';
 import { VEHICLE_CLASSES } from '../../src/shared/sim/vehicleClasses.js';
 
@@ -82,6 +83,15 @@ describe('the GLB car bodies', () => {
         expect(models.status).toBe('ready');
     });
 
+    it('draws its solid parts after the contact shadow, or the tyres darken with the ground', () => {
+        const solid = (mesh: THREE.Mesh) => !(mesh.material as THREE.Material).transparent;
+        const parts = meshes(new CarModel(0x3366aa, 'bulli'));
+        expect(parts.filter(solid).length).toBeGreaterThan(0);
+        for (const part of parts.filter(solid)) expect(part.renderOrder, part.name).toBeGreaterThan(DRAW_ORDER.contactShadow);
+        // The glass sorts by distance with the other glass and the smoke
+        for (const part of parts.filter(part => !solid(part))) expect(part.renderOrder, part.name).toBe(0);
+    });
+
     it('scales every type uniformly to the size of docs/cars.md, inside its sim hull', () => {
         tier.current = 'desktop';
         // docs/cars.md: scaled width x length (m)
@@ -97,10 +107,10 @@ describe('the GLB car bodies', () => {
             // Uniform: the height grows by the same factor as the width
             expect(body.size.y / body.size.x, type).toBeCloseTo(MANIFEST.models[type].dimensions.height / MANIFEST.models[type].dimensions.width, 9);
             // The hull: two circles of radius r, c off centre (2r x 2(c + r)).
-            // The body stays within its width, the bumpers at most 0.5 m past its ends
+            // The body stays within its width, its bumpers end where the hull does
             const hull = VEHICLE_CLASSES[type as keyof typeof VEHICLE_CLASSES];
             expect(body.size.x, type).toBeLessThanOrEqual(2 * hull.colliderRadius);
-            expect((body.size.z - 2 * (hull.colliderOffset + hull.colliderRadius)) / 2, type).toBeLessThanOrEqual(0.505);
+            expect(Math.abs(body.size.z / 2 - hull.colliderOffset - hull.colliderRadius), type).toBeLessThan(0.05);
             // The nametag sits on the model's socket
             expect(body.nametagHeight, type).toBeCloseTo(SOCKET_Y * MODEL_SCALE[type], 9);
             car.dispose?.();

@@ -30,13 +30,14 @@ Der Spielserver läuft rund um die Uhr (live: https://bulli.logge.top, Dokploy d
 ```json
 {"ok":true,"uptimeS":8123,"build":"4f1155c40a45dae6","rooms":2,"players":17,"sessions":18,
  "graceSessions":1,"connections":17,"lastTickAgeMs":4,"tickMeanMs":0.21,"tickP95Ms":0.48,
- "tickP99Ms":0.9,"overruns":0,"bytesInPerSec":31000,"bytesOutPerSec":410000,"kicks":0,"shuttingDown":false,
+ "tickP99Ms":0.9,"overruns":0,"slowTicks":0,"bytesInPerSec":31000,"bytesOutPerSec":410000,"kicks":0,"shuttingDown":false,
  "heapUsedMb":21.4,"rssMb":107.1}
 ```
 
 - **200** solange der Tick-Scheduler in der letzten Sekunde gelaufen ist, sonst **503**. Während des Herunterfahrens ebenfalls 503.
 - Hängt die Event-Loop, antwortet der Endpunkt gar nicht; der Docker-Health-Check zählt den Timeout (3 s) als Fehlschlag.
 - `tickP95Ms`/`tickP99Ms` beziehen sich auf die letzten 1024 Scheduler-Ticks (≈ 17 s) über alle Rooms. Budget: p99 < 2 ms bei einem vollen Room (Abschnitt 5.7).
+- `slowTicks` zählt seit dem Start die Ticks über 16,7 ms, in denen alle Rooms gewartet haben. `overruns` zählt nur Hänger ab 250 ms, deren Ticks ausfallen.
 - Das Overlay `?debug=perf` bzw. `?debug=net` fragt `/healthz` alle 2 s ab und zeigt die Tick-Zeiten des Servers.
 - `heapUsedMb`/`rssMb`: Speicher des Prozesses, für Soak-Läufe. Der Heap schwankt mit der Garbage Collection; ein Leck zeigt sich am steigenden Minimum.
 
@@ -69,7 +70,7 @@ Bei `SIGTERM` (Deploy, `docker stop`) oder `SIGINT`:
 4. nach 300 ms werden alle Sockets mit Close 1012 geschlossen,
 5. Exit 0, spätestens nach 5 s. Docker wartet standardmäßig 10 s, bevor es `SIGKILL` schickt.
 
-Die Clients zeigen nach einer Sekunde „Reconnecting…“, versuchen es nach 1,5 s und dann mit Backoff (1 s, 2 s, 4 s, dann alle 8 s, je ±20 %) und kommen mit dem Ticket zurück: gleiche Farbe, im Party-Room gleicher Score, das Auto spawnt neu. Hat der Deploy einen neuen Client-Build, lädt die Seite nach dem Wiederverbinden einmal neu (Build-Abgleich); das Sitzungs-Token überlebt den Reload, der Score bleibt erhalten, der Spieler landet wieder auf dem Startbildschirm.
+Die Clients zeigen nach einer Sekunde „Reconnecting…“, versuchen es nach 1,5 s, 1 s und dann etwa eine Minute lang alle 2 s (je ±20 %, danach alle 8 s wie bei jedem Verbindungsabbruch) und kommen mit dem Ticket zurück: gleiche Farbe, im Party-Room gleicher Score, das Auto spawnt neu. Hat der Deploy einen neuen Client-Build, lädt die Seite nach dem Wiederverbinden einmal neu (Build-Abgleich); das Sitzungs-Token überlebt den Reload, der Score bleibt erhalten, der Spieler landet wieder auf dem Startbildschirm.
 
 Die CI prüft im Docker-Job, dass der Container `healthy` wird und `docker stop` ihn in unter 6 s mit Exit-Code 0 beendet.
 

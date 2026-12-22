@@ -88,11 +88,18 @@ export function heroPropFootprintBox(prop: HeroPropDef): OBox {
     };
 }
 
+/** Model and scale of the stand a standalone roadside/gantry billboard is drawn on. */
+export function billboardStand(b: BillboardDef): { model: 'prop_billboard_gantry' | 'prop_roadside_billboard'; scale: number } {
+    const gantry = b.kind === 'gantry';
+    return {
+        model: gantry ? 'prop_billboard_gantry' : 'prop_roadside_billboard',
+        scale: Math.max(0.55, Math.min(1.6, b.width / (gantry ? 12 : 8)))
+    };
+}
+
 /** Rotated horizontal footprint box of a standalone roadside/gantry billboard stand. */
 export function billboardStandFootprintBox(b: BillboardDef): OBox {
-    const model: HeroPropModelId = b.kind === 'gantry' ? 'prop_billboard_gantry' : 'prop_roadside_billboard';
-    const defaultWidth = b.kind === 'gantry' ? 12 : 8;
-    const scale = Math.max(0.55, Math.min(1.6, b.width / defaultWidth));
+    const { model, scale } = billboardStand(b);
     const f = HERO_PROP_FOOTPRINTS[model];
     const [ux, uz] = yawAxis(b.yaw);
     const cx = ((f.minX + f.maxX) / 2) * scale;
@@ -370,6 +377,29 @@ export function heroPropColliders(prop: HeroPropDef): ColliderInput[] {
         }
     }
     return out;
+}
+
+// The two legs of each stand in the model's own axes (m, measured on the
+// GLBs, tests/tools/models/heroPropColliders.test.ts): concrete feet, posts and the
+// struts behind them. Between them a car fits under the board.
+const leg = (dx: number, dz: number, hw: number, hd: number, top: number): HeroPropCollider => ({ kind: 'obox', dx, dz, hw, hd, top });
+export const STAND_LEGS: Readonly<Record<ReturnType<typeof billboardStand>['model'], readonly HeroPropCollider[]>> = {
+    prop_roadside_billboard: [leg(-2.6, -0.55, 0.65, 1.35, 7.7), leg(2.6, -0.55, 0.65, 1.35, 7.7)],
+    prop_billboard_gantry: [leg(-7.2, 0, 0.8, 1, 10.5), leg(7.2, 0, 0.8, 1, 10.5)]
+};
+
+/**
+ * World colliders of the billboards standing on their own legs. Wall signs
+ * and decals have none, signs on a hero prop or arch leave it to that.
+ */
+export function billboardColliders(heroProps: readonly HeroPropDef[], billboards: readonly BillboardDef[]): ColliderInput[] {
+    const { pairedIds, mountedOnArchIds } = classifyMountedBillboards(heroProps, billboards);
+    return billboards
+        .filter(b => (b.kind === 'roadside' || b.kind === 'gantry') && !pairedIds.has(b.id) && !mountedOnArchIds.has(b.id))
+        .flatMap(b => {
+            const { model, scale } = billboardStand(b);
+            return heroPropColliders({ id: b.id, model, x: b.x, z: b.z, yaw: b.yaw, scale, colliders: [...STAND_LEGS[model]] });
+        });
 }
 
 /** Reserved keep-out boxes for a HeroPropDef so procedural buildings/trees never clip it. */

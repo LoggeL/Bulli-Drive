@@ -1,8 +1,10 @@
-// The menu's showroom (docs/ui.md 4.1): the chosen car parked at the head of
-// the pier of Bulli Bay in the evening sun, the camera three-quarter from
-// the front with the sea and the pier restaurant behind. The loading screen's
-// key art is rendered from exactly this start pose (tools/ui/keyart.ts), so
-// that the menu's first live frame (U4) only fades in over it.
+import { DEFAULT_MAP_ID, MAP_REGISTRY } from '../../shared/map/registry.js';
+
+// The menu's showroom (docs/ui.md 4.1): the chosen car parked at the map's
+// showroomSpot (registry.ts), the camera three-quarter from the front with
+// the landscape behind. The loading screen's key art is rendered from
+// exactly this start pose on Bulli Bay's pier (tools/ui/keyart.ts), so that
+// the menu's first live frame (U4) only fades in over it.
 
 export interface ShowroomFraming {
     /** Camera distance from the car (m) and height above the deck (m) */
@@ -25,19 +27,19 @@ export interface ShowroomSpot {
     yaw: number;
 }
 
-/** Where the car stands: on the pier deck (5 m above the sea), heading east-northeast back to the town. */
-export const SHOWROOM_SPOT: Readonly<ShowroomSpot> = { x: -745, z: -18, yaw: 1.75 };
+/** Where the car stands before a map says otherwise: the default map's spot, on the pier of Bulli Bay. */
+export const SHOWROOM_SPOT: Readonly<ShowroomSpot> = MAP_REGISTRY[DEFAULT_MAP_ID].showroomSpot;
 
 /**
  * The camera's direction from the car, added to the car's heading (radians,
- * same sense as yaw): three-quarter from the front, with the sea behind the
- * car; the middle of the showroom camera's swing.
+ * same sense as yaw): three-quarter from the front; the start of the
+ * showroom camera's swing.
  */
 export const SHOWROOM_HERO_ANGLE = 0.45;
 
 export const SHOWROOM_FRAMING: Readonly<Record<'landscape' | 'portrait', ShowroomFraming>> = {
     // Desktop and phones held sideways: the car in the right part of the
-    // frame, the menu panel on the left over sea and deck
+    // frame, the menu panel on the left
     landscape: { distance: 10, height: 1.4, fov: 35, lookHeight: 0.8, center: [0.64, 0.38], fill: 0.7, maxWidth: 0.72 },
     // Phones held upright: the car in the upper part, the sheet below it;
     // the free box is short there, the car takes more of it
@@ -49,26 +51,6 @@ export interface ShowroomPose {
     lookAt: [number, number, number];
     fov: number;
     center: [number, number];
-}
-
-// The pier deck reaches this far from the car's line towards the sea side
-// rail, less 1.2 m (the deck is z -25..-15, the car at z -18)
-const RAIL_CLEARANCE = 5.8;
-
-function isDefaultPierSpot(spot?: ShowroomSpot): boolean {
-    if (!spot) return true;
-    return Math.abs(spot.x - SHOWROOM_SPOT.x) < 1e-3 && Math.abs(spot.z - SHOWROOM_SPOT.z) < 1e-3;
-}
-
-/**
- * The hero angle for a camera this far out: SHOWROOM_HERO_ANGLE, or less
- * when the camera would otherwise stand over the sea side rail on the Bulli Bay pier
- * (a wider shot comes round more from the front, along the pier).
- */
-export function heroAngleFor(distance: number, spot?: ShowroomSpot): number {
-    if (!isDefaultPierSpot(spot)) return SHOWROOM_HERO_ANGLE;
-    const limit = Math.acos(Math.max(-1, -RAIL_CLEARANCE / distance)) - SHOWROOM_SPOT.yaw;
-    return Math.min(SHOWROOM_HERO_ANGLE, limit);
 }
 
 /** The Bulli's height as a share of the frame at 8 m with a 35° FOV (measured on the key art). */
@@ -90,12 +72,12 @@ export function fitDistance(framing: ShowroomFraming, box: [number, number], asp
     return Math.min(SHOWROOM_DISTANCE.max, Math.max(SHOWROOM_DISTANCE.min, byHeight, byWidth));
 }
 
-/** The camera's start pose for a framing, with the deck at deckY. */
+/** The camera's start pose for a framing, with the ground under the car at deckY. */
 export function showroomStartPose(framing: ShowroomFraming, deckY: number, spot: ShowroomSpot = SHOWROOM_SPOT): ShowroomPose {
     const { x, z, yaw } = spot;
     // Heading yaw points along (sin yaw, cos yaw); the camera sits in the
     // direction yaw + hero angle from the car
-    const direction = yaw + heroAngleFor(framing.distance, spot);
+    const direction = yaw + SHOWROOM_HERO_ANGLE;
     return {
         position: [x + Math.sin(direction) * framing.distance, deckY + framing.height, z + Math.cos(direction) * framing.distance],
         lookAt: [x, deckY + framing.lookHeight, z],
@@ -110,7 +92,7 @@ const DEG = Math.PI / 180;
  * The showroom camera's slow swing (docs/ui.md 4.1): from the hero angle
  * (the key art's pose) towards the car's nose and back, SHOWROOM_SWING at
  * most, once per SHOWROOM_PERIOD_S. Only to that side: on the other the
- * camera would leave the 10 m wide pier deck over its rail (D13, D18).
+ * camera would leave the 10 m wide pier deck over its rail (D18).
  */
 export const SHOWROOM_SWING = 30 * DEG;
 export const SHOWROOM_PERIOD_S = 40;
@@ -133,7 +115,7 @@ export function showroomPose(t: number, framing: ShowroomFraming, deckY: number,
     const spot = options.spot ?? SHOWROOM_SPOT;
     const { x, z, yaw } = spot;
     const distance = options.distance ?? framing.distance;
-    const direction = yaw + heroAngleFor(distance, spot) + showroomSwing(t, options.reducedMotion);
+    const direction = yaw + SHOWROOM_HERO_ANGLE + showroomSwing(t, options.reducedMotion);
     return {
         position: [x + Math.sin(direction) * distance, deckY + framing.height, z + Math.cos(direction) * distance],
         lookAt: [x, deckY + framing.lookHeight, z],
@@ -178,10 +160,6 @@ export const TRANSITION = {
     height: 45,
     /** The frame's lower edge this far above the horizon at the cut: only sky in view */
     skyMargin: 10 * DEG,
-    /** A spawn closer than this to the showroom (m) gets a direct flight instead of the cut */
-    nearDistance: 150,
-    /** The direct flight (s) */
-    direct: 1.2,
     /** Waiting in the sky for the spawn at most this long (s); then down to wherever the car is */
     maxHold: 2,
     /** The cross-fade with reduced motion and lite graphics (s) */
@@ -193,13 +171,11 @@ export function cutPitch(fov: number): number {
     return fov / 2 * DEG + TRANSITION.skyMargin;
 }
 
-export type TransitionKind = 'crane' | 'direct' | 'fade';
+export type TransitionKind = 'crane' | 'fade';
 
-/** How the menu goes into the game: a fade without motion (reduced motion, lite), a direct flight to a near spawn, else the crane. */
-export function transitionKind(options: { reducedMotion: boolean; lite: boolean; spawnDistance: number | null }): TransitionKind {
-    if (options.reducedMotion || options.lite) return 'fade';
-    if (options.spawnDistance !== null && options.spawnDistance < TRANSITION.nearDistance) return 'direct';
-    return 'crane';
+/** How the menu goes into the game: a fade without motion (reduced motion, lite), else the crane. */
+export function transitionKind(options: { reducedMotion: boolean; lite: boolean }): TransitionKind {
+    return options.reducedMotion || options.lite ? 'fade' : 'crane';
 }
 
 function smooth(u: number): number {
@@ -249,22 +225,4 @@ export function transitionPose(t: number, from: CameraState, to: CameraState, cu
     if (t < TRANSITION.rise) return blend(from, sky(from.position), smooth(t / TRANSITION.rise));
     if (t < cut) return sky(from.position);
     return blend(sky(to.position), to, smooth((t - cut) / TRANSITION.descend));
-}
-
-/** A direct flight to a near spawn: from the showroom to the chase camera in TRANSITION.direct. */
-export function directPose(t: number, from: CameraState, to: CameraState): CameraState {
-    return blend(from, to, smooth(t / TRANSITION.direct));
-}
-
-/**
- * Where the car will spawn, as far as the way into the game may rely on it:
- * the room's preview spot in a Party or Free Roam room the menu goes on
- * with. Not in a race room: its preview is a free-roam spot, the grid is
- * elsewhere, and a late joiner watches instead of spawning (the crane then
- * waits in the sky, D3). Not when the menu switches to another room.
- */
-export function spawnHintFor(roomKind: string | null | undefined, menuMode: string,
-    preview: { x: number; z: number } | null): { x: number; z: number } | null {
-    if (!preview || (roomKind !== 'party' && roomKind !== 'freeroam') || roomKind !== menuMode) return null;
-    return { x: preview.x, z: preview.z };
 }

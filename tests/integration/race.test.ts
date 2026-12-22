@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { rates } from '../../tools/bots/bot.js';
 import { BotSwarm, fetchHealth } from '../../tools/bots/swarm.js';
 import { parseNetsimFlag } from '../../src/shared/net/netsim.js';
+import { COUNTDOWN_PREP_TICKS, COUNTDOWN_TICKS } from '../../src/shared/race/rules.js';
 import { trackDef } from '../../src/shared/race/tracks/index.js';
 import { mapFor } from '../../src/server/maps.js';
 import { startServer, type ServerProcess } from './serverProcess.js';
@@ -72,10 +73,14 @@ describe('a race of 4 WebSocket bots and 2 server bots behind netsim 150/30/3, a
         const [b, a, c, d] = s.bots;
         let aBumped = false;
 
-        // B waits on the grid for 5 s; A waits out the start ghost, then
-        // drives into B for up to 2 s (or until the bump), then both race
+        // B waits on the grid for 7 s; A waits out the start ghost, backs up
+        // for 80 ticks, then drives into B (until the bump, or B leaves),
+        // then both race. B stands 4 m ahead and 6 m to the left, hardly
+        // more than the car needs to turn towards it: from the grid slot the
+        // hit is one of 3.2 m/s, with the run-up one of 4.2
+        const LEAVE = 420;
         b.raceOverride = (tick, S, _s, input) => {
-            if (tick >= S + 300) return false;
+            if (tick >= S + LEAVE) return false;
             input.steer = input.throttle = input.brake = input.buttons = 0;
             return true;
         };
@@ -85,7 +90,12 @@ describe('a race of 4 WebSocket bots and 2 server bots behind netsim 150/30/3, a
                 return true;
             }
             aBumped ||= a.stats.contacts.some(k => k.other === b.playerId);
-            if (aBumped || tick >= S + 300) return false;
+            if (aBumped || tick >= S + LEAVE) return false;
+            if (tick < S + 260) {
+                input.steer = input.throttle = input.buttons = 0;
+                input.brake = 255;
+                return true;
+            }
             const target = a.seen.get(b.playerId!);
             if (!target) return false;
             const heading = Math.atan2(target.x - s.x, target.z - s.z);
@@ -131,16 +141,19 @@ describe('a race of 4 WebSocket bots and 2 server bots behind netsim 150/30/3, a
         const snapshotsBefore = new Map(s.bots.map(bot => [bot, bot.stats.counters.snapshots]));
         await s.waitFor(() => {
             s.bots.forEach((bot, i) => {
+                // The countdown puts the cars on their slots; in the lobby a
+                // car may stand on another one (the order of the ready messages)
                 const snap = bot.lastSnapshot, grid = HILL_SPRINT.grid[i];
-                if (snap?.self && snap.serverTick < S) drift[i].push(Math.hypot(snap.self.state.x - grid.x, snap.self.state.z - grid.z));
+                if (snap?.self && snap.serverTick > S - COUNTDOWN_PREP_TICKS - COUNTDOWN_TICKS && snap.serverTick < S) drift[i].push(Math.hypot(snap.self.state.x - grid.x, snap.self.state.z - grid.z));
             });
             return s.bots.every(bot => (bot.lastSnapshot?.serverTick ?? 0) >= S);
         }, 15_000, 'the start');
         const dSeen = drift[3];
         expect(dSent).toBeGreaterThanOrEqual(3);
         expect(dSeen.length).toBeGreaterThan(10);
-        expect(Math.max(...dSeen)).toBe(0);
-        for (const [i, seen] of drift.entries()) expect(Math.max(0, ...seen), s.bots[i].name).toBe(0);
+        // Settling on its springs a car shifts by less than a tenth of a
+        // millimetre; one tick of its engine would already be more than one
+        for (const [i, seen] of drift.entries()) expect(Math.max(0, ...seen), s.bots[i].name).toBeLessThan(0.0005);
         // The others kept getting their snapshots
         for (const bot of s.bots) expect(bot.stats.counters.snapshots - snapshotsBefore.get(bot)!).toBeGreaterThan(50);
         expect(d.stats.kicked).toBeNull();
@@ -154,7 +167,7 @@ describe('a race of 4 WebSocket bots and 2 server bots behind netsim 150/30/3, a
         const entries = results[0].entries;
         const health = await fetchHealth(server.url);
         console.log(`Race: ${entries.map(e => `${e.pos}. ${e.name}${e.bot ? ' (bot)' : ''} ${e.finishTicks === null ? e.status : `${(e.finishTicks / 60).toFixed(2)} s`}`).join(', ')}; `
-            + `downlink ${downlink.map(v => (v / 1024).toFixed(1)).join('/')} kB/s; tick p99 ${health?.tickP99Ms} ms`);
+            + `bump ${Math.max(...a.stats.contacts.filter(k => k.other === b.playerId).map(k => k.dv))} m/s; downlink ${downlink.map(v => (v / 1024).toFixed(1)).join('/')} kB/s; tick p99 ${health?.tickP99Ms} ms`);
         for (const r of results) expect(r.entries).toEqual(entries);
         expect(entries.map(e => e.pos)).toEqual([1, 2, 3, 4, 5, 6]);
         // Every player through the finish and at least one server bot (a
@@ -170,7 +183,7 @@ describe('a race of 4 WebSocket bots and 2 server bots behind netsim 150/30/3, a
         expect(times).toEqual([...times].sort((x, y) => x - y));
         // The Ridge Climb: 56-65 s estimated from the fastest to the slowest
         // class (docs/phase-3-design.md, 4), bots driving their share of it,
-        // A and B 5 s late after the bump
+        // A and B 7 s late after the bump
         expect(times[0] / 60).toBeGreaterThan(45);
         expect(times.at(-1)! / 60).toBeLessThan(110);
         // Every bot saw the same finishes with the same positions, and the

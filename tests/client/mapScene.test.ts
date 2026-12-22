@@ -1,9 +1,11 @@
+import * as THREE from 'three';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { mapFor } from '../../src/server/maps.js';
 import { heightAt } from '../../src/shared/map/heightfield.js';
 import { createWorldMaterials } from '../../src/client/world/materials.js';
 import { listTaggedColliders, type TaggedCollider } from '../../src/client/world/colliderTags.js';
 import { MapWorld } from '../../src/client/world/mapWorld.js';
+import { mailboxSpots, ranchFences } from '../../src/client/world/scatter.js';
 import { WORLD_QUALITY } from '../../src/client/world/worldQuality.js';
 
 // The world textures load through the KTX2 transcoder of the client build
@@ -75,8 +77,65 @@ describe('Bulli Bay as the client draws it', () => {
         expect(instances[20]).toMatchObject({ piece: 'pier_end', x: -796 });
     });
 
+    it('has every fence, mailbox, pallet, sunshade and net ready to break where it is drawn', () => {
+        const { items } = world.breakables;
+        const of = (kind: string) => items.filter(item => item.kind === kind);
+        const runs = ranchFences(map);
+        const posts = runs.reduce((sum, run) => sum + run.length, 0);
+        expect(of('post')).toHaveLength(posts);
+        expect(of('rail')).toHaveLength(2 * (posts - runs.length));
+        expect(of('mailbox')).toHaveLength(mailboxSpots(map).length);
+        const spots = (kind: string) => world.decor.filter(spot => spot.kind === kind).length;
+        expect(of('pallet')).toHaveLength(3 * spots('pallets'));
+        expect(of('sunshade')).toHaveLength(spots('sunshade'));
+        expect(of('net')).toHaveLength(spots('volleyball'));
+
+        const matrix = new THREE.Matrix4(), from = new THREE.Vector3(), to = new THREE.Vector3();
+        const seen = new Map<unknown, Set<number>>();
+        for (const item of items) {
+            if (!item.host) continue;
+            // Each its own part of the mesh
+            const parts = seen.get(item.host) ?? new Set();
+            expect(parts.has(item.part!)).toBe(false);
+            seen.set(item.host, parts.add(item.part!));
+            item.host.matrixOf(item.part!, matrix);
+            // Drawn from the middle of its line, a rail from its first post to its second
+            from.setFromMatrixPosition(matrix);
+            to.copy(from);
+            if (item.kind === 'rail') to.set(1, 0, 0).applyMatrix4(matrix);
+            expect((from.x + to.x) / 2).toBeCloseTo((item.ax + item.bx) / 2, 2);
+            expect((from.z + to.z) / 2).toBeCloseTo((item.az + item.bz) / 2, 2);
+            expect(from.y).toBeGreaterThan(item.y - 0.3);
+            expect(from.y).toBeLessThan(item.top);
+            // Along its line: a net's posts stand at its ends
+            if (item.kind !== 'net') continue;
+            to.set(4.75, 0, 0).applyMatrix4(matrix);
+            expect(Math.min(Math.hypot(to.x - item.ax, to.z - item.az), Math.hypot(to.x - item.bx, to.z - item.bz))).toBeLessThan(0.01);
+        }
+    });
+
+    it('takes a sunshade out of the merged ones without touching the others', () => {
+        const mesh = world.group.getObjectByName('sunshades') as THREE.Mesh;
+        const positions = mesh.geometry.attributes.position.array as Float32Array;
+        const before = positions.slice();
+        for (const item of world.breakables.items) {
+            if (item.kind !== 'sunshade') continue;
+            const around = (list: Float32Array, i: number) => Math.hypot(list[i] - item.ax, list[i + 2] - item.az) < 1.8;
+            item.host!.setAway(item.part!, true);
+            let moved = 0;
+            for (let i = 0; i < positions.length; i += 3) {
+                if (positions[i] === before[i] && positions[i + 1] === before[i + 1] && positions[i + 2] === before[i + 2]) continue;
+                moved++;
+                expect(around(before, i)).toBe(true);
+            }
+            expect(moved).toBeGreaterThan(20);
+            item.host!.setAway(item.part!, false);
+            for (let i = 0; i < positions.length; i++) expect(Math.abs(positions[i] - before[i])).toBeLessThan(1e-3);
+        }
+    });
+
     it('has the ground, the sea, the roads, the kit, the plants and the props', () => {
-        expect(world.group.children.map(child => child.name)).toEqual(['terrain', 'sea', 'roads', 'kit', 'plants', 'props']);
+        expect(world.group.children.map(child => child.name)).toEqual(['terrain', 'sea', 'roads', 'kit', 'ground-cover', 'plants', 'props']);
         // The Party's fence only in the Party
         const fence = world.group.getObjectByName('fence-party')!;
         expect(fence.visible).toBe(false);

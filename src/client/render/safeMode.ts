@@ -6,18 +6,20 @@
 // CSS pixel and no MSAA, for SAFE_MODE_DAYS. ?lite=1 forces it, ?lite=0
 // clears it.
 //
-// The menu's graphics setting (docs/ui.md 7) comes in between: Auto, Lite
-// or High, kept under GRAPHICS_KEY. The order is: the link (?lite=) over
-// the setting over the trouble timer over the automatic tier. High forces
-// the desktop tier (HDRI, MSAA) on phones too; graphics trouble puts a
-// High setting back to Auto, so the device falls back to lite graphics.
+// The menu's graphics setting (docs/ui.md 7) comes in between: Auto, High,
+// Medium or Low ('lite' in the storage), kept under GRAPHICS_KEY. The order
+// is: the link (?lite=) over the setting over the trouble timer over the
+// automatic tier. High forces the desktop tier with post-processing on phones
+// too, Medium the phones' tier on desktops; graphics trouble puts both back
+// to Auto, so the device falls back to lite graphics.
 
 // v2: the lite flags set before the PowerVR shadow fix (most of them on that
 // GPU) no longer apply
 export const SAFE_MODE_KEY = 'bulli-safe-mode-until-v2';
 export const GRAPHICS_KEY = 'bulli-graphics';
-export const GRAPHICS_SETTINGS = ['auto', 'lite', 'high'] as const;
+export const GRAPHICS_SETTINGS = ['auto', 'high', 'medium', 'lite'] as const;
 export type GraphicsSetting = typeof GRAPHICS_SETTINGS[number];
+export const MOTION_BLUR_KEY = 'bulli-motion-blur';
 export const SAFE_MODE_DAYS = 7;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -73,7 +75,7 @@ export function safeModeReason(env: SafeModeEnv = browserEnv()): 'link' | 'setti
     }
     const setting = graphicsSetting(env);
     if (setting === 'lite') return 'setting';
-    if (setting === 'high') return null;
+    if (setting === 'high' || setting === 'medium') return null;
     let until = NaN;
     try {
         until = Number(env.storage?.getItem(SAFE_MODE_KEY));
@@ -86,15 +88,38 @@ export function highGraphics(env: SafeModeEnv = browserEnv()): boolean {
     return new URLSearchParams(env.search).get('lite') === null && graphicsSetting(env) === 'high';
 }
 
+/** Whether this load forces the phones' tier: the menu says Medium and the link does not say lite. */
+export function mediumGraphics(env: SafeModeEnv = browserEnv()): boolean {
+    return new URLSearchParams(env.search).get('lite') === null && graphicsSetting(env) === 'medium';
+}
+
+/** Motion blur (render/post, High only): on unless switched off or the system asks for less motion. */
+export function motionBlurSetting(env: SafeModeEnv = browserEnv()): boolean {
+    let value: string | null = null;
+    try {
+        value = env.storage?.getItem(MOTION_BLUR_KEY) ?? null;
+    } catch { /* ignore */ }
+    if (value !== null) return value !== 'off';
+    return !(typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+}
+
+export function setMotionBlurSetting(on: boolean, env: SafeModeEnv = browserEnv()): void {
+    try {
+        env.storage?.setItem(MOTION_BLUR_KEY, on ? 'on' : 'off');
+    } catch { /* ignore */ }
+}
+
 /**
  * Remembers graphics trouble, so the next loads start in lite graphics; a
- * High setting goes back to Auto (it would keep the device out of lite).
+ * High or Medium setting goes back to Auto (it would keep the device out of
+ * lite).
  */
 export function markGraphicsTrouble(env: SafeModeEnv = browserEnv()): void {
     try {
         env.storage?.setItem(SAFE_MODE_KEY, String(env.now + SAFE_MODE_DAYS * DAY_MS));
     } catch { /* ignore */ }
-    if (graphicsSetting(env) === 'high') setGraphicsSetting('auto', env);
+    const setting = graphicsSetting(env);
+    if (setting === 'high' || setting === 'medium') setGraphicsSetting('auto', env);
 }
 
 export function clearSafeMode(env: SafeModeEnv = browserEnv()): void {

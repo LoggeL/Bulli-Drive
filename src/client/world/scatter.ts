@@ -186,6 +186,8 @@ export interface MailboxSpot {
 /** A mailbox at the street end of every house's front yard in the residential zone. */
 export function mailboxSpots(map: MapData): MailboxSpot[] {
     const out: MailboxSpot[] = [];
+    // The American mailbox at the kerb has no place in the Alps
+    if (map.atmosphere?.biome === 'alpine') return out;
     for (const lot of map.buildings) {
         if (zoneAt(map.hf, lot.x, lot.z) !== ZONE.residential) continue;
         // Local +z (the front) is (ux, uz), local +x is (uz, -ux)

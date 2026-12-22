@@ -6,6 +6,7 @@ import { textureStats, textureTally, whenWorldTexturesLoaded } from '../world/te
 import { kitProgress, updateMapScene, whenKitReady } from '../world/mapScene.js';
 import { updatePalms } from '../world/palms.js';
 import { updateCarModels } from '../vehicle/CarModel.js';
+import { compilingForScene } from '../render/post/sceneTarget.js';
 import { whenSkyReady } from '../render/lighting.js';
 import { ASSET_WAIT_MS } from '../ui/assetGate.js';
 
@@ -114,7 +115,7 @@ export function mapWorldBuilt(progress: LoadProgress, env: Pick<LoadStepEnv, 're
             updateMapScene(env.camera);
             updatePalms(env.camera);
             updateCarModels(env.camera, 0);
-            await env.renderer.compileAsync(env.scene, env.camera);
+            await compilingForScene(() => env.renderer.compileAsync(env.scene, env.camera));
         } catch (error) {
             console.warn('[load] shader warmup failed', error);
         }

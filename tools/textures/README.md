@@ -11,6 +11,8 @@ tools/textures/
                   ARM = AO/roughness/metalness), HDRIs, generated textures, sizes
   fetch.mjs       downloads the CC0 sources into .cache (skips files that are there)
   build.mjs       KTX2-encodes into public/textures + manifest.json (incremental)
+  landscape.py    draws asphalt grain, cracks, far growth and relief, grass,
+                  leaves and sea foam (WebP) into public/textures/generated
   generated/      how the AI textures were made: prompts/, gen.sh (Codex imagegen),
                   prep/ (keying, seamless wrap, atlas packing; Python + Pillow),
                   sources.mjs + sources.json (archive of the raw images)
@@ -25,9 +27,10 @@ node tools/textures/build.mjs --force    # re-encode everything
 
 ## Output
 
-- `public/textures/pbr/<material>_<albedo|normal|arm>.ktx2`: asphalt,
-  sidewalk, stucco, roof_tiles, roof_gravel, grass, grass_dry, sand. Real
-  tile size per material in the manifest (`tileMeters`). `asphalt_clean` is
+- `public/textures/pbr/<material>_<albedo|normal|arm>.ktx2`: sidewalk, stucco,
+  grass, grass_dry, sand, each with the maps its `publish` list names. Real
+  tile size per material in the manifest (`tileMeters`). `asphalt` and
+  `roof_gravel` are not published any more, `asphalt_clean` is
   fetched for the Blender look-dev only (`"publish": []`), the `kit_*` roles
   (brick, lap siding, corrugated iron, deck planks, concrete, roll-up shutter,
   container side) only as sources of the building kit atlas
@@ -50,6 +53,20 @@ node tools/textures/build.mjs --force    # re-encode everything
   hashed KTX2 and GLB URLs (`?v=<hash>`) are cached for a year.
 - `public/textures/manifest.json`: per texture file, kind, size, encoding,
   bytes, hashes; per PBR material its maps, tile size, authors and source.
+
+## Drawn textures (landscape.py)
+
+```bash
+python3 tools/textures/landscape.py            # all
+python3 tools/textures/landscape.py leaf_atlas # one
+```
+
+Needs numpy, scipy and Pillow. A fixed seed: a run draws the same pictures
+again. They are WebP without an alpha channel (the channels are listed at the
+head of the script), because they carry data and cut-out masks that ETC1S
+would smear. The script writes their manifest entries; `build.mjs` keeps them.
+The client builds their mip chains itself (`src/client/world/pictures.ts`), so
+that grass and leaves keep their coverage in the distance.
 
 ## Encoding
 
@@ -97,15 +114,16 @@ and pack a new archive version.
 Licensing and the brand rules (invented shop names only) are in
 [docs/assets.md](../../docs/assets.md).
 
-## Refactor biome PBR sets, lore billboards, and map preview cards
+## Refactor biome PBR sets and lore billboards
 
-Map-specific PBR biome materials (`public/textures/biomes/`), custom lore
-billboards and ground decals (`public/textures/billboards/`), and map picker
-preview cards (`public/ui/map-*.webp`) are driven by `refactor-prompts.json`:
+Map-specific PBR biome materials (`public/textures/biomes/`) and custom lore
+billboards and ground decals (`public/textures/billboards/`) are driven by
+`refactor-prompts.json` (the map picker's cards `public/ui/map-*.webp` are
+pictures of the game itself: `tools/ui/map-cards.ts`):
 
 ```bash
 node tools/textures/generate-refactor.mjs --concurrency=4   # Codex imagegen -> .cache/refactor-raw/
 python3 tools/textures/prep_refactor_pbr.py                 # seamless tiling, OpenGL +Y normal, ARM, POT resize
-node tools/textures/build-refactor.mjs                      # KTX2 (flipY: true) + WebP + sub-manifests
+node tools/textures/build-refactor.mjs                      # KTX2 (flipY: true) + sub-manifests
 node tools/textures/verify-refactor.mjs                     # KTX2 headers, POT <= 1024, SHA hashes, budgets
 ```

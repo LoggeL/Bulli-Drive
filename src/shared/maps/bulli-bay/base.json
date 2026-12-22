@@ -14,7 +14,9 @@
     {"id":"dune-1","x":-655,"z":-420,"radii":[45,70],"axis":[0,1],"height":10},
     {"id":"dune-2","x":-640,"z":-500,"radii":[40,55],"axis":[1,1],"height":12},
     {"id":"dune-3","x":-670,"z":-565,"radii":[45,38],"height":9},
-    {"id":"dune-4","x":-625,"z":-360,"radii":[35,40],"height":6}
+    {"id":"dune-4","x":-625,"z":-360,"radii":[35,40],"height":6},
+    {"id":"quarry-hill","x":478,"z":242,"radii":[124,122],"height":38},
+    {"id":"field-rise","x":180,"z":850,"radii":[210,110],"height":10}
   ],
   "flats": [
     {"id":"harbor","x":-260,"z":520,"radii":[420,250],"height":3,"strength":1}
@@ -29,9 +31,32 @@
     {"id":"north-cliffs","line":[[-745,-1200],[-765,-1000],[-795,-900],[-830,-825],[-822,-770],[-785,-715],[-750,-670]],"height":42,"face":18,"plateau":50,"fade":220,"vary":{"face":0.45,"wavelength":90,"gullies":4,"gullyWavelength":40,"headlands":14,"height":0.5,"heightWavelength":75,"heightReach":35}},
     {"id":"south-cliffs","line":[[-640,705],[-675,770],[-725,830],[-770,870],[-772,915],[-745,965],[-720,1030],[-705,1200]],"height":30,"face":15,"plateau":50,"fade":160,"vary":{"face":0.45,"wavelength":80,"gullies":3,"gullyWavelength":35,"headlands":12,"height":0.5,"heightWavelength":65,"heightReach":30}}
   ],
+  "terraces": [
+    {"id":"quarry-benches-north","polygon":[[352,110],[560,110],[560,228],[352,228]],"step":6,"offset":16.5,"riser":0.3,"strength":1,"blend":10},
+    {"id":"quarry-benches-south","polygon":[[352,258],[560,258],[560,370],[352,370]],"step":6,"offset":16.5,"riser":0.3,"strength":1,"blend":10},
+    {"id":"quarry-shelf","polygon":[[443,226],[474,224],[474,262],[443,258]],"step":14,"offset":46.5,"riser":0.3,"strength":1,"blend":8},
+    {"id":"grade-strata","polygon":[[300,-770],[480,-770],[480,-430],[330,-430]],"step":9,"riser":0.35,"strength":0.8,"blend":60},
+    {"id":"rattlesnake-strata","polygon":[[50,-830],[260,-830],[260,-590],[50,-585]],"step":6,"riser":0.35,"strength":0.85,"blend":50},
+    {"id":"backridge-strata","polygon":[[730,-780],[910,-780],[910,-330],[730,-330]],"step":9,"riser":0.35,"strength":0.75,"blend":60},
+    {"id":"coyote-strata","polygon":[[-330,-900],[-40,-900],[-40,-790],[-330,-790]],"step":7,"riser":0.35,"strength":0.7,"blend":60},
+    {"id":"ranch-strata","polygon":[[790,460],[930,460],[930,800],[790,800]],"step":8,"riser":0.35,"strength":0.7,"blend":60}
+  ],
+  "relief": {"wavelength":130,"octaves":3,"gain":0.45,"ridged":0.7,"regions":[
+    {"id":"north-hills","polygon":[[-520,-960],[430,-960],[430,-610],[250,-625],[60,-625],[-120,-700],[-480,-720]],"amplitude":9,"blend":80},
+    {"id":"ridge-flank","polygon":[[330,-560],[470,-560],[470,-300],[330,-300]],"amplitude":7,"blend":60},
+    {"id":"east-hills","polygon":[[740,-960],[960,-960],[960,-120],[720,-120]],"amplitude":10,"blend":80},
+    {"id":"ranch-hills","polygon":[[785,330],[960,200],[960,900],[785,860]],"amplitude":7,"blend":80},
+    {"id":"south-fields","polygon":[[60,830],[520,830],[520,960],[60,960]],"amplitude":4,"blend":60},
+    {"id":"south-bluffs","polygon":[[-600,860],[-180,860],[-180,960],[-600,960]],"amplitude":6,"blend":60}
+  ]},
+  "rockSlope": 0.75,
   "noise": {"amplitude":2.5,"wavelength":420,"octaves":5,"gain":0.5,"ridged":0.35,"warp":{"amplitude":90,"wavelength":350},"regions":[{"id":"bulli-ridge","polygon":[[430,-960],[960,-960],[960,-150],[640,-60],[440,-160]],"amplitude":12,"blend":160},{"id":"north-wilds","polygon":[[-560,-960],[300,-960],[300,-560],[-150,-540],[-520,-600]],"amplitude":11,"blend":150},{"id":"ranch","polygon":[[180,300],[960,120],[960,960],[180,960]],"amplitude":8,"blend":200}]},
   "regions": [
-    {"id":"dunes","surface":"sand","polygon":[[-712,-620],[-610,-620],[-600,-345],[-690,-345]]}
+    {"id":"canal-leap-bank","polygon":[[-337,233],[-283,233],[-283,239],[-337,239]],"surface":"concrete"},
+    {"id":"dunes","surface":"sand","polygon":[[-712,-620],[-610,-620],[-600,-345],[-690,-345]]},
+    {"id":"quarry-walls","surface":"rock","polygon":[[330,196],[352,172],[400,142],[470,132],[520,150],[520,340],[470,352],[400,342],[352,316],[330,292]]},
+    {"id":"quarry-chute","surface":"gravel","polygon":[[344,232],[380,233],[442,235],[446,241],[471,241],[471,253],[446,253],[442,251],[380,250.5],[344,254]]},
+    {"id":"quarry-floor","surface":"gravel","polygon":[[258,214],[288,192],[322,186],[346,196],[354,226],[354,266],[346,302],[322,316],[288,310],[258,288]]}
   ],
   "ridges": [
     {"id":"bulli-ridge","line":[[410,-240,4],[480,-420,66],[560,-600,100],[640,-760,118],[745,-885,106],[900,-960,74]],"width":520},
@@ -45,6 +70,11 @@
     {"id":"oak-canyon","line":[[560,720],[430,650],[310,530],[210,410]],"depth":10,"width":70},
     {"id":"ridge-gully","line":[[430,-600],[360,-500],[300,-440]],"depth":12,"width":60},
     {"id":"spur-gully","line":[[760,-600],[840,-500],[900,-400]],"depth":12,"width":70},
+    {"id":"rattlesnake-canyon","line":[[25,-525],[82,-562],[120,-612],[128,-668],[160,-716],[200,-752]],"depth":8,"width":44},
+    {"id":"north-gully-1","line":[[-40,-905],[-60,-800],[-30,-740]],"depth":10,"width":46},
+    {"id":"ranch-gully","line":[[760,300],[725,390],[700,470]],"depth":8,"width":50},
+    {"id":"backridge-gully","line":[[800,-440],[800,-330],[770,-230]],"depth":10,"width":52},
+    {"id":"grade-gully","line":[[430,-790],[340,-800],[250,-770]],"depth":9,"width":44},
     {"id":"coyote-wash","line":[[-150,-560],[-240,-690],[-330,-770]],"depth":8,"width":50}
   ]
 }

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Encodes prepared refactor PBR biomes, lore billboards/decals, and map preview UI cards
-// into public/textures/biomes/, public/textures/billboards/, and public/ui/.
+// into public/textures/biomes/ and public/textures/billboards/.
 //
 // Orientation: every standalone KTX2 here is encoded with flipY: true (matching
 // public/textures/manifest.json and THREE.TextureLoader UV conventions).
@@ -22,7 +22,6 @@ const CATALOG = JSON.parse(fs.readFileSync(path.join(HERE, 'refactor-prompts.jso
 
 const BIOMES_OUT = path.join(REPO, 'public', 'textures', 'biomes');
 const BILLBOARDS_OUT = path.join(REPO, 'public', 'textures', 'billboards');
-const UI_OUT = path.join(REPO, 'public', 'ui');
 
 const force = process.argv.includes('--force');
 const sha = bytes => createHash('sha256').update(bytes).digest('hex').slice(0, 16);
@@ -163,32 +162,11 @@ fs.writeFileSync(path.join(BIOMES_OUT, 'manifest.json'), JSON.stringify(biomeMan
 billboardManifest.textures = Object.fromEntries(Object.entries(billboardManifest.textures).sort(([a], [b]) => a.localeCompare(b)));
 fs.writeFileSync(path.join(BILLBOARDS_OUT, 'manifest.json'), JSON.stringify(billboardManifest, null, 1) + '\n');
 
-// 3. Map Picker Preview Cards -> public/ui/map-<id>.webp (800x450, <= 60 KB each)
-fs.mkdirSync(UI_OUT, { recursive: true });
-let uiBytes = 0;
-const UI_TARGET_BYTES = 59 * 1024;
-for (const u of CATALOG.ui) {
-    const src = path.join(PREP, 'ui', `${u.id}.png`);
-    const dst = path.join(UI_OUT, `${u.id}.webp`);
-    let q = 84;
-    let buf = await sharp(src).resize(u.outWidth, u.outHeight, { fit: 'cover' })
-        .webp({ quality: q, preset: 'photo', smartSubsample: true, effort: 6 }).toBuffer();
-    while (buf.byteLength > UI_TARGET_BYTES && q > 32) {
-        q -= 4;
-        buf = await sharp(src).resize(u.outWidth, u.outHeight, { fit: 'cover' })
-            .webp({ quality: q, preset: 'photo', smartSubsample: true, effort: 6 }).toBuffer();
-    }
-    fs.writeFileSync(dst, buf);
-    uiBytes += buf.byteLength;
-    console.log(`[ui]        ${(u.id + '.webp').padEnd(24)} ${u.outWidth}x${u.outHeight} q=${q} ${(buf.byteLength / 1024).toFixed(1)} KB`);
-}
-
 const biomeBytes = Object.values(biomeManifest.textures).reduce((s, e) => s + e.bytes, 0);
 const billboardBytes = Object.values(billboardManifest.textures).reduce((s, e) => s + e.bytes, 0);
 console.log(
     `\n[build-refactor] summary: biomes=${(biomeBytes / 1024 / 1024).toFixed(2)} MB (${biomeJobs.length} files), ` +
     `billboards=${(billboardBytes / 1024 / 1024).toFixed(2)} MB (${billboardJobs.length} files), ` +
-    `ui=${(uiBytes / 1024).toFixed(1)} KB (${CATALOG.ui.length} files), ` +
-    `total_new=${((biomeBytes + billboardBytes + uiBytes) / 1024 / 1024).toFixed(2)} MB`
+    `total_new=${((biomeBytes + billboardBytes) / 1024 / 1024).toFixed(2)} MB`
 );
 if (force) console.log('[build-refactor] --force completed');

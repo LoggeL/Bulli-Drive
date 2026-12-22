@@ -55,6 +55,25 @@ afterEach(() => {
     localStorage.clear();
 });
 
+// Enough of the rest for the cars' nodes (effects/carSounds.ts)
+function withCars(context: Record<string, unknown>): { target: unknown } {
+    const param = () => ({ value: 0, setTargetAtTime() {} });
+    const node = () => {
+        const own = {
+            target: null as unknown, frequency: param(), Q: param(), playbackRate: param(), threshold: param(), knee: param(), ratio: param(),
+            attack: param(), release: param(), connect(target: unknown) { own.target = target; }, start() {}
+        };
+        return own;
+    };
+    // The last node before the output
+    const limit = node();
+    Object.assign(context, {
+        createBuffer: (_channels: number, length: number) => ({ getChannelData: () => new Float32Array(length) }),
+        createBufferSource: node, createBiquadFilter: node, createDynamicsCompressor: () => limit
+    });
+    return limit;
+}
+
 describe('the sound setting', () => {
     it('starts muted when it was switched off on the last visit', async () => {
         localStorage.setItem('bulli-sound', 'off');
@@ -82,5 +101,22 @@ describe('the sound setting', () => {
         sounds.playHitSound();
         expect(masters()).toHaveLength(1);
         expect(master()!.gain.value).toBe(0);
+    });
+
+    it('sends the cars through the same master', async () => {
+        await load();
+        const { context, master, masters } = fakeContext();
+        const limit = withCars(context);
+        state.audioCtx = context as never;
+        sounds.playHitSound();
+        expect(sounds.carSounds()).toBeNull();
+        sounds.initSounds();
+        const cars = sounds.carSounds();
+        expect(cars).not.toBeNull();
+        expect(limit.target).toBe(master());
+        expect(masters()).toHaveLength(1);
+        // A second DRIVE keeps them
+        sounds.initSounds();
+        expect(sounds.carSounds()).toBe(cars);
     });
 });

@@ -16,6 +16,9 @@ const exclude = ['tests/integration/**', 'node_modules/**'];
 export default defineConfig({
     test: {
         environment: 'node',
+        // The CI runner takes up to ten times as long as a desktop for the
+        // sweeps over a whole map or a whole field of speeds and offsets
+        testTimeout: process.env.CI ? 30_000 : 5_000,
         projects: [
             {
                 extends: true,

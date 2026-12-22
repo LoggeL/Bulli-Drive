@@ -3,6 +3,16 @@
  "_doc": "Written by tools/textures/build.mjs. KTX2 files are encoded with flipY (sample like TextureLoader JPG/PNG). kind: color = sRGB, data/normal = linear.",
  "flipY": true,
  "textures": {
+  "generated/asphalt_grain": {
+   "file": "generated/asphalt_grain.webp",
+   "kind": "data",
+   "width": 512,
+   "height": 512,
+   "encoding": "webp",
+   "bytes": 116794,
+   "hash": "5e3687d8ec14f060",
+   "source": "tools/textures/landscape.py"
+  },
   "generated/fan_fronds": {
    "file": "generated/fan_fronds.ktx2",
    "kind": "color",
@@ -13,6 +23,46 @@
    "hash": "68dd0b9d9269b1b0",
    "sourceHash": "f51f693fd2588049",
    "settings": "1:color:1024"
+  },
+  "generated/grass_atlas": {
+   "file": "generated/grass_atlas.webp",
+   "kind": "data",
+   "width": 1024,
+   "height": 512,
+   "encoding": "webp",
+   "bytes": 122946,
+   "hash": "7a66f4eb8ab3d182",
+   "source": "tools/textures/landscape.py"
+  },
+  "generated/ground_cover": {
+   "file": "generated/ground_cover.webp",
+   "kind": "data",
+   "width": 512,
+   "height": 512,
+   "encoding": "webp",
+   "bytes": 55484,
+   "hash": "e98fb348adcf60cb",
+   "source": "tools/textures/landscape.py"
+  },
+  "generated/ground_relief": {
+   "file": "generated/ground_relief.webp",
+   "kind": "data",
+   "width": 512,
+   "height": 512,
+   "encoding": "webp",
+   "bytes": 107008,
+   "hash": "602b01d003728063",
+   "source": "tools/textures/landscape.py"
+  },
+  "generated/leaf_atlas": {
+   "file": "generated/leaf_atlas.webp",
+   "kind": "data",
+   "width": 1024,
+   "height": 1024,
+   "encoding": "webp",
+   "bytes": 630182,
+   "hash": "2ab8ddfedb84284e",
+   "source": "tools/textures/landscape.py"
   },
   "generated/palm_fronds": {
    "file": "generated/palm_fronds.ktx2",
@@ -47,6 +97,16 @@
    "sourceHash": "63c5deb790ee9ecd",
    "settings": "1:normal:256"
   },
+  "generated/road_wear": {
+   "file": "generated/road_wear.webp",
+   "kind": "data",
+   "width": 1024,
+   "height": 1024,
+   "encoding": "webp",
+   "bytes": 263976,
+   "hash": "0eccc15e5ae06a4a",
+   "source": "tools/textures/landscape.py"
+  },
   "generated/rock_albedo": {
    "file": "generated/rock_albedo.ktx2",
    "kind": "color",
@@ -57,6 +117,16 @@
    "hash": "ff21fb51edc0ee57",
    "sourceHash": "ee545528d45a5c93",
    "settings": "1:color:512"
+  },
+  "generated/sea_foam": {
+   "file": "generated/sea_foam.webp",
+   "kind": "data",
+   "width": 512,
+   "height": 512,
+   "encoding": "webp",
+   "bytes": 105360,
+   "hash": "d66d8ffcd21c5fbe",
+   "source": "tools/textures/landscape.py"
   },
   "generated/shrubs": {
    "file": "generated/shrubs.ktx2",
@@ -80,6 +150,16 @@
    "sourceHash": "e35a43ed0644e550",
    "settings": "1:color:1024"
   },
+  "generated/wall_signs": {
+   "file": "generated/wall_signs.webp",
+   "kind": "data",
+   "width": 1024,
+   "height": 512,
+   "encoding": "webp",
+   "bytes": 33280,
+   "hash": "d99758021043c013",
+   "source": "tools/textures/wall_signs.py"
+  },
   "generated/world_noise": {
    "file": "generated/world_noise.ktx2",
    "kind": "data",
@@ -90,39 +170,6 @@
    "hash": "6e9d6143253be5ca",
    "sourceHash": "24a1ec756b18ccdc",
    "settings": "1:data:256"
-  },
-  "pbr/asphalt_albedo": {
-   "file": "pbr/asphalt_albedo.ktx2",
-   "kind": "color",
-   "width": 1024,
-   "height": 1024,
-   "encoding": "etc1s",
-   "bytes": 223901,
-   "hash": "46f69f07dc1942f8",
-   "sourceHash": "1aa5ce99f58a625c",
-   "settings": "1:color:1024"
-  },
-  "pbr/asphalt_arm": {
-   "file": "pbr/asphalt_arm.ktx2",
-   "kind": "data",
-   "width": 1024,
-   "height": 1024,
-   "encoding": "etc1s",
-   "bytes": 229431,
-   "hash": "a475723be0e410ed",
-   "sourceHash": "56bd8e591a3db579",
-   "settings": "1:data:1024"
-  },
-  "pbr/asphalt_normal": {
-   "file": "pbr/asphalt_normal.ktx2",
-   "kind": "normal",
-   "width": 512,
-   "height": 512,
-   "encoding": "uastc",
-   "bytes": 320512,
-   "hash": "3e469a787ab86ce4",
-   "sourceHash": "42a1c381b53204e8",
-   "settings": "1:normal:512"
   },
   "pbr/grass_albedo": {
    "file": "pbr/grass_albedo.ktx2",
@@ -146,17 +193,6 @@
    "sourceHash": "8bebfb639ef74f65",
    "settings": "1:color:512"
   },
-  "pbr/grass_dry_arm": {
-   "file": "pbr/grass_dry_arm.ktx2",
-   "kind": "data",
-   "width": 512,
-   "height": 512,
-   "encoding": "etc1s",
-   "bytes": 69916,
-   "hash": "a168f2d4cd17eb51",
-   "sourceHash": "94107e39002fd6de",
-   "settings": "1:data:512"
-  },
   "pbr/grass_dry_normal": {
    "file": "pbr/grass_dry_normal.ktx2",
    "kind": "normal",
@@ -167,39 +203,6 @@
    "hash": "a0b67b6078fefef9",
    "sourceHash": "5afc122862b4c91f",
    "settings": "1:normal:512"
-  },
-  "pbr/roof_gravel_albedo": {
-   "file": "pbr/roof_gravel_albedo.ktx2",
-   "kind": "color",
-   "width": 256,
-   "height": 256,
-   "encoding": "etc1s",
-   "bytes": 17778,
-   "hash": "f7371d6c765a27f0",
-   "sourceHash": "7b866b32d73f74f2",
-   "settings": "1:color:256"
-  },
-  "pbr/roof_gravel_arm": {
-   "file": "pbr/roof_gravel_arm.ktx2",
-   "kind": "data",
-   "width": 256,
-   "height": 256,
-   "encoding": "etc1s",
-   "bytes": 18815,
-   "hash": "408378434a849521",
-   "sourceHash": "f9ac62177978eb1e",
-   "settings": "1:data:256"
-  },
-  "pbr/roof_gravel_normal": {
-   "file": "pbr/roof_gravel_normal.ktx2",
-   "kind": "normal",
-   "width": 256,
-   "height": 256,
-   "encoding": "uastc",
-   "bytes": 77229,
-   "hash": "32446d32a441f25e",
-   "sourceHash": "7b88d5d9e36f9f59",
-   "settings": "1:normal:256"
   },
   "pbr/sand_albedo": {
    "file": "pbr/sand_albedo.ktx2",
@@ -212,28 +215,6 @@
    "sourceHash": "5b849983d08fda1c",
    "settings": "1:color:256"
   },
-  "pbr/sand_arm": {
-   "file": "pbr/sand_arm.ktx2",
-   "kind": "data",
-   "width": 256,
-   "height": 256,
-   "encoding": "etc1s",
-   "bytes": 17729,
-   "hash": "22e79e9c461a640e",
-   "sourceHash": "6e4b9f37e825035b",
-   "settings": "1:data:256"
-  },
-  "pbr/sand_normal": {
-   "file": "pbr/sand_normal.ktx2",
-   "kind": "normal",
-   "width": 256,
-   "height": 256,
-   "encoding": "uastc",
-   "bytes": 78672,
-   "hash": "f6da660a9dcd2823",
-   "sourceHash": "0133712fbe5de738",
-   "settings": "1:normal:256"
-  },
   "pbr/sidewalk_albedo": {
    "file": "pbr/sidewalk_albedo.ktx2",
    "kind": "color",
@@ -244,17 +225,6 @@
    "hash": "224ce2457f214d83",
    "sourceHash": "6403524d194100d8",
    "settings": "1:color:512"
-  },
-  "pbr/sidewalk_arm": {
-   "file": "pbr/sidewalk_arm.ktx2",
-   "kind": "data",
-   "width": 512,
-   "height": 512,
-   "encoding": "etc1s",
-   "bytes": 67234,
-   "hash": "cc1649bdd2a9d3ec",
-   "sourceHash": "baaea8404331ead2",
-   "settings": "1:data:512"
   },
   "pbr/sidewalk_normal": {
    "file": "pbr/sidewalk_normal.ktx2",
@@ -302,17 +272,6 @@
   }
  },
  "materials": {
-  "asphalt": {
-   "tileMeters": 3,
-   "source": "https://polyhaven.com/a/asphalt_02",
-   "authors": [
-    "Rob Tuytel"
-   ],
-   "license": "CC0-1.0",
-   "albedo": "pbr/asphalt_albedo",
-   "normal": "pbr/asphalt_normal",
-   "arm": "pbr/asphalt_arm"
-  },
   "sidewalk": {
    "tileMeters": 2.5,
    "source": "https://polyhaven.com/a/concrete_floor_03",
@@ -322,8 +281,7 @@
    ],
    "license": "CC0-1.0",
    "albedo": "pbr/sidewalk_albedo",
-   "normal": "pbr/sidewalk_normal",
-   "arm": "pbr/sidewalk_arm"
+   "normal": "pbr/sidewalk_normal"
   },
   "stucco": {
    "tileMeters": 2,
@@ -335,17 +293,6 @@
    "albedo": "pbr/stucco_albedo",
    "normal": "pbr/stucco_normal",
    "arm": "pbr/stucco_arm"
-  },
-  "roof_gravel": {
-   "tileMeters": 2.2,
-   "source": "https://polyhaven.com/a/tarred_gravel",
-   "authors": [
-    "Dimitrios Savva"
-   ],
-   "license": "CC0-1.0",
-   "albedo": "pbr/roof_gravel_albedo",
-   "normal": "pbr/roof_gravel_normal",
-   "arm": "pbr/roof_gravel_arm"
   },
   "grass": {
    "tileMeters": 2,
@@ -364,8 +311,7 @@
    ],
    "license": "CC0-1.0",
    "albedo": "pbr/grass_dry_albedo",
-   "normal": "pbr/grass_dry_normal",
-   "arm": "pbr/grass_dry_arm"
+   "normal": "pbr/grass_dry_normal"
   },
   "sand": {
    "tileMeters": 30,
@@ -374,9 +320,7 @@
     "Rob Tuytel"
    ],
    "license": "CC0-1.0",
-   "albedo": "pbr/sand_albedo",
-   "normal": "pbr/sand_normal",
-   "arm": "pbr/sand_arm"
+   "albedo": "pbr/sand_albedo"
   }
  },
  "hdri": {
@@ -435,6 +379,38 @@
   "world_noise": {
    "texture": "generated/world_noise",
    "note": "tileable macro variation noise"
+  },
+  "asphalt_grain": {
+   "texture": "generated/asphalt_grain",
+   "note": "albedo factor, normal x y"
+  },
+  "grass_atlas": {
+   "texture": "generated/grass_atlas",
+   "note": "4 x 2 tufts: shade, cut-out, accent"
+  },
+  "ground_cover": {
+   "texture": "generated/ground_cover",
+   "note": "bushes from above: height, normal x y"
+  },
+  "ground_relief": {
+   "texture": "generated/ground_relief",
+   "note": "eroded slopes: normal x y, water runs"
+  },
+  "leaf_atlas": {
+   "texture": "generated/leaf_atlas",
+   "note": "4 x 4 leaf clusters: shade, cut-out, leaf age"
+  },
+  "road_wear": {
+   "texture": "generated/road_wear",
+   "note": "fine cracks, crazed cracks, stains"
+  },
+  "sea_foam": {
+   "texture": "generated/sea_foam",
+   "note": "foam as a threshold of its density, bubbles"
+  },
+  "wall_signs": {
+   "texture": "generated/wall_signs",
+   "note": "2 x 3 painted wall signs: distance to the ink's edge"
   }
  }
 }

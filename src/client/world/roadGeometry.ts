@@ -27,10 +27,12 @@ export const ROAD_LAYERS: readonly RoadLayer[] = ['asphalt', 'concrete', 'dirt',
 
 // Centre line codes of roadA.x (-1: no line markings at all)
 export const CENTRE_CODE: Record<RoadProfile['markings']['center'], number> = {
-    none: 0, dashedWhite: 1, dashedYellow: 2, solidYellow: 3, doubleYellow: 4
+    none: 0, dashedWhite: 1, dashedYellow: 2, solidYellow: 3, doubleYellow: 4, solidWhite: 5
 };
 // Flags of roadA.w
-export const ROAD_FLAG = { edges: 1, parallelParking: 2, angledParking: 4, parkingLot: 8 } as const;
+export const ROAD_FLAG = { edges: 1, parallelParking: 2, angledParking: 4, parkingLot: 8, wear: 16, kerbLeft: 256, kerbRight: 512 } as const;
+// The profile's wear in roadA.w: 0 to this many times ROAD_FLAG.wear
+export const WEAR_STEPS = 15;
 // Codes at an edge end (start and end of roadB.y): stop line, crosswalk
 export const END_CODE = { stop: 1, crosswalk: 2 } as const;
 
@@ -205,6 +207,9 @@ function edgeAttributes(net: RoadNetwork, edge: RoadEdgeData, start: number, end
     if (m.edges) flags |= ROAD_FLAG.edges;
     if (m.parking === 'parallel') flags |= ROAD_FLAG.parallelParking;
     if (m.parking === 'angled') flags |= ROAD_FLAG.angledParking;
+    flags += ROAD_FLAG.wear * Math.round(p.wear * WEAR_STEPS);
+    if (p.curb.left) flags |= ROAD_FLAG.kerbLeft;
+    if (p.curb.right) flags |= ROAD_FLAG.kerbRight;
     const lanes = m.lanes === 'dashed' ? p.lanes : [1, 1];
     const paved = p.surface === 'asphalt' || p.surface === 'concrete';
     return {
@@ -693,6 +698,48 @@ function addAreaWalls(
     }
 }
 
+// markings.bends: a bend tighter than this radius gets a solid line (m), its
+// turn measured over this far before and behind, and no stretch of either
+// line is shorter than this
+export const BEND_RADIUS = 250;
+const BEND_WINDOW = 10;
+const BEND_MIN_RUN = 24;
+
+function inBend(edge: RoadEdgeData, s: number): boolean {
+    const from = Math.max(0, s - BEND_WINDOW), to = Math.min(edge.length, s + BEND_WINDOW);
+    const a = pointAt(edge.samples, from), b = pointAt(edge.samples, to);
+    return Math.abs(Math.atan2(a.tx * b.tz - a.tz * b.tx, a.tx * b.tx + a.tz * b.tz)) * BEND_RADIUS > to - from;
+}
+
+/**
+ * A ribbon's stations cut where its centre line changes between dashed and
+ * solid (both pieces keep the station at the cut); one piece on a road
+ * whose profile does not ask for it.
+ */
+export function centreRuns(edge: RoadEdgeData, stations: readonly number[]): { stations: number[]; solid: boolean }[] {
+    if (edge.profile.markings.bends !== 'solid') return [{ stations: [...stations], solid: false }];
+    const runs: { stations: number[]; solid: boolean }[] = [];
+    for (let k = 1; k < stations.length; k++) {
+        const solid = inBend(edge, (stations[k - 1] + stations[k]) / 2);
+        const last = runs[runs.length - 1];
+        if (last && last.solid === solid) last.stations.push(stations[k]);
+        else runs.push({ stations: [stations[k - 1], stations[k]], solid });
+    }
+    // A stretch too short to read joins its neighbours, short gaps between
+    // two bends before short bends
+    for (const solid of [false, true]) {
+        for (let k = 0; runs.length > 1 && k < runs.length; k++) {
+            const run = runs[k];
+            if (run.solid !== solid || run.stations[run.stations.length - 1] - run.stations[0] >= BEND_MIN_RUN) continue;
+            const from = Math.max(0, k - 1), to = Math.min(runs.length - 1, k + 1);
+            const joined = runs.slice(from, to + 1).flatMap((r, i) => (i ? r.stations.slice(1) : r.stations));
+            runs.splice(from, to - from + 1, { stations: joined, solid: !solid });
+            k = from;
+        }
+    }
+    return runs;
+}
+
 function addAreaCurb(out: MeshArrays, polygon: readonly Vec2[], height: HeightFn): void {
     const top = 0.15;
     let cx = 0, cz = 0;
@@ -729,7 +776,10 @@ export function buildRoadGeometry(net: RoadNetwork, height: HeightFn): Record<Ro
         const { a, b } = edgeAttributes(net, edge, start, end);
         for (const run of runs) {
             const stations = edgeStations(edge, run.from, run.to, height);
-            addRibbon(layers[layer], edge, stations, height, -edge.halfWidth, edge.halfWidth, () => ROAD_LIFT, a, b, true);
+            for (const piece of centreRuns(edge, stations)) {
+                const marks = piece.solid ? [CENTRE_CODE.solidWhite, ...a.slice(1)] : a;
+                addRibbon(layers[layer], edge, piece.stations, height, -edge.halfWidth, edge.halfWidth, () => ROAD_LIFT, marks, b, true);
+            }
             addSidewalk(layers.walk, edge, stations, height, 1);
             addSidewalk(layers.walk, edge, stations, height, -1);
         }
@@ -738,41 +788,4 @@ export function buildRoadGeometry(net: RoadNetwork, height: HeightFn): Record<Ro
     for (const node of net.nodes) if (node.def.kind === 'junction') addJunction(layers, net, node, height);
     for (const area of net.areas) addArea(layers, area, height);
     return layers;
-}
-
-// ---- Chunks ----
-
-/**
- * Splits a layer's arrays into chunks (docs/phase-3-design.md 9): each
- * triangle goes to the chunk of its centroid, with copies of its vertices
- * (a vertex shared across a chunk border is in both).
- */
-export function splitByChunk(arrays: MeshArrays, chunkOf: (x: number, z: number) => number): Map<number, MeshArrays> {
-    const out = new Map<number, { arrays: MeshArrays; remap: Map<number, number> }>();
-    const P = arrays.positions, I = arrays.index;
-    const copy = (target: MeshArrays, remap: Map<number, number>, v: number): number => {
-        let w = remap.get(v);
-        if (w !== undefined) return w;
-        w = target.vertexCount;
-        target.positions.push(P[v * 3], P[v * 3 + 1], P[v * 3 + 2]);
-        target.normals.push(arrays.normals[v * 3], arrays.normals[v * 3 + 1], arrays.normals[v * 3 + 2]);
-        target.uvs.push(arrays.uvs[v * 2], arrays.uvs[v * 2 + 1]);
-        for (let k = 0; k < 4; k++) {
-            target.roadA.push(arrays.roadA[v * 4 + k]);
-            target.roadB.push(arrays.roadB[v * 4 + k]);
-        }
-        remap.set(v, w);
-        return w;
-    };
-    for (let t = 0; t < I.length; t += 3) {
-        const a = I[t], b = I[t + 1], c = I[t + 2];
-        const chunk = chunkOf((P[a * 3] + P[b * 3] + P[c * 3]) / 3, (P[a * 3 + 2] + P[b * 3 + 2] + P[c * 3 + 2]) / 3);
-        let entry = out.get(chunk);
-        if (!entry) {
-            entry = { arrays: new MeshArrays(), remap: new Map() };
-            out.set(chunk, entry);
-        }
-        entry.arrays.index.push(copy(entry.arrays, entry.remap, a), copy(entry.arrays, entry.remap, b), copy(entry.arrays, entry.remap, c));
-    }
-    return new Map([...out].map(([chunk, entry]) => [chunk, entry.arrays]));
 }

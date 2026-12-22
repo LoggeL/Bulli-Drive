@@ -42,6 +42,14 @@ let discoveryDefs: readonly DiscoveryDef[] = [];
 let discoveryFoundIds: ReadonlySet<string> = new Set();
 let discoveryPinnedId: string | null = null;
 
+/** Draws more symbols on the driving radar, under the other cars; `project` gives the spot of a world position. */
+export type RadarLayer = (ctx: CanvasRenderingContext2D, project: (x: number, z: number) => MarkerPoint, now: number) => void;
+let radarLayer: RadarLayer | null = null;
+
+export function setRadarLayer(layer: RadarLayer | null): void {
+    radarLayer = layer;
+}
+
 /** Supplies discovery markers & radar target pin for the active map. */
 export function setMinimapDiscoveries(
     defs: readonly DiscoveryDef[],
@@ -54,12 +62,14 @@ export function setMinimapDiscoveries(
     lastUpdate = -Infinity;
 }
 
-interface MarkerPoint {
+export interface MarkerPoint {
     x: number;
     y: number;
     offMap: boolean;
     direction: number;
 }
+
+const TRAFFIC_MARKER = 'rgba(214, 218, 214, 0.72)';
 
 function worldToRadarMarker(x: number, z: number, originX: number, originZ: number, heading: number): MarkerPoint {
     const offset = radarOffset((x - originX) * radarPixelsPerMetre, (z - originZ) * radarPixelsPerMetre, heading);
@@ -616,17 +626,19 @@ export function updateMinimap(now: number) {
         }
     }
 
+    radarLayer?.(ctx, (x, z) => worldToRadarMarker(x, z, originX, originZ, heading), now);
+
     for (const id in state.remotePlayers) {
         const remote = state.remotePlayers[id];
+        const point = worldToRadarMarker(remote.group.position.x, remote.group.position.z, originX, originZ, heading);
+        // Traffic: a small pale dot, and none at the rim
+        if (remote.traffic) {
+            if (!point.offMap && remote.bodyGroup.visible) drawMarker(ctx, point, 1.7, TRAFFIC_MARKER);
+            continue;
+        }
         drawMarker(
             ctx,
-            worldToRadarMarker(
-                remote.group.position.x,
-                remote.group.position.z,
-                originX,
-                originZ,
-                heading
-            ),
+            point,
             2.8,
             colorToCss(remote.colorCode),
             '#fff8e7'

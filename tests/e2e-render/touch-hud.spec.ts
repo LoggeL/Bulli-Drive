@@ -2,11 +2,14 @@ import { devices, type Page } from '@playwright/test';
 import type { RaceDebugSnapshot } from '../../src/client/e2eHook.js';
 import { test, expect, joinGame, placeOnClearRunway, waitFrames, debugCall } from '../e2e/fixtures.js';
 
-// The touch HUD of the Party in six phone and tablet viewports: no
-// control, panel or prompt covers another or leaves the screen, the room
-// chip stays clear of the map and the controls, and the controls stay off
-// the standing car and clear of the sandbox banner (?sandbox=1, same
-// CSS). Then, on the same page (a second page load costs the job some
+// The touch HUD of the Party in eight phone and tablet viewports: no
+// control, panel or prompt covers another or leaves the screen, nothing
+// stands before the road ahead, DRIFT lies in the corner of the right
+// thumb and RESET far from it, the room chip stays clear of the map and
+// the controls, and the controls stay off the standing car and clear of the
+// sandbox banner (?sandbox=1, same CSS). The same for an attempt and a
+// result of the open world (activities.css), which stand in for the score
+// pill and the powerups. Then, on the same page (a second page load costs the job some
 // 10 s), the race HUD (docs/phase-2-design.md, 17.5): the race pill,
 // BRAKE, and the countdown, the banner and the GO zone clear of the
 // controls. On the way it is the race's path on the phone: the room chip,
@@ -29,12 +32,27 @@ const round = (box: Box) => `[${Math.round(box.x)}..${Math.round(box.x + box.wid
 // Touch HUD elements that must never cover each other, with the reset
 // prompt shown: it appears exactly when the player is stuck
 const HUD = [
-    '#btn-drift', '#btn-boost', '#btn-autogas', '#btn-reset', '#btn-shoot', '#btn-honk',
+    '#btn-drift', '#btn-boost', '#btn-autogas', '#btn-reset', '#btn-shoot', '#btn-honk', '#btn-camera',
     '#joystick-move', '#interaction-prompt', '#drive-meter', '#map-panel', '#score-container', '#player-list'
 ];
+// What an open world drive shows instead of the pill: the attempt under way
+// and the card of a result
+const DRIVE_HUD = [...HUD.filter(selector => selector !== '#score-container' && selector !== '#btn-shoot'), '.activity-live', '.activity-card'];
 // Touch controls, which must also stay off the car itself (standing on
 // the runway of the driving tests) and clear of the sandbox banner
-const CONTROLS = ['#btn-drift', '#btn-boost', '#btn-autogas', '#btn-reset', '#btn-shoot', '#btn-honk', '#joystick-move'];
+const CONTROLS = ['#btn-drift', '#btn-boost', '#btn-autogas', '#btn-reset', '#btn-shoot', '#btn-honk', '#btn-camera', '#joystick-move'];
+
+/**
+ * The road ahead: the middle of the picture from above the horizon (a third
+ * down) to the car, 24 % of the width sideways and 56 % upright.
+ */
+function roadAhead(width: number, height: number, car: CarBox): Box {
+    const upright = height > width;
+    const half = width * (upright ? 0.28 : 0.12);
+    const top = height * (upright ? 0.28 : 0.2);
+    return { x: width / 2 - half, y: top, width: 2 * half, height: car.bottom - top };
+}
+
 interface CarBox { left: number; right: number; top: number; bottom: number }
 
 // The car's screen box in CSS pixels, once the camera has caught up with
@@ -63,17 +81,20 @@ async function carBox(page: Page, width: number, height: number): Promise<CarBox
 
 // The narrowest and the most common phone upright and on its side, the
 // tablet both ways (a 320 x 658 and a 360 x 640 phone lie between the
-// first two and never failed alone)
+// first two and never failed alone); a common Android phone on its side with
+// the browser's bars, and a large phone, wider than the tablets begin
 const VIEWPORTS = [
     { name: 'iPhone 13', width: 390, height: 664 },
     { name: 'iPhone SE', width: 320, height: 568 },
     { name: 'iPhone 13 landscape', width: 750, height: 342 },
     { name: 'iPhone SE landscape', width: 568, height: 320 },
+    { name: 'Android landscape', width: 780, height: 290 },
+    { name: 'iPhone 15 Pro Max landscape', width: 932, height: 430 },
     { name: 'iPad portrait', width: 768, height: 1024 },
     { name: 'iPad landscape', width: 1024, height: 768 }
 ];
 
-test('the Party and the race touch HUD in six viewports: nothing overlaps, the car stays free', async ({ openPlayer }) => {
+test('the Party, open world and race touch HUD in eight viewports: nothing overlaps, car and road stay free', async ({ openPlayer }) => {
     const player = await openPlayer('touch-hud');
     const { page } = player;
     await joinGame(player, 'E2E Touch HUD', '', 'party');
@@ -122,6 +143,13 @@ test('the Party and the race touch HUD in six viewports: nothing overlaps, the c
                 if (a && b && overlaps(a, b)) problems.push(`${viewport.name}: ${boxes[i].selector} ${round(a)} overlaps ${boxes[j].selector} ${round(b)}`);
             }
         }
+        const road = roadAhead(viewport.width, viewport.height, car);
+        for (const { selector, box } of boxes) {
+            if (box && selector !== '#interaction-prompt' && overlaps(box, road)) problems.push(`${viewport.name}: ${selector} ${round(box)} stands before the road ${round(road)}`);
+        }
+        problems.push(...thumbProblems(viewport, boxes));
+        problems.push(...await driveHudProblems(page, viewport, road));
+        problems.push(...await goalLineProblems(page, viewport, road));
         // The room chip (inside #player-list) stays clear of the map and the controls
         const chip = (await page.locator('#room-chip').boundingBox())!;
         if (chip.x < 0 || chip.x + chip.width > viewport.width) problems.push(`${viewport.name}: #room-chip off screen ${round(chip)}`);
@@ -152,12 +180,107 @@ test('the Party and the race touch HUD in six viewports: nothing overlaps, the c
     await checkRaceHud(page);
 });
 
+/** DRIFT in the corner, BOOST next to it, the rest farther out and no target under 48 px. */
+function thumbProblems(viewport: { name: string; width: number; height: number }, boxes: Array<{ selector: string; box: Box | null }>): string[] {
+    const problems: string[] = [];
+    const reach = new Map<string, number>();
+    for (const { selector, box } of boxes) {
+        if (!box || !selector.startsWith('#btn-')) continue;
+        if (Math.min(box.width, box.height) < 48) problems.push(`${viewport.name}: ${selector} ${round(box)} is under 48 px`);
+        reach.set(selector, Math.hypot(viewport.width - box.x - box.width / 2, viewport.height - box.y - box.height / 2));
+    }
+    const order = [...reach].sort((a, b) => a[1] - b[1]).map(([selector]) => selector);
+    if (order[0] !== '#btn-drift') problems.push(`${viewport.name}: ${order[0]} is closer to the thumb than DRIFT`);
+    if (!order.slice(1, 3).includes('#btn-boost')) problems.push(`${viewport.name}: BOOST is not next to the thumb: ${order.join(' ')}`);
+    const drift = boxes.find(entry => entry.selector === '#btn-drift')?.box, reset = boxes.find(entry => entry.selector === '#btn-reset')?.box;
+    if (drift && reset) {
+        const gap = Math.hypot(Math.max(0, drift.x - reset.x - reset.width, reset.x - drift.x - drift.width), Math.max(0, drift.y - reset.y - reset.height));
+        if (gap < 60) problems.push(`${viewport.name}: RESET is ${Math.round(gap)} px from DRIFT`);
+    }
+    return problems;
+}
+
+/** An attempt under way and the card of a result, as activities/hud.ts shows them, with long names. */
+async function driveHudProblems(page: Page, viewport: { name: string; width: number; height: number }, road: Box): Promise<string[]> {
+    await page.evaluate(() => {
+        document.body.classList.replace('room-party', 'room-freeroam');
+        const set = (selector: string, text: string) => { document.querySelector(selector)!.textContent = text; };
+        set('.activity-live-name', 'Rattlesnake Canyon Road');
+        set('.activity-live-note', '★★★ until 1:45.0 · 11/12');
+        set('.activity-live-value', '1:32.4');
+        const card = document.querySelector<HTMLElement>('.activity-card')!;
+        card.innerHTML = '<canvas class="activity-icon" width="72" height="72"></canvas>'
+            + '<span class="activity-card-text"><span class="activity-card-eyebrow">Room record</span><strong class="activity-card-title">Rattlesnake Canyon Road</strong>'
+            + '<span class="activity-card-note">New best, was 1:35.21 · next star 1:30</span></span>'
+            + '<span class="activity-card-side"><span class="activity-stars"><i class="won">★</i><i class="won">★</i><i>★</i></span><strong class="activity-card-value">1:32.40</strong></span>';
+        document.querySelector<HTMLElement>('.activity-live')!.hidden = false;
+        card.hidden = false;
+    });
+    const boxes = await Promise.all(DRIVE_HUD.map(async selector => ({ selector, box: await page.locator(selector).boundingBox() })));
+    await page.evaluate(() => {
+        document.querySelector<HTMLElement>('.activity-live')!.hidden = true;
+        document.querySelector<HTMLElement>('.activity-card')!.hidden = true;
+        document.body.classList.replace('room-freeroam', 'room-party');
+    });
+    const problems: string[] = [];
+    for (const [i, { selector, box }] of boxes.entries()) {
+        if (!box) {
+            problems.push(`${viewport.name}: ${selector} not shown in the open world`);
+            continue;
+        }
+        if (!selector.startsWith('.activity')) continue;
+        if (box.x < 0 || box.x + box.width > viewport.width) problems.push(`${viewport.name}: ${selector} off screen ${round(box)}`);
+        if (overlaps(box, road)) problems.push(`${viewport.name}: ${selector} ${round(box)} stands before the road ${round(road)}`);
+        for (const [j, other] of boxes.entries()) {
+            if (j === i || !other.box || (j < i && other.selector.startsWith('.activity'))) continue;
+            if (overlaps(box, other.box)) problems.push(`${viewport.name}: ${selector} ${round(box)} overlaps ${other.selector} ${round(other.box)}`);
+        }
+    }
+    return problems;
+}
+
+/** The line with the next goal, and the card of a go without a star: both are read while driving, so nothing of them may be cut off. */
+async function goalLineProblems(page: Page, viewport: { name: string; width: number; height: number }, road: Box): Promise<string[]> {
+    const problems: string[] = [];
+    for (const selector of ['#activity-hint', '.activity-card']) {
+        const cut = await page.evaluate(shown => {
+            const hint = document.querySelector<HTMLElement>('#activity-hint')!, card = document.querySelector<HTMLElement>('.activity-card')!;
+            hint.querySelector('.activity-hint-name')!.textContent = 'Rattlesnake Canyon · 1230 m';
+            hint.querySelector('.activity-hint-task')!.textContent = 'Average 110 km/h for ★ · Velvet Green';
+            card.innerHTML = '<canvas class="activity-icon" width="72" height="72"></canvas>'
+                + '<span class="activity-card-text"><span class="activity-card-eyebrow plain">Speed trap</span><strong class="activity-card-title">Mission Street</strong>'
+                + '<span class="activity-card-note"><span>First star at 85 km/h</span><span class="activity-card-more"> · Your best 80 km/h</span></span></span>'
+                + '<span class="activity-card-side"><span class="activity-stars"><i>★</i><i>★</i><i>★</i></span><strong class="activity-card-value">144 km/h</strong></span>';
+            hint.hidden = shown !== '#activity-hint';
+            card.hidden = !hint.hidden;
+            const parts = hint.hidden ? ['.activity-card-title', '.activity-card-note'] : ['.activity-hint-name', '.activity-hint-task'];
+            return parts.filter(part => {
+                const node = document.querySelector<HTMLElement>(part)!;
+                return node.getClientRects().length === 0 || node.scrollWidth > node.clientWidth;
+            });
+        }, selector);
+        // The task may lose its last word on the narrowest screen, never what to do
+        for (const part of cut) if (part !== '.activity-hint-task' || viewport.width >= 640) problems.push(`${viewport.name}: ${part} is cut off`);
+        const box = await page.locator(selector).boundingBox();
+        if (!box) problems.push(`${viewport.name}: ${selector} not shown`);
+        else if (overlaps(box, road)) problems.push(`${viewport.name}: ${selector} ${round(box)} stands before the road ${round(road)}`);
+        for (const control of DRIVE_HUD.filter(entry => !entry.startsWith('.activity'))) {
+            const other = await page.locator(control).boundingBox();
+            if (box && other && overlaps(box, other)) problems.push(`${viewport.name}: ${selector} ${round(box)} overlaps ${control} ${round(other)}`);
+        }
+    }
+    await page.evaluate(() => {
+        for (const selector of ['#activity-hint', '.activity-card']) document.querySelector<HTMLElement>(selector)!.hidden = true;
+    });
+    return problems;
+}
+
 // The race: the pill instead of the score, BRAKE instead of shooting
 const RACE_HUD = [
-    '#btn-drift', '#btn-boost', '#btn-autogas', '#btn-reset', '#btn-brake', '#btn-honk',
+    '#btn-drift', '#btn-boost', '#btn-autogas', '#btn-reset', '#btn-brake', '#btn-honk', '#btn-camera',
     '#joystick-move', '#drive-meter', '#map-panel', '#race-hud', '#player-list'
 ];
-const RACE_CONTROLS = ['#btn-drift', '#btn-boost', '#btn-autogas', '#btn-reset', '#btn-brake', '#btn-honk', '#joystick-move'];
+const RACE_CONTROLS = ['#btn-drift', '#btn-boost', '#btn-autogas', '#btn-reset', '#btn-brake', '#btn-honk', '#btn-camera', '#joystick-move'];
 // Shown for moments (the countdown, a banner, the GO zone before green):
 // never over a control, the pill, the map or the room chip
 const RACE_TRANSIENT = ['#race-countdown', '#race-banner', '#race-go'];
@@ -165,7 +288,7 @@ const RACE_TRANSIENT = ['#race-countdown', '#race-banner', '#race-go'];
 async function checkRaceHud(page: Page): Promise<void> {
     await expect(page.locator('#race-lobby')).toBeVisible();
     // Auto-gas off: the car stands on the grid while the bots race the
-    // Downtown Loop (three laps, time enough for the six viewports)
+    // Downtown Loop (three laps, time enough for the eight viewports)
     if (await page.locator('#btn-autogas').getAttribute('aria-pressed') === 'true') {
         await page.evaluate(() => document.getElementById('btn-autogas')!.click());
     }
@@ -209,6 +332,11 @@ async function checkRaceHud(page: Page): Promise<void> {
                 problems.push(`${viewport.name}: ${selector} ${round(box)} covers the car ${round(carRect)}`);
             }
         }
+        const road = roadAhead(viewport.width, viewport.height, car);
+        for (const { selector, box } of boxes) {
+            if (box && overlaps(box, road)) problems.push(`${viewport.name}: ${selector} ${round(box)} stands before the road ${round(road)}`);
+        }
+        problems.push(...thumbProblems(viewport, boxes));
         const chip = (await page.locator('#room-chip').boundingBox())!;
         for (const selector of RACE_TRANSIENT) {
             const own = await page.locator(selector).boundingBox();
@@ -219,8 +347,7 @@ async function checkRaceHud(page: Page): Promise<void> {
             if (own.x < 0 || own.x + own.width > viewport.width) problems.push(`${viewport.name}: ${selector} off screen ${round(own)}`);
             if (overlaps(own, chip)) problems.push(`${viewport.name}: ${selector} ${round(own)} overlaps #room-chip`);
             for (const { selector: other, box } of boxes) {
-                // The boost bar is hidden while the lights are on
-                if (!box || other === '#drive-meter' || other === '#player-list') continue;
+                if (!box || other === '#player-list') continue;
                 if (overlaps(own, box)) problems.push(`${viewport.name}: ${selector} ${round(own)} overlaps ${other} ${round(box)}`);
             }
         }

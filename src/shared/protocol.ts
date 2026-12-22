@@ -3,7 +3,7 @@
 
 import * as v from 'valibot';
 import { MAP_IDS, type MapId } from './map/registry.js';
-import { PAINT_IDS } from './paints.js';
+import { ALL_PAINT_IDS } from './paints.js';
 import {
     ALL_TRACK_IDS, BOT_LEVELS, RACE_VOTES,
     type BotLevel, type RacePhase, type RacerStatus, type TrackId
@@ -26,7 +26,9 @@ export { MAP_IDS, type MapId };
 // playerUpdated.color); an older server would drop 'setPaint'.
 // v7: multi-map rooms (hello.mapId, joinRoom.mapId, RoomInfo.mapId,
 // ALL_TRACK_IDS) and multiplayer discovery unlock events.
-export const PROTOCOL_VERSION = 7;
+// v8 (docs/sim-v3-design.md 2): the attitude, wheel speeds and drivetrain of
+// the four-wheel sim in the self block and the compact record.
+export const PROTOCOL_VERSION = 8;
 
 // ---------- DTOs ----------
 
@@ -102,6 +104,11 @@ export interface MemberInfo {
     ready: boolean;
     // A server-side race bot (docs/phase-2-design.md, 6.3)
     bot?: boolean;
+    // A car of the open world's traffic (docs/sim-v3-design.md, 5): drawn
+    // like a player's car, but nobody one meets by name
+    traffic?: boolean;
+    // The surfboard on the roof (docs/sim-v3-design.md, 5.2), missing without one
+    surfboard?: boolean;
 }
 
 // Both sides build the map from the same sources and terrain.bhf; the hash
@@ -165,7 +172,8 @@ export const ClientMessageSchema = v.variant('type', [
     }),
     v.object({ type: v.literal('setCar'), carType: shortString(32), profile: v.picklist(ASSIST_PROFILE_IDS) }),
     // Another paint from the menu (docs/ui.md 5): shown to the room like a car change
-    v.object({ type: v.literal('setPaint'), paint: v.picklist(PAINT_IDS) }),
+    // surfboard: put on or taken off the roof; missing: as it was
+    v.object({ type: v.literal('setPaint'), paint: v.picklist(ALL_PAINT_IDS), surfboard: v.optional(v.boolean()) }),
     v.object({ type: v.literal('rename'), name: shortString(200) }),
     v.object({ type: v.literal('honk') }),
     v.object({ type: v.literal('shoot'), targetId: shortString(64) }),
@@ -239,12 +247,24 @@ export type GameEvent =
     | { type: 'respawn'; id: string; tick: number; x: number; z: number; yaw: number; health: number }
     | { type: 'carChanged'; id: string; carType: string; profile: ProfileId; tick: number }
     | { type: 'honk'; id: string }
-    | { type: 'discovery'; playerId: string; playerName: string; discoveryId: string; mapId: MapId };
+    | { type: 'discovery'; playerId: string; playerName: string; discoveryId: string; mapId: MapId }
+    // Free Roam: a new best of the room (shared/activities)
+    | ({ type: 'activityRecord'; playerId: string } & ActivityRecord);
+
+/** The room's best result of one activity: value in km/h, points, metres or seconds. */
+export interface ActivityRecord {
+    activity: string;
+    value: number;
+    stars: number;
+    name: string;
+}
 
 // The own car of a resumed session: whether it is in the sim, the tick it
 // last spawned (respawn shield) and its powerup windows
 export interface ResumeState {
     alive: boolean;
+    // The road the car drove on last (SimCar.lastRoad), where a reset puts it
+    road: number;
     spawnTick: number;
     powerups: { type: string; startTick: number; endTick: number }[];
 }
@@ -314,6 +334,8 @@ export type ServerMessage =
         resume?: ResumeState;
         // Race and time trial rooms
         race?: RaceStateBody;
+        // Free Roam: the room's bests so far
+        activityRecords?: ActivityRecord[];
     }
     | ({ type: 'raceState' } & RaceStateBody)
     // 5 Hz while racing: the racers in race order
@@ -339,7 +361,7 @@ export type ServerMessage =
     }
     | { type: 'playerJoined'; member: MemberInfo }
     | { type: 'playerLeft'; id: string; reason: LeaveReason }
-    | { type: 'playerUpdated'; id: string; name?: string; carType?: string; profile?: ProfileId; color?: number }
+    | { type: 'playerUpdated'; id: string; name?: string; carType?: string; profile?: ProfileId; color?: number; surfboard?: boolean }
     // Clock sync: the room tick and how far (0..1) the running tick interval is
     | { type: 'pong'; t: number; tick: number; sub: number }
     | { type: 'events'; tick: number; list: GameEvent[] }

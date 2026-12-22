@@ -70,7 +70,7 @@ afterEach(() => {
 
 describe('the main menu', () => {
     it('shows the choice of the last visit', async () => {
-        await openMenu({ 'bulli-car-type': 'sport', 'bulli-paint': 'ochre', 'bulli-room-kind': 'freeroam', 'bulli-player-name': 'Ada' });
+        await openMenu({ 'bulli-car-type': 'sport', 'bulli-paint': 'ochre', 'bulli-room-kind': 'party', 'bulli-player-name': 'Ada' });
         expect($<HTMLInputElement>('#splash-name-input').value).toBe('Ada');
         expect($('.car-card[aria-current="true"]').dataset.car).toBe('sport');
         expect($('.car-title-name').textContent).toBe('356');
@@ -79,8 +79,9 @@ describe('the main menu', () => {
         expect($('[data-stat="mass"]').textContent).toBe('1200');
         expect($('.paint-chip[aria-checked="true"]').dataset.paint).toBe('ochre');
         expect($('.paint-name').textContent).toBe('Ochre');
-        expect($('.mode-option[aria-checked="true"]').dataset.room).toBe('freeroam');
-        expect($('#splash-screen').dataset.mode).toBe('freeroam');
+        // Whoever played the Party last finds it again (a first visit: the open world)
+        expect($('.mode-option[aria-checked="true"]').dataset.room).toBe('party');
+        expect($('#splash-screen').dataset.mode).toBe('party');
         // Eight chips named for screen readers, one card per car
         expect($$('.paint-chip').map(chip => chip.getAttribute('aria-label'))).toEqual([
             'Sea Green', 'Pearl White', 'Sealing Red', 'Dove Blue', 'Ochre', 'Signal Orange', 'Silver', 'Anthracite'
@@ -108,6 +109,22 @@ describe('the main menu', () => {
         expect(paints).toEqual(['red']);
     });
 
+    it('offers a paint of the open world once the driver level has it, also while the menu is open', async () => {
+        await openMenu();
+        const { activityStore } = await import('../../src/client/activities/store.js');
+        const ids = () => $$('.paint-chip').map(chip => chip.dataset.paint);
+        expect(ids()).not.toContain('velvet');
+        // The most one combo pays: level 2
+        activityStore.combo(1e6);
+        expect(ids()).toHaveLength(9);
+        $('.paint-chip[data-paint="velvet"]').click();
+        expect(paints).toEqual(['velvet']);
+        expect(store.get('bulli-paint')).toBe('velvet');
+        // On from there with the keys: round to the first
+        key($('.paint-chip[data-paint="velvet"]'), 'ArrowRight');
+        expect(paints).toEqual(['velvet', 'sea']);
+    });
+
     it('walks the paint and the modes with the arrow keys, the carousel with left and right', async () => {
         await openMenu();
         const chip = $('.paint-chip[aria-checked="true"]');
@@ -117,8 +134,9 @@ describe('the main menu', () => {
         // Sea Green is first: left wraps to Anthracite, which takes the focus
         expect($('.paint-chip[aria-checked="true"]').dataset.paint).toBe('anthracite');
         expect(document.activeElement).toBe($('.paint-chip[data-paint="anthracite"]'));
+        // From the open world of a first visit, the middle one, down to Race
         key($('.mode-option[aria-checked="true"]'), 'ArrowDown');
-        expect($('.mode-option[aria-checked="true"]').dataset.room).toBe('freeroam');
+        expect($('.mode-option[aria-checked="true"]').dataset.room).toBe('race');
         key($('.car-card[aria-current="true"]'), 'ArrowRight');
         expect(cars).toEqual(['beetle']);
         // Up and down do not turn the carousel
@@ -141,7 +159,7 @@ describe('the main menu', () => {
         button.click();
         button.click();
         key($('#splash-name-input'), 'Enter');
-        expect(starts).toEqual([{ car: 'bulli', paint: 'sea', map: 'bulli-bay', mode: 'party', name: 'Kalle' }]);
+        expect(starts).toEqual([{ car: 'bulli', paint: 'sea', map: 'bulli-bay', mode: 'freeroam', name: 'Kalle' }]);
         expect($('#start-btn .btn-label').textContent).toBe('STARTING…');
         // The assets are in: the label says so, the start goes on
         assets.ready = true;
@@ -165,9 +183,9 @@ describe('the main menu', () => {
         expect(cars).toEqual([]);
         expect(paints).toEqual([]);
         expect($('.car-card[aria-current="true"]').dataset.car).toBe('bulli');
-        expect($('#splash-screen').dataset.mode).toBe('party');
+        expect($('#splash-screen').dataset.mode).toBe('freeroam');
         expect(store.get('bulli-car-type')).toBe('bulli');
-        expect(starts).toEqual([{ car: 'bulli', paint: 'sea', map: 'bulli-bay', mode: 'party', name: 'Player' }]);
+        expect(starts).toEqual([{ car: 'bulli', paint: 'sea', map: 'bulli-bay', mode: 'freeroam', name: 'Player' }]);
     });
 
     it('loads the car renders once the menu shows, not alongside the loader', async () => {
@@ -280,6 +298,37 @@ describe('the settings dialog', () => {
         $('[data-graphics="auto"]').click();
         expect(localStorage.getItem('bulli-graphics')).toBeNull();
         expect($('#graphics-apply').hidden).toBe(true);
+    });
+
+    it('offers Auto, High, Medium and Low, each a setting render/safeMode.ts knows', async () => {
+        await openMenu();
+        const { GRAPHICS_SETTINGS } = await import('../../src/client/render/safeMode.js');
+        const { graphicsNote } = await import('../../src/client/ui/menu/settingsDialog.js');
+        const buttons = [...document.querySelectorAll<HTMLElement>('[data-graphics]')];
+        expect(buttons.map(button => button.textContent)).toEqual(['Auto', 'High', 'Medium', 'Low']);
+        expect(buttons.map(button => button.dataset.graphics)).toEqual([...GRAPHICS_SETTINGS]);
+        // Each of them says something else about itself
+        const notes = GRAPHICS_SETTINGS.map(setting => graphicsNote(setting, setting, null));
+        expect(new Set(notes).size).toBe(4);
+    });
+
+    it('has a motion blur switch only where there is post-processing', async () => {
+        await openMenu();
+        $('#menu-settings').click();
+        expect($('#blur-setting').hidden).toBe(true);
+        $('#settings-dialog .dialog-close').click();
+
+        const { setPost } = await import('../../src/client/render/post/sceneTarget.js');
+        const post = { motionBlur: true };
+        setPost(post as never);
+        $('#menu-settings').click();
+        expect($('#blur-setting').hidden).toBe(false);
+        $('#blur-switch').click();
+        // At once, and kept for the next load
+        expect(post.motionBlur).toBe(false);
+        expect(localStorage.getItem('bulli-motion-blur')).toBe('off');
+        expect($('#blur-switch').getAttribute('aria-checked')).toBe('false');
+        setPost(null);
     });
 
     it('switches the sound with the dialog\'s switch and the menu\'s button alike', async () => {

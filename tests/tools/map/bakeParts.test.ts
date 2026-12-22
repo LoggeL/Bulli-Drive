@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { decodeHeightfield, surfaceAt, zoneAt, type GridSpec } from '../../../src/shared/map/heightfield.js';
+import { decodeHeightfield, meshDeviation, surfaceAt, zoneAt, type GridSpec } from '../../../src/shared/map/heightfield.js';
 import type { MapFile, ZonesFile } from '../../../src/shared/map/mapFiles.js';
+import { EMBANKMENT_RUN } from '../../../src/shared/map/corridor.js';
 import { buildRoadNetwork, roadChains } from '../../../src/shared/map/roadNetwork.js';
 import { SURFACE, ZONE } from '../../../src/shared/map/types.js';
-import { areaMeanHeight, bakeTerrain, corridorLine, roadProfiles, sampleGrid, type BakeInput } from '../../../tools/map/bakeTerrain.js';
+import { areaMeanHeight, BANK_MAX_TWIST, BANK_TWIST, bakeTerrain, corridorLine, roadProfiles, sampleGrid, type BakeInput } from '../../../tools/map/bakeTerrain.js';
 import { fnv1a128 } from '../../../tools/map/hash.js';
 import { edge, network, node, PROFILE } from '../../shared/map/fixtures.js';
 import { FLAT_COAST } from './fixtures.js';
@@ -113,6 +114,30 @@ describe('corridorLine', () => {
         // Road surface stamped over the drivable width + 1 m
         expect(line.surface![10]).toBe(SURFACE.asphalt);
         expect(line.surfaceHalf![10]).toBe(PROFILE.width / 2 + 1);
+        // Without a bank of its own a road keeps the plain 1 : 1.5 slopes
+        expect(line.run![10]).toBe(EMBANKMENT_RUN);
+        expect(line.bankSurface![10]).toBe(-1);
+    });
+
+    it('eases the bank from edge to edge: the gentler run goes on and steepens at BANK_TWIST per metre', () => {
+        const net = buildRoadNetwork(network(
+            [node('w', -40, 0), node('m', 0, 0, 'joint'), node('e', 40, 0)],
+            [
+                edge('west', 'w', 'm', [], { overrides: { bank: { run: 4, surface: 'concrete' } } }),
+                edge('east', 'm', 'e', [], { overrides: { bank: { run: 1 } } })
+            ]
+        ));
+        const [chain] = roadChains(net);
+        const heights = new Map([['west', new Float64Array(41)], ['east', new Float64Array(41)]]);
+        const line = corridorLine(net, chain, heights);
+        expect(line.run![0]).toBeCloseTo(4, 12);
+        expect(line.run![40]).toBeCloseTo(4, 12);
+        // 20 m into the steep edge: grade 1/4 + 20 · BANK_TWIST = 0.69
+        expect(1 / line.run![60]).toBeCloseTo(0.25 + 20 * BANK_TWIST, 9);
+        expect(line.run![80]).toBeCloseTo(1, 12);
+        // The pavement belongs to its edge
+        expect(line.bankSurface![20]).toBe(SURFACE.concrete);
+        expect(line.bankSurface![60]).toBe(-1);
     });
 });
 
@@ -398,6 +423,49 @@ describe('bakeTerrain ground classes', () => {
         // (190 | 200): on the last row, 10 m from the top, flank 40·1.5/20 = 3
         expect(surfaceAt(hf, 190, 200)).toBe(SURFACE.rock);
         expect(surfaceAt(hf, 200, 190)).toBe(SURFACE.rock);
+    });
+
+    it('takes the slope of bare rock from base.json', () => {
+        // The knob's foot 10 m out: 20 m · bell'(10/12) = 20 · 6 · 5/36 / 12 = 1.39
+        const base = { ...FLAT_COAST, hills: [{ id: 'knob', x: 0, z: 0, radii: [12, 12] as [number, number], height: 20 }] };
+        const at = (rockSlope?: number) => surfaceAt(decodeHeightfield(bakeTerrain(input({ base: { ...base, rockSlope } })).bytes, GRID), 10, 0);
+        expect(at()).toBe(SURFACE.rock);
+        expect(at(1.6)).toBe(SURFACE.grass);
+    });
+
+    it('paves the cut banks of a flood channel, but not the creases where a street\'s slope meets them', () => {
+        // Level ground at 9 m (FLAT_COAST without its tilt), the channel's
+        // floor at 5 m: 5 m half width + 4 m, then 1 : 2.5 up to 19 m out
+        const base = { ...FLAT_COAST, land: { ...FLAT_COAST.land, base: 9, tilt: [0, 0] as [number, number] } };
+        const channel = (side: ReturnType<typeof edge>[], nodes: ReturnType<typeof node>[]) => decodeHeightfield(bakeTerrain(input({
+            base,
+            roads: network(
+                [node('w', 0, 0, 'end', { y: 5 }), node('m', 100, 0, 'junction', { y: 5 }), node('e', 190, 0, 'end', { y: 5 }), ...nodes],
+                [
+                    edge('c1', 'w', 'm', [], { overrides: { surface: 'concrete', bank: { run: 2.5, surface: 'concrete' } } }),
+                    edge('c2', 'm', 'e', [], { overrides: { surface: 'concrete', bank: { run: 2.5, surface: 'concrete' } } }),
+                    ...side
+                ]
+            )
+        })).bytes, GRID);
+        const plain = channel([], []);
+        expect(surfaceAt(plain, 50, 14)).toBe(SURFACE.concrete);
+        expect(surfaceAt(plain, 50, -14)).toBe(SURFACE.concrete);
+        expect(surfaceAt(plain, 50, 24)).toBe(SURFACE.grass);
+        // A street climbing out at the junction cuts creases into the banks
+        const crossed = channel([edge('street', 'm', 'n', [], { maxGrade: 0.12 })], [node('n', 130, 120)]);
+        const worst = { all: 0, paved: 0 };
+        for (let j = 80; j < 125; j++) for (let i = 100; i < 190; i++) {
+            const k = j * GRID.cols + i;
+            const bank = [k, k + 1, k + GRID.cols, k + GRID.cols + 1].every(c => crossed.surface[c] === SURFACE.concrete);
+            const deviation = meshDeviation(crossed, i, j);
+            worst.all = Math.max(worst.all, deviation);
+            if (bank) worst.paved = Math.max(worst.paved, deviation);
+        }
+        expect(worst.all).toBeGreaterThan(0.05);
+        // A quarter of the twist, and up to 1 cm of quantisation (4 corners of 0.5 cm, over 4 → 0.5 cm)
+        expect(worst.paved).toBeLessThanOrEqual(BANK_MAX_TWIST / 4 + 0.005);
+        expect(surfaceAt(crossed, 50, 14)).toBe(SURFACE.concrete);
     });
 
     it('rasterises zones at the centres of their 8 m cells, later polygons over earlier ones', () => {

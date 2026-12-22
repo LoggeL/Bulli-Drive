@@ -8,8 +8,8 @@ import { DT } from '../../../src/shared/sim/constants.js';
 function car(x: number, z: number, yaw: number, vx: number, vz: number, yawRate = 0): CompactCar {
     return {
         slot: 1, flags: CAR_GROUNDED, x, y: 0, z, yaw, vx, vy: 0, vz, yawRate, steerAngle: 0,
-        input: { steer: 0, throttle: 0, brake: 0, buttons: 0 }, scale: 1, susp: 0, boostMeter: 0,
-        rearGrip: 1, loadX: 0, ghostTicks: 0
+        input: { steer: 0, throttle: 0, brake: 0, buttons: 0 }, scale: 1, boostMeter: 0, ghostTicks: 0,
+        pitch: 0, roll: 0, pitchRate: 0, rollRate: 0, rpm: 0, gear: 1, skid: 0
     };
 }
 
@@ -30,22 +30,44 @@ describe('RemoteTrack', () => {
         expect(pose.z).toBeCloseTo(0.75, 9);
     });
 
-    it('blends the suspension and the vertical speed between samples, holds them past the newest', () => {
-        // Landing: the body 2 cm extended and falling 3 m/s at tick 0, 10 cm
-        // compressed and rising 1 m/s three ticks later. Snapshots come at
-        // 20 Hz; without the blend the body would step 12 cm per snapshot.
+    it('blends pitch, roll and the vertical speed between samples, holds them past the newest', () => {
+        // Landing: nose down 0.2 rad, leaning 0.1 rad and falling 3 m/s at
+        // tick 0, nose up 0.1 rad and rising 1 m/s three ticks later.
+        // Snapshots come at 20 Hz; without the blend the body would tilt
+        // by 17° per snapshot.
         const track = new RemoteTrack();
-        track.push(0, { ...car(0, 0, 0, 0, 30), susp: 0.02, vy: -3 });
-        track.push(3, { ...car(0, 1.5, 0, 0, 30), susp: -0.1, vy: 1 });
+        track.push(0, { ...car(0, 0, 0, 0, 30), pitch: 0.2, roll: 0.1, vy: -3 });
+        track.push(3, { ...car(0, 1.5, 0, 0, 30), pitch: -0.1, roll: -0.05, vy: 1 });
         const pose = createRemotePose();
         track.sample(1, pose);
-        expect(pose.susp).toBeCloseTo(0.02 - 0.12 / 3, 12);
+        expect(pose.pitch).toBeCloseTo(0.1, 12);
+        expect(pose.roll).toBeCloseTo(0.05, 12);
         expect(pose.vy).toBeCloseTo(-3 + 4 / 3, 12);
         track.sample(3, pose);
-        expect(pose.susp).toBeCloseTo(-0.1, 12);
+        expect(pose.pitch).toBeCloseTo(-0.1, 12);
         track.sample(5, pose);
-        expect(pose.susp).toBeCloseTo(-0.1, 12);
+        expect([pose.pitch, pose.roll]).toEqual([-0.1, -0.05]);
         expect(pose.vy).toBeCloseTo(1, 12);
+    });
+
+    it('rolls over the roof the short way, and jumps with the angles over the nose', () => {
+        // Rolling from 170° to -170°: 20°, not 340°
+        const roof = new RemoteTrack();
+        roof.push(0, { ...car(0, 0, 0, 0, 0), roll: 170 * Math.PI / 180, flags: 0 });
+        roof.push(3, { ...car(0, 0, 0, 0, 0), roll: -170 * Math.PI / 180, flags: 0 });
+        const pose = createRemotePose();
+        roof.sample(1.5, pose);
+        expect(Math.abs(pose.roll)).toBeCloseTo(Math.PI, 9);
+        // Tumbling over its nose from 85° to 95° nose down: that is pitch
+        // 85° again with yaw and roll half a turn on. Blending the angles
+        // would spin the car round in between, 85° nose down all the while
+        const nose = new RemoteTrack();
+        const steep = 85 * Math.PI / 180;
+        nose.push(0, { ...car(0, 0, 0, 0, 0), pitch: steep, flags: 0 });
+        nose.push(3, { ...car(0, 0, Math.PI, 0, 0), pitch: steep, roll: Math.PI, flags: 0 });
+        nose.sample(1.5, pose);
+        expect([pose.pitch, pose.roll]).toEqual([steep, Math.PI]);
+        expect(Math.abs(pose.yaw)).toBeCloseTo(Math.PI, 9);
     });
 
     it('turns the short way across ±π', () => {
@@ -92,9 +114,9 @@ describe('RemoteTrack', () => {
         expect(pose.yaw).toBeCloseTo(Math.PI / 2 + 0.1, 9);
         expect(pose.speed).toBeCloseTo(30, 9);
         expect(pose.car).toBe(flying);
-        // A grounded car keeps its height
+        // A grounded car on the flat keeps its height
         const grounded = new RemoteTrack();
-        grounded.push(20, { ...car(0, 0, 0, 0, 10), y: 2, vy: 4 });
+        grounded.push(20, { ...car(0, 0, 0, 0, 10), y: 2 });
         grounded.sample(26, pose);
         expect(pose.y).toBe(2);
         // Held after 250 ms like x and z
@@ -139,34 +161,37 @@ describe('RemoteTrack', () => {
         expect(pose.y).toBeCloseTo(1 / 3, 9);
     });
 
-    it('keeps a grounded car on the ground between samples, whatever its body\'s vertical speed', () => {
-        // vy is the sprung body's speed, y the underside at the wheels
-        // (docs/phase-1a-design.md, 26.9): after a landing the body still
-        // sinks at 8 and 3 m/s while the wheels stand on flat ground at
-        // y = 2. With vy as the tangent (-0.4 and -0.15 m per span) y would
-        // dip 4.9 cm below the ground at s = 1/4; the secant keeps it on it.
+    it('follows a body swinging on its springs between samples: y with vy as its tangent', () => {
+        // Sim v3: y is the body's height, vy its speed. 5 cm at 1.4 Hz, seen
+        // every 3 ticks; straight lines between the samples would cut the
+        // crests by 5 cm · (1 - cos(0.22)) = 1.2 mm and bend at every sample
         const track = new RemoteTrack();
-        track.push(0, { ...car(0, 0, 0, 0, 30), y: 2, vy: -8 });
-        track.push(3, { ...car(0, 1.5, 0, 0, 30), y: 2, vy: -3 });
-        const pose = createRemotePose();
-        for (let r = 0; r <= 3; r += 0.25) {
-            track.sample(r, pose);
-            expect(pose.y, `r ${r}`).toBeCloseTo(2, 12);
+        const omega = 2 * Math.PI * 1.4;
+        const y = (tick: number) => 2 + 0.05 * Math.cos(omega * tick * DT);
+        for (let tick = 0; tick <= 18; tick += 3) {
+            track.push(tick, { ...car(0, tick * 0.5, 0, 0, 30), y: y(tick), vy: -0.05 * omega * Math.sin(omega * tick * DT) });
         }
-        // On a grade the ground is a straight line between the samples
-        const up = new RemoteTrack();
-        up.push(0, { ...car(0, 0, 0, 0, 30), y: 1, vy: -8 });
-        up.push(3, { ...car(0, 1.5, 0, 0, 30), y: 1.3, vy: 5 });
-        up.sample(1, pose);
-        expect(pose.y).toBeCloseTo(1.1, 12);
-        // Mixed: the take-off sample (grounded) and one in the air (flags 0,
-        // tangent vy·h = 6 m/s · 0.05 s = 0.3): tangents 0.3 and 0.3 over a
-        // rise of 0.3, a straight line again
-        const off = new RemoteTrack();
-        off.push(0, { ...car(0, 0, 0, 0, 30), y: 0, vy: 6 });
-        off.push(3, { ...car(0, 1.5, 0, 0, 30), flags: 0, y: 0.3, vy: 6 });
-        off.sample(2, pose);
-        expect(pose.y).toBeCloseTo(0.2, 12);
+        const pose = createRemotePose();
+        for (let r = 0; r <= 18; r += 0.25) {
+            track.sample(r, pose);
+            expect(Math.abs(pose.y - y(r)), `r ${r}`).toBeLessThan(1e-4);
+        }
+    });
+
+    it('goes on along the grade past the newest sample, not on with the springs', () => {
+        const pose = createRemotePose();
+        const after = (patch: Partial<CompactCar>) => {
+            const track = new RemoteTrack();
+            track.push(20, { ...car(0, 0, 0, 0, 20), y: 2, ...patch });
+            track.sample(20 + 6, pose);   // 0.1 s
+            return pose.y;
+        };
+        // Up a grade of 20 % at 20 m/s: 4 m/s, 0.4 m in 0.1 s
+        expect(after({ pitch: -Math.atan(0.2), vy: 4 })).toBeCloseTo(2.4, 9);
+        // Down it, still sinking into the springs at 0.5 m/s
+        expect(after({ pitch: Math.atan(0.2), vy: -4.5 })).toBeCloseTo(1.55, 9);
+        // Just landed on the flat at 8 m/s: at most 1 m/s of it
+        expect(after({ vy: -8 })).toBeCloseTo(1.9, 9);
     });
 
     it('ignores samples that are not newer than the newest', () => {

@@ -113,17 +113,21 @@ test('two players see each other, and a head-on ram shows on both screens', asyn
     // loading a page (its shaders) stalls the other page in the shared
     // GPU process, and a playing car that misses its inputs for seconds
     // turns into a lag ghost that takes up to 10 s to recover
+    // Alice played the Party last time, Bob is here for the first time
+    await alice.page.addInitScript(() => localStorage.setItem('bulli-room-kind', 'party'));
     await openGame(alice, query);
     await openGame(bob, query);
     // Free Roam from the splash screen: no powerup on the runway can
     // make a car a ghost
     const aliceId = await joinFromSplash(alice, 'E2E Alice Ram', 'freeroam');
     const bobId = await joinFromSplash(bob, 'E2E Bob Ram', 'freeroam');
-    // The server put the page into the Party first; the switch went
-    // out before the car was asked for
+    // The server put Alice into the Party of her last visit first; the
+    // switch went out before the car was asked for
     const types = alice.sentMessages.map(message => message.type);
     expect(types.indexOf('joinRoom')).toBeGreaterThanOrEqual(0);
     expect(types.indexOf('joinRoom')).toBeLessThan(types.indexOf('ready'));
+    // Bob's first visit starts in Free Roam: nothing to switch
+    expect(bob.sentMessages.map(message => message.type)).not.toContain('joinRoom');
     // They see each other, with nametags, Bob as a GLB model on Alice's screen
     await expect.poll(async () => (await snapshot(alice.page)).remotes[bobId]?.name).toBe('E2E Bob Ram');
     await expect.poll(async () => (await snapshot(bob.page)).remotes[aliceId]?.name).toBe('E2E Alice Ram');

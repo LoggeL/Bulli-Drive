@@ -25,9 +25,9 @@
 
 import WebSocket from 'ws';
 import { NetClient } from '../../src/shared/net/client.js';
-import { CAR_IDLE, CAR_LAGGY, decodeSnapshot, encodeInputPacket, type Snapshot } from '../../src/shared/net/codec.js';
+import { CAR_IDLE, CAR_LAGGY, CAR_RACE_GHOST, decodeSnapshot, encodeInputPacket, type Snapshot } from '../../src/shared/net/codec.js';
 import {
-    CLOCK_BURST_INTERVAL_MS, CLOCK_BURST_PINGS, CLOCK_INTERVAL_MS, CLOSE_POLICY, TICK_MS
+    CLOCK_BURST_INTERVAL_MS, CLOCK_BURST_PINGS, CLOCK_INTERVAL_MS, CLOSE_POLICY, CLOSE_RESTART, TICK_MS
 } from '../../src/shared/net/constants.js';
 import { NetsimConnection, type NetsimOptions } from '../../src/shared/net/netsim.js';
 import { closeAction, reconnectDelayMs } from '../../src/shared/net/reconnect.js';
@@ -38,7 +38,8 @@ import {
 } from '../../src/shared/protocol.js';
 import { raceGhostFloor, raceInputFilter, racePhaseAt } from '../../src/shared/race/inputFilter.js';
 import { LineDriver, type TrafficCar } from '../../src/shared/race/lineDriver.js';
-import { createCourse, createRaceProgress, trackLine, type Course, type RaceProgress } from '../../src/shared/race/progress.js';
+import { createBotCourse } from '../../src/shared/race/drivingLine.js';
+import { createRaceProgress, trackLine, type Course, type RaceProgress } from '../../src/shared/race/progress.js';
 import { createRaceWorld } from '../../src/shared/race/raceWorld.js';
 import { trackDef } from '../../src/shared/race/tracks/index.js';
 import type { BotLevel, RacePhase, TrackId } from '../../src/shared/race/types.js';
@@ -110,6 +111,8 @@ export interface SeenCar {
     z: number;
     vx: number;
     vz: number;
+    yaw: number;
+    ghostTicks: number;
     flags: number;
     serverTick: number;
     at: number;
@@ -208,6 +211,7 @@ export class Bot {
     private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
     private resumeTicket: string | null = null;
     private restartDelayMs: number | null = null;
+    private restarting = false;
     // Clock pings of the current room
     private pingsSent = 0;
     private nextPingAt = 0;
@@ -385,6 +389,7 @@ export class Bot {
         this.inRoom = false;
         this.net.suspend(now);
         if (this.stopped) return;
+        if (code === CLOSE_RESTART) this.restarting = true;
         const action = closeAction(code, reason);
         if (action !== 'reconnect') {
             if (code === CLOSE_POLICY && this.mode === 'flood') {
@@ -395,7 +400,7 @@ export class Bot {
             this.error(`closed by the server with ${code} (${action})`);
             return;
         }
-        const delay = this.restartDelayMs ?? reconnectDelayMs(this.reconnectAttempt, this.random);
+        const delay = this.restartDelayMs ?? reconnectDelayMs(this.reconnectAttempt, this.random, this.restarting);
         this.restartDelayMs = null;
         this.reconnectAttempt++;
         this.log(`closed with ${code}, reconnecting in ${delay} ms`);
@@ -521,6 +526,7 @@ export class Bot {
                 return;
             case 'shutdown':
                 this.restartDelayMs = Math.max(0, Math.min(10_000, msg.reconnectInMs));
+                this.restarting = true;
                 this.resumeTicket = msg.resume ?? null;
                 return;
             case 'raceState': {
@@ -565,9 +571,9 @@ export class Bot {
         if (p && this.map) {
             p.world = this.raceWorld(state.trackId);
             p.filterInput = (tick, input) => { raceInputFilter(this.phaseAt(tick), tick, this.race.state?.startTick ?? null, input); };
-            p.ghostFloor = (tick, car) => { raceGhostFloor(this.phaseAt(tick), tick, this.race.state?.startTick ?? null, car); };
+            p.ghostFloor = (tick, car, cars) => { raceGhostFloor(this.phaseAt(tick), tick, this.race.state?.startTick ?? null, car, cars); };
         }
-        if ((!before || before.trackId !== state.trackId) && this.map) this.raceCourse = createCourse(trackDef(this.map, state.trackId), undefined, this.map.simWorld.surfaceAt, this.map.simWorld.terrainHeight);
+        if ((!before || before.trackId !== state.trackId) && this.map) this.raceCourse = createBotCourse(trackDef(this.map, state.trackId), this.raceWorld(state.trackId));
         if (state.phase === 'countdown' && state.startTick !== null && this.raceDriverFor !== state.startTick) {
             this.raceDriverFor = state.startTick;
             this.raceDriver = null;
@@ -610,6 +616,7 @@ export class Bot {
         this.sessionToken = msg.sessionToken;
         this.resumeTicket = null;
         this.reconnectAttempt = 0;
+        this.restarting = false;
         this.stats.welcomes.push({ at: now, playerId: msg.playerId, resumed: msg.resumed });
         if (this.playerId && this.playerId !== msg.playerId) this.log(`new session ${msg.playerId}`);
         this.playerId = msg.playerId;
@@ -722,9 +729,10 @@ export class Bot {
             const seen = this.seen.get(id);
             if (seen) {
                 seen.x = car.x; seen.z = car.z; seen.vx = car.vx; seen.vz = car.vz;
+                seen.yaw = car.yaw; seen.ghostTicks = car.ghostTicks;
                 seen.flags = car.flags; seen.serverTick = snap.serverTick; seen.at = now;
             } else {
-                this.seen.set(id, { x: car.x, z: car.z, vx: car.vx, vz: car.vz, flags: car.flags, serverTick: snap.serverTick, at: now });
+                this.seen.set(id, { x: car.x, z: car.z, vx: car.vx, vz: car.vz, yaw: car.yaw, ghostTicks: car.ghostTicks, flags: car.flags, serverTick: snap.serverTick, at: now });
             }
         }
         // Cars that are no longer in the snapshots
@@ -805,12 +813,17 @@ export class Bot {
         this.raceDriver.drive(s, params, tick, state.startTick, this.traffic(tick), input);
     }
 
-    // The other cars where they are now, from the last snapshots
+    // The other cars where they are now, from the last snapshots; idle, lag
+    // and race ghosts are driven through
     private traffic(tick: number): TrafficCar[] {
         const out: TrafficCar[] = [];
         for (const car of this.seen.values()) {
-            const ahead = Math.max(0, tick - car.serverTick) * TICK_MS / 1000;
-            out.push({ x: car.x + car.vx * ahead, z: car.z + car.vz * ahead, vx: car.vx, vz: car.vz });
+            if (car.flags & (CAR_IDLE | CAR_LAGGY | CAR_RACE_GHOST)) continue;
+            const since = Math.max(0, tick - car.serverTick), ahead = since * TICK_MS / 1000;
+            out.push({
+                x: car.x + car.vx * ahead, z: car.z + car.vz * ahead, vx: car.vx, vz: car.vz,
+                yaw: car.yaw, ghostTicks: Math.max(0, car.ghostTicks - since)
+            });
         }
         return out;
     }

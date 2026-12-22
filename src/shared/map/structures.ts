@@ -22,6 +22,14 @@ export interface Footprint {
 }
 
 export const KIT_FOOTPRINTS = {
+    alpine_church: { minX: -4.5, maxX: 4.5, minZ: -21, maxZ: 0, height: 25.83 },
+    alpine_w10_f2_a: { minX: -5, maxX: 5, minZ: -12, maxZ: 0, height: 8.86 },
+    alpine_w10_f2_b: { minX: -5, maxX: 5, minZ: -12, maxZ: 0, height: 8.86 },
+    alpine_w10_f2_snow: { minX: -5, maxX: 5, minZ: -12, maxZ: 0, height: 9.33 },
+    alpine_w12_f2_a: { minX: -6, maxX: 6, minZ: -10, maxZ: 0, height: 9.18 },
+    alpine_w12_f2_b: { minX: -6, maxX: 6, minZ: -10, maxZ: 0, height: 9.18 },
+    alpine_w12_f2_snow: { minX: -6, maxX: 6, minZ: -10, maxZ: 0, height: 9.65 },
+    alpine_w15_f2_farm: { minX: -7.5, maxX: 7.5, minZ: -11, maxZ: 0, height: 9.33 },
     arena_container_40: { minX: 0, maxX: 12.19, minZ: -1.22, maxZ: 1.22, height: 2.6 },
     arena_floodlight: { minX: -0.5, maxX: 0.5, minZ: -0.5, maxZ: 0.5, height: 17.26 },
     beach_w8_f1: { minX: -4, maxX: 4, minZ: -11.4, maxZ: 0, height: 5.6 },

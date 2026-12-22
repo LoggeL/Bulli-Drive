@@ -1,15 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { mapFor } from '../../src/server/maps.js';
 import { heightAt } from '../../src/shared/map/heightfield.js';
-import { buildRoadNetwork } from '../../src/shared/map/roadNetwork.js';
+import { buildRoadNetwork, type RoadEdgeData } from '../../src/shared/map/roadNetwork.js';
 import type { RoadArea } from '../../src/shared/map/roadSchema.js';
 import {
-    AREA_LIFT, AREA_MAX_EDGE, AREA_WALL_DEPTH, areaFrame, buildRoadGeometry, CENTRE_CODE, cornerCurve,
+    AREA_LIFT, AREA_MAX_EDGE, AREA_WALL_DEPTH, areaFrame, buildRoadGeometry, CENTRE_CODE, centreRuns, cornerCurve,
     CREST_STATION_STEP, edgeRuns, edgeStations, END_CODE, groundNormal, MAX_STATION_STEP, MeshArrays,
-    RETAINING_WALL_MIN_DEPTH, RETAINING_WALL_THICKNESS, ROAD_FLAG, ROAD_LIFT, SIDEWALK_SKIRT_DEPTH, splitByChunk, subdivideAreaMesh,
+    RETAINING_WALL_MIN_DEPTH, RETAINING_WALL_THICKNESS, ROAD_FLAG, ROAD_LIFT, SIDEWALK_SKIRT_DEPTH, subdivideAreaMesh,
     triangulatePolygon
 } from '../../src/client/world/roadGeometry.js';
-import { roadBlock } from '../../src/client/world/roads.js';
 import { edge, network, node, PROFILE } from '../shared/map/fixtures.js';
 
 // The road meshes (src/client/world/roadGeometry.ts, docs/phase-3-design.md
@@ -47,7 +46,7 @@ function triangles(mesh: MeshArrays): { area: number; allUp: boolean } {
     return { area, allUp };
 }
 
-describe('ground normals and road blocks', () => {
+describe('ground normals', () => {
     it('takes the ground normal from central differences: on a plane, its normalised gradient', () => {
         // y = 0.1 x - 0.2 z + 3: the normal (-0.1, 1, 0.2) normalised
         const l = Math.sqrt(0.01 + 1 + 0.04);
@@ -55,18 +54,6 @@ describe('ground normals and road blocks', () => {
         expect(nx).toBeCloseTo(-0.1 / l, 12);
         expect(ny).toBeCloseTo(1 / l, 12);
         expect(nz).toBeCloseTo(0.2 / l, 12);
-    });
-
-    it('cuts the 2 km square into 4 × 4 blocks of 500 m, row by row from the north-west', () => {
-        expect(roadBlock(-1000, -1000)).toBe(0);
-        expect(roadBlock(-501, -999)).toBe(0);
-        expect(roadBlock(-499, -999)).toBe(1);
-        expect(roadBlock(999, -999)).toBe(3);
-        expect(roadBlock(-999, -499)).toBe(4);
-        expect(roadBlock(1, 1)).toBe(10);
-        expect(roadBlock(999, 999)).toBe(15);
-        // Beyond the square: the border blocks
-        expect(roadBlock(-1200, 1300)).toBe(12);
     });
 });
 
@@ -171,6 +158,52 @@ describe('a straight road', () => {
         const pMid = cypress.samples[Math.floor(cypress.samples.length * 0.7)];
         const nearCypress = vertices(bayLayers.concrete).filter(v => Math.hypot(v.x - pMid.x, v.z - pMid.z) < 12);
         expect(nearCypress.length).toBeGreaterThan(8);
+    });
+});
+
+describe('a centre line that is solid in bends (markings.bends)', () => {
+    // 200 m straight along +x, a quarter circle of 60 m radius to the south
+    // (94 m), 200 m along +z; the corner's points 15° apart
+    const arc: [number, number][] = [0, 15, 30, 45, 60, 75, 90].map(deg => {
+        const t = deg * Math.PI / 180;
+        return [200 + 60 * Math.sin(t), 60 - 60 * Math.cos(t)];
+    });
+    const road = { ...edge('ab', 'a', 'b'), curve: { type: 'catmullRom' as const, points: [[100, 0] as [number, number], ...arc, [260, 160] as [number, number]] } };
+    const build = (bends?: 'solid') => buildRoadNetwork(network([node('a', 0, 0), node('b', 260, 260)], [road], {
+        profiles: { road: { ...PROFILE, markings: { center: 'dashedWhite', lanes: 'none', edges: true, ...(bends ? { bends } : {}) } } }
+    }));
+
+    it('changes from dashed to solid white at the bend and back after it, without a gap in the road', () => {
+        const net = build('solid');
+        const ribbon = vertices(buildRoadGeometry(net, flat).asphalt).filter(v => Math.abs(v.u) < 1e-9);
+        const codes = ribbon.map(v => v.a[0]).filter((code, i, all) => code !== all[i - 1]);
+        expect(codes).toEqual([CENTRE_CODE.dashedWhite, CENTRE_CODE.solidWhite, CENTRE_CODE.dashedWhite]);
+        const solid = ribbon.filter(v => v.a[0] === CENTRE_CODE.solidWhite).map(v => v.s);
+        // The arc runs from s = 200 to 294; the turn is measured 10 m either side
+        expect(Math.min(...solid)).toBeGreaterThan(185);
+        expect(Math.min(...solid)).toBeLessThan(205);
+        expect(Math.max(...solid)).toBeGreaterThan(289);
+        expect(Math.max(...solid)).toBeLessThan(310);
+        // Same stations as without, the two at the cuts twice
+        const plain = vertices(buildRoadGeometry(build(), flat).asphalt).filter(v => Math.abs(v.u) < 1e-9);
+        expect([...new Set(ribbon.map(v => v.s))]).toEqual(plain.map(v => v.s));
+        expect(ribbon).toHaveLength(plain.length + 2);
+        expect(triangles(buildRoadGeometry(net, flat).asphalt)).toEqual(triangles(buildRoadGeometry(build(), flat).asphalt));
+    });
+
+    it('reads two bends close together as one, and leaves a kink too short for a line of its own dashed', () => {
+        // Radius 60 m from s = 100 to 140 and 150 to 190, and for 6 m at 300
+        const bends = [[100, 140], [150, 190], [300, 306]];
+        const heading = (s: number) => bends.reduce((sum, [from, to]) => sum + (Math.min(to, Math.max(from, s)) - from) / 60, 0);
+        const samples = Array.from({ length: 201 }, (_, i) => ({ s: 2 * i, x: 0, z: 0, tx: Math.cos(heading(2 * i)), tz: Math.sin(heading(2 * i)) }));
+        const bendy = { samples, length: 400, profile: { markings: { center: 'dashedWhite', bends: 'solid' } } } as unknown as RoadEdgeData;
+        const runs = centreRuns(bendy, Array.from({ length: 101 }, (_, i) => 4 * i));
+        expect(runs.map(run => run.solid)).toEqual([false, true, false]);
+        const [before, bend, after] = runs.map(run => [run.stations[0], run.stations.at(-1)!]);
+        expect([before[0], before[1], after[0], after[1]]).toEqual([0, bend[0], bend[1], 400]);
+        // Solid from where the turn over 20 m reaches 20 / 250 (4.8 m of the bend inside the window)
+        expect(Math.abs(bend[0] - 94.8)).toBeLessThanOrEqual(4);
+        expect(Math.abs(bend[1] - 195.2)).toBeLessThanOrEqual(4);
     });
 });
 
@@ -340,47 +373,5 @@ describe('lots', () => {
                 - (sub.points[j][1] - sub.points[i][1]) * (sub.points[k][0] - sub.points[i][0])) / 2;
         }
         expect(subArea).toBeCloseTo(10000, 6);
-    });
-});
-
-describe('chunks', () => {
-    // Two triangles, one each side of x = 0, sharing the vertex at (0, 0):
-    // centroids at x = -2/3 and +2/3, chunk = side of x = 0
-    const mesh = () => {
-        const out = new MeshArrays();
-        const n = [0, 1, 0];
-        out.vertex(-1, 0, 0, n, -1, 0, [1, 2, 3, 4], [5, 6, 7, 8]);
-        out.vertex(0, 0, 0, n, 0, 0, [1, 2, 3, 4], [5, 6, 7, 9]);
-        out.vertex(-1, 0, 1, n, -1, 1, [1, 2, 3, 4], [5, 6, 7, 10]);
-        out.vertex(1, 0, 0, n, 1, 0, [1, 2, 3, 4], [5, 6, 7, 11]);
-        out.vertex(1, 0, 1, n, 1, 1, [1, 2, 3, 4], [5, 6, 7, 12]);
-        out.index.push(0, 2, 1, 1, 4, 3);
-        return out;
-    };
-    const side = (x: number) => (x < 0 ? 0 : 1);
-
-    it('put each triangle into the chunk of its centroid, with its own copies of the vertices', () => {
-        const chunks = splitByChunk(mesh(), side);
-        expect([...chunks.keys()].sort()).toEqual([0, 1]);
-        const west = chunks.get(0)!, east = chunks.get(1)!;
-        // The shared vertex (0, 0) is in both; each chunk has 3 vertices
-        expect(vertices(west).map(v => [v.x, v.z, v.b[3]])).toEqual([[-1, 0, 8], [-1, 1, 10], [0, 0, 9]]);
-        expect(vertices(east).map(v => [v.x, v.z, v.b[3]])).toEqual([[0, 0, 9], [1, 1, 12], [1, 0, 11]]);
-        // Winding kept: (a, c, b) of the source is (0, 1, 2) of the copy
-        expect(west.index).toEqual([0, 1, 2]);
-        expect(east.index).toEqual([0, 1, 2]);
-        expect(vertices(west)[1]).toMatchObject({ u: -1, s: 1, a: [1, 2, 3, 4] });
-    });
-
-    it('keep every triangle of a layer exactly once', () => {
-        // A 60 m road, 10 m wide, across the chunk border at x = 0: 30 × 10
-        // on each side
-        const net = network([node('a', -30, 0), node('b', 30, 0)], [edge('ab', 'a', 'b')]);
-        const asphalt = buildRoadGeometry(buildRoadNetwork(net), flat).asphalt;
-        const chunks = splitByChunk(asphalt, side);
-        const total = [...chunks.values()].reduce((sum, part) => sum + part.index.length, 0);
-        expect(total).toBe(asphalt.index.length);
-        expect(triangles(chunks.get(0)!).area).toBeCloseTo(300, 6);
-        expect(triangles(chunks.get(1)!).area).toBeCloseTo(300, 6);
     });
 });

@@ -13,7 +13,7 @@ import { createLocalPlayer } from '../network/websocket.js';
 import { removeLoader } from '../ui/loadingScreen.js';
 import { state } from '../state.js';
 import { CarModel } from '../vehicle/CarModel.js';
-import { BodyMotion } from '../vehicle/bodyMotion.js';
+import { CarPose, driveLook } from '../vehicle/carPose.js';
 import type { LocalVehicle } from '../vehicle/LocalVehicle.js';
 import { Nametag } from '../vehicle/Nametag.js';
 
@@ -42,7 +42,8 @@ interface Dummy {
     model: CarModel;
     tag: Nametag;
     // Body height, pitch, roll and wheels on screen
-    body: BodyMotion;
+    look: CarPose;
+    prevTravel: number[];
 }
 
 interface Cone {
@@ -174,7 +175,8 @@ function createDummies(): void {
             spec, car, model,
             prev: copyVehicleState(createVehicleState(), car.state),
             tag: new Nametag(`DUMMY ${spec.classId.toUpperCase()}`),
-            body: new BodyMotion()
+            look: new CarPose(spec.classId, car.params),
+            prevTravel: [0, 0, 0, 0]
         };
         dummies.push(dummy);
     });
@@ -187,7 +189,7 @@ export function resetSandbox(): void {
     for (const dummy of dummies) {
         resetDummy(dummy.car, dummy.spec, world);
         copyVehicleState(dummy.prev, dummy.car.state);
-        dummy.body.reset();
+        dummy.look.reset();
     }
     for (const cone of cones) {
         cone.fall = cone.fallX = cone.fallZ = 0;
@@ -199,6 +201,7 @@ export function resetSandbox(): void {
 function beforeTick(): void {
     for (const dummy of dummies) {
         copyVehicleState(dummy.prev, dummy.car.state);
+        dummy.car.wheels.forEach((wheel, i) => { dummy.prevTravel[i] = wheel.travel; });
         driveDummy(dummy.car, dummy.spec);
     }
 }
@@ -217,35 +220,20 @@ function knockCones(x: number, z: number, vx: number, vz: number): void {
     }
 }
 
-function renderDummies(dt: number, alpha: number): void {
+const dummyLamps = { braking: false, reversing: false };
+
+function renderDummies(alpha: number): void {
     for (const dummy of dummies) {
-        const s = dummy.car.state, p = dummy.prev;
-        const x = p.x + (s.x - p.x) * alpha;
-        const z = p.z + (s.z - p.z) * alpha;
-        const ground = world.groundHeight(x, z);
-        const group = dummy.model.group;
-        const yaw = p.yaw + (s.yaw - p.yaw) * alpha;
-        const scale = p.scale + (s.scale - p.scale) * alpha;
-        group.position.set(x, ground, z);
-        group.rotation.order = 'YXZ';
-        group.rotation.y = yaw;
-        group.scale.setScalar(scale);
+        const s = dummy.car.state;
+        const look = dummy.look, group = dummy.model.group;
+        look.fromTicks(dummy.prev, s, alpha);
+        look.wheelsFromTicks(dummy.prevTravel, dummy.car.wheels, alpha, world);
+        dummy.model.setPose(look);
         const u = s.vx * Math.sin(s.yaw) + s.vz * Math.cos(s.yaw);
-        dummy.body.update(dt, {
-            x, z, yaw,
-            airHeight: p.y + (s.y - p.y) * alpha - ground,
-            grounded: s.grounded,
-            susp: p.susp + (s.susp - p.susp) * alpha,
-            vy: s.vy,
-            speed: u,
-            horizontalSpeed: Math.hypot(s.vx, s.vz),
-            loadX: s.loadX,
-            yawRate: s.yawRate
-        }, world.groundHeight);
-        dummy.model.setBodyPose(dummy.body, scale);
-        dummy.model.setDriveState(u, s.steerAngle, dummy.car.input.brake > 20 && u > 0.5);
+        const lamps = driveLook(u, dummy.car.input, s.gear, s.grounded, dummyLamps);
+        dummy.model.setDriveState(u, s.steerAngle, lamps.braking, lamps.reversing);
         if (state.camera) dummy.tag.update(group.position, state.camera, dummy.model.nametagHeight * group.scale.y);
-        knockCones(x, z, s.vx, s.vz);
+        knockCones(look.position.x, look.position.z, s.vx, s.vz);
     }
 }
 
@@ -262,7 +250,7 @@ function renderCones(dt: number): void {
 
 function frame(dt: number): void {
     const vehicle: LocalVehicle | undefined = state.bulli?.vehicle;
-    renderDummies(dt, vehicle?.alpha ?? 1);
+    renderDummies(vehicle?.alpha ?? 1);
     if (vehicle) {
         const s = vehicle.car.state;
         knockCones(vehicle.pose.x, vehicle.pose.z, s.vx, s.vz);

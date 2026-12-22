@@ -33,7 +33,7 @@ describe('runBake', () => {
         // The manifest of that bake reports no corridor conflicts
         expect(response.summary.conflicts).toBe(0);
         expect(response.summary.infeasibleChains).toEqual([]);
-    }, 10_000);
+    }, 60_000);
 
     it('reports elevation pins the grade limit cannot reach', () => {
         const pinned = request();
@@ -47,7 +47,7 @@ describe('runBake', () => {
         expect(response.summary.infeasibleChains).toHaveLength(1);
         expect(response.summary.infeasibleChains[0].edges).toEqual(['ocean-1']);
         expect(response.summary.infeasibleChains[0].infeasible).toBeCloseTo(28.4, 6);
-    }, 10_000);
+    }, 60_000);
 
     it('reports invalid sources instead of throwing', () => {
         const broken = request();
@@ -61,8 +61,8 @@ describe('runBake', () => {
         expect(runBake(garbage).ok).toBe(false);
         // Each source goes through its schema, and the error names the file
         const badMap = request();
-        expect(badMap.sources.map).toContain('"mapVersion": 4');
-        badMap.sources.map = badMap.sources.map.replace('"mapVersion": 4', '"mapVersion": 0');
+        expect(badMap.sources.map).toContain('"mapVersion": 5');
+        badMap.sources.map = badMap.sources.map.replace('"mapVersion": 5', '"mapVersion": 0');
         const mapResponse = runBake(badMap);
         expect(mapResponse.ok ? '' : mapResponse.error).toMatch(/^map\.json:/);
         const badZones = request();

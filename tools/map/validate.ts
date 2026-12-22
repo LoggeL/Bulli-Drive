@@ -36,7 +36,7 @@ function main(argv: string[]): number {
                 + `${j.airtime.toFixed(2)} s in the air over ${j.distance.toFixed(0)} m; fastest class ${j.maxSpeed.toFixed(0)} km/h over ${j.maxDistance.toFixed(0)} m`);
         }
     }
-    const mesh = terrainMeshStats(bundle.hf);
+    const mesh = terrainMeshStats(bundle.hf, bundle.net);
     console.log(`terrain mesh against the sim's ground: ${(mesh.worst2m * 100).toFixed(1)} cm at 2 m, `
         + `${(mesh.worstNear * 100).toFixed(1)} cm at 0.5 m near the car, roads ${(mesh.worstRoad * 100).toFixed(1)} cm`);
     const errors = result.findings.filter(f => f.severity === 'error');

@@ -25,6 +25,11 @@
     {"id":"light-mast-2","kind":"lightMast","name":"Light Mast","x":-88,"z":652,"area":"cannery-lot"},
     {"id":"bulli-beach","kind":"beach","name":"Bulli Beach","x":-640,"z":-130},
     {"id":"surf-shop","kind":"surfShop","name":"Surf Shop","x":-586,"z":-185,"yaw":1.5708},
+    {"id":"hangar-1","kind":"barn","name":"Hangar 1","x":-388,"z":-291,"yaw":3.1416},
+    {"id":"hangar-2","kind":"barn","name":"Hangar 2","x":-352,"z":-291,"yaw":3.1416},
+    {"id":"airfield-mast-1","kind":"lightMast","name":"Apron Light","x":-409,"z":-309,"area":"airfield-apron"},
+    {"id":"airfield-mast-2","kind":"lightMast","name":"Apron Light","x":-303,"z":-343,"area":"airfield-apron"},
+    {"id":"ranch-tower","kind":"waterTower","name":"Ranch Water Tower","x":345,"z":765},
     {"id":"palm-park","kind":"park","name":"Palm Park","x":-270,"z":35}
   ],
   "spawns": {
@@ -109,8 +114,11 @@
     {"id":"harbor-yard","x":40,"z":470,"yaw":1.570796,"width":8,"length":12,"height":1.8,"look":"steel"},
     {"id":"ranch-meadow","x":450,"z":484,"yaw":1.570796,"width":8,"length":14,"height":2.2,"look":"earth"},
     {"id":"ranch-knoll","x":720,"z":640,"yaw":3.141593,"width":8,"length":14,"height":2.2,"look":"earth"},
-    {"id":"chaparral-flat","x":-146,"z":-644,"yaw":-1.570796,"width":8,"length":12,"height":1.6,"look":"earth"},
-    {"id":"diner-lot","x":650,"z":125,"yaw":1.570796,"width":6,"length":10,"height":1.2,"look":"steel"}
+    {"id":"chaparral-flat","x":-110,"z":-656,"yaw":-1.570796,"width":8,"length":12,"height":1.6,"look":"earth"},
+    {"id":"diner-lot","x":650,"z":125,"yaw":1.570796,"width":6,"length":10,"height":1.2,"look":"steel"},
+    {"id":"canal-leap","x":-310,"z":221,"yaw":0,"width":8,"length":15,"height":2.6,"look":"steel","landing":157},
+    {"id":"quarry-kicker","x":293,"z":246,"yaw":-1.570796,"width":10,"length":14,"height":2,"look":"earth"},
+    {"id":"dune-leap","x":-664,"z":-586,"yaw":0,"width":8,"length":12,"height":1.2,"look":"earth"}
   ],
   "moles": [
     {"id":"light-mole","line":[[-627,691],[-657,659]]}

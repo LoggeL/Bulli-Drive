@@ -39,6 +39,229 @@
   }
  },
  "groups": {
+  "alpine": {
+   "file": "kit_alpine.glb",
+   "bytes": 439464,
+   "hash": "95d02e17dd8b",
+   "pieces": {
+    "alpine_church": {
+     "category": "landmark",
+     "footprint": {
+      "minX": -4.5,
+      "maxX": 4.5,
+      "minZ": -21,
+      "maxZ": 0
+     },
+     "height": 25.83,
+     "lods": [
+      {
+       "lod": 0,
+       "triangles": 1928,
+       "primitives": 1
+      },
+      {
+       "lod": 1,
+       "triangles": 1178,
+       "primitives": 1
+      },
+      {
+       "lod": 2,
+       "triangles": 309,
+       "primitives": 1
+      }
+     ]
+    },
+    "alpine_w10_f2_a": {
+     "category": "building",
+     "footprint": {
+      "minX": -5,
+      "maxX": 5,
+      "minZ": -12,
+      "maxZ": 0
+     },
+     "height": 8.86,
+     "lods": [
+      {
+       "lod": 0,
+       "triangles": 1730,
+       "primitives": 1
+      },
+      {
+       "lod": 1,
+       "triangles": 921,
+       "primitives": 1
+      },
+      {
+       "lod": 2,
+       "triangles": 376,
+       "primitives": 1
+      }
+     ]
+    },
+    "alpine_w10_f2_b": {
+     "category": "building",
+     "footprint": {
+      "minX": -5,
+      "maxX": 5,
+      "minZ": -12,
+      "maxZ": 0
+     },
+     "height": 8.86,
+     "lods": [
+      {
+       "lod": 0,
+       "triangles": 1702,
+       "primitives": 1
+      },
+      {
+       "lod": 1,
+       "triangles": 889,
+       "primitives": 1
+      },
+      {
+       "lod": 2,
+       "triangles": 368,
+       "primitives": 1
+      }
+     ]
+    },
+    "alpine_w10_f2_snow": {
+     "category": "building",
+     "footprint": {
+      "minX": -5,
+      "maxX": 5,
+      "minZ": -12,
+      "maxZ": 0
+     },
+     "height": 9.33,
+     "lods": [
+      {
+       "lod": 0,
+       "triangles": 1732,
+       "primitives": 1
+      },
+      {
+       "lod": 1,
+       "triangles": 963,
+       "primitives": 1
+      },
+      {
+       "lod": 2,
+       "triangles": 418,
+       "primitives": 1
+      }
+     ]
+    },
+    "alpine_w12_f2_a": {
+     "category": "building",
+     "footprint": {
+      "minX": -6,
+      "maxX": 6,
+      "minZ": -10,
+      "maxZ": 0
+     },
+     "height": 9.18,
+     "lods": [
+      {
+       "lod": 0,
+       "triangles": 1615,
+       "primitives": 1
+      },
+      {
+       "lod": 1,
+       "triangles": 883,
+       "primitives": 1
+      },
+      {
+       "lod": 2,
+       "triangles": 374,
+       "primitives": 1
+      }
+     ]
+    },
+    "alpine_w12_f2_b": {
+     "category": "building",
+     "footprint": {
+      "minX": -6,
+      "maxX": 6,
+      "minZ": -10,
+      "maxZ": 0
+     },
+     "height": 9.18,
+     "lods": [
+      {
+       "lod": 0,
+       "triangles": 1528,
+       "primitives": 1
+      },
+      {
+       "lod": 1,
+       "triangles": 783,
+       "primitives": 1
+      },
+      {
+       "lod": 2,
+       "triangles": 360,
+       "primitives": 1
+      }
+     ]
+    },
+    "alpine_w12_f2_snow": {
+     "category": "building",
+     "footprint": {
+      "minX": -6,
+      "maxX": 6,
+      "minZ": -10,
+      "maxZ": 0
+     },
+     "height": 9.65,
+     "lods": [
+      {
+       "lod": 0,
+       "triangles": 1617,
+       "primitives": 1
+      },
+      {
+       "lod": 1,
+       "triangles": 925,
+       "primitives": 1
+      },
+      {
+       "lod": 2,
+       "triangles": 416,
+       "primitives": 1
+      }
+     ]
+    },
+    "alpine_w15_f2_farm": {
+     "category": "building",
+     "footprint": {
+      "minX": -7.5,
+      "maxX": 7.5,
+      "minZ": -11,
+      "maxZ": 0
+     },
+     "height": 9.33,
+     "lods": [
+      {
+       "lod": 0,
+       "triangles": 1621,
+       "primitives": 1
+      },
+      {
+       "lod": 1,
+       "triangles": 893,
+       "primitives": 1
+      },
+      {
+       "lod": 2,
+       "triangles": 414,
+       "primitives": 1
+      }
+     ]
+    }
+   }
+  },
   "arena": {
    "file": "kit_arena.glb",
    "bytes": 92588,
@@ -1665,7 +1888,7 @@
  },
  "_doc": "Written by tools/models/buildings/build-kit.mjs. One GLB per kit group; every piece is a node with extras (footprint in three.js axes, height, LOD distances, params) and one mesh child per LOD. The material kit_atlas references the KTX2 atlas files next to the GLBs (glTF convention, no flipY). Not loaded by the game yet (phase 3, M4).",
  "totals": {
-  "glbBytes": 2375360,
+  "glbBytes": 2814824,
   "atlasBytes": 1031335
  }
 }

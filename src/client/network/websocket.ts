@@ -9,7 +9,7 @@ import {
     type ServerMessage
 } from '../../shared/protocol.js';
 import { decodeSnapshot } from '../../shared/net/codec.js';
-import { CLOCK_BURST_INTERVAL_MS, CLOCK_BURST_PINGS, CLOCK_INTERVAL_MS } from '../../shared/net/constants.js';
+import { CLOCK_BURST_INTERVAL_MS, CLOCK_BURST_PINGS, CLOCK_INTERVAL_MS, CLOSE_RESTART } from '../../shared/net/constants.js';
 import { closeAction, reconnectDelayMs } from '../../shared/net/reconnect.js';
 import { isPowerupType } from '../../shared/party/rules.js';
 import { resetTuning, tuningIsDefault } from '../../shared/sim/tuning.js';
@@ -20,11 +20,12 @@ import {
     applyAtmosphereForMap, applyShowroomSpotForMap, mountMapWorld, syncRaceLobbyTracks
 } from '../map/worldBridge.js';
 import { Bulli, type CarType } from '../entities/Bulli.js';
-import { setMapSceneRoom } from '../world/mapScene.js';
+import { setMapSceneRoom, warmMapKit } from '../world/mapScene.js';
 import { clearPowerupMarkers, createPowerupMarker, applyPowerupEffect, setPowerupCollectedVisual } from '../world/powerups.js';
 import { clearProjectiles } from '../world/projectiles.js';
 import { clearCoins, confirmCoinPickup, createCoinsFromServer, removeCoinById, resetCoinById } from '../world/coins.js';
 import { updateScoreboardUI } from '../ui/playerList.js';
+import { hornInRange } from '../net/trafficCars.js';
 import { groundHeight } from '../world/ground.js';
 import { playCollisionSound, playHitSound } from '../effects/sounds.js';
 import { spawnExplosion, spawnParticles } from '../effects/particles.js';
@@ -41,6 +42,7 @@ import { roomSimWorld, setGameMapWorld } from '../vehicle/simWorldClient.js';
 import { assistProfileForDevice } from '../vehicle/LocalVehicle.js';
 import { startNetPump } from '../vehicle/v2Driver.js';
 import { preferredMapId, preferredRoomKind, setCurrentRoom } from '../ui/roomMenu.js';
+import { enterActivityRoom, mountActivities, onActivityRecord } from '../activities/activities.js';
 import { onOwnPaint } from '../ui/menu/paintSync.js';
 import { helloFor } from './hello.js';
 import { netDriver, placeholderCar } from '../net/netDriver.js';
@@ -84,6 +86,8 @@ let everOpened = false;
 let reconnectAttempt = 0;
 let reconnectTimer = 0;
 let restartDelayMs: number | null = null;
+// The server said it restarts, and has not been back since
+let restarting = false;
 let disconnectedAt = -1;
 // Past the splash screen: after a reconnect as a new session the car
 // spawns again right away
@@ -145,8 +149,9 @@ export function initWebSocket() {
     state.mapId = initialMap;
     const tryLoad = (attempt: number): void => {
         loadProgress()?.start('map');
-        loadGameMap(initialMap).then(() => {
+        loadGameMap(initialMap).then(map => {
             // The files are in; building the world is the other half
+            warmMapKit(map);
             loadProgress()?.report('map', 0.5);
             connect();
         }).catch(error => {
@@ -247,6 +252,7 @@ function onClosed(code: number, reason: string) {
     netDriver.suspend(now);
     console.warn(`Connection closed (${code}${reason ? ` ${reason}` : ''})`);
     if (disconnectedAt < 0) disconnectedAt = now;
+    if (code === CLOSE_RESTART) restarting = true;
     switch (closeAction(code, reason)) {
         case 'reload':
             // The reject handler reloads (or shows why it does not)
@@ -261,7 +267,7 @@ function onClosed(code: number, reason: string) {
         case 'reconnect': {
             // Still loading: the loader's status line says why it waits,
             // else the banner
-            const delay = Math.max(restartDelayMs ?? reconnectDelayMs(reconnectAttempt, Math.random), holdReconnectUntil - now);
+            const delay = Math.max(restartDelayMs ?? reconnectDelayMs(reconnectAttempt, Math.random, restarting), holdReconnectUntil - now);
             restartDelayMs = null;
             reconnectAttempt++;
             if (loadingScreenCovers()) showLoaderWaiting(loaderWaitingText(code), disconnectedAt);
@@ -317,6 +323,7 @@ function handleServerMessage(data: ServerMessage) {
             if (disconnectedAt >= 0) connectionInfo.reconnects++;
             connectionInfo.resumed = data.resumed;
             reconnectAttempt = 0;
+            restarting = false;
             disconnectedAt = -1;
             hideConnectionOverlay();
             clearLoaderWaiting();
@@ -338,7 +345,7 @@ function handleServerMessage(data: ServerMessage) {
         case 'playerJoined':
             netDriver.setMember(data.member);
             if (data.member.id !== state.myId) addRemotePlayer(data.member);
-            updateScoreboardUI();
+            if (!data.member.traffic) updateScoreboardUI();
             return;
         case 'playerLeft':
             removeRemotePlayer(data.id);
@@ -370,6 +377,7 @@ function handleServerMessage(data: ServerMessage) {
         case 'shutdown':
             // A restart: come back after reconnectInMs with the ticket (11.2, 11.3)
             restartDelayMs = Math.max(0, Math.min(10_000, data.reconnectInMs));
+            restarting = true;
             if (data.resume) storageSet(RESUME_KEY, data.resume);
             return;
         case 'raceState':
@@ -425,6 +433,8 @@ function mountActiveMap(nextMap: MapData): void {
     syncRaceLobbyTracks(nextMap);
     clearDiscoveryToasts();
     discoveryTracker.setMap(mapId, nextMap.discoveries);
+
+    mountActivities(nextMap);
 
     if (!firstWorldBuilt) {
         firstWorldBuilt = true;
@@ -490,8 +500,8 @@ function applyRoomState(data: Extract<ServerMessage, { type: 'roomState' }>, act
     clearPowerupMarkers();
 
     setCurrentRoom(data.room);
-    state.preview = { x: data.preview.x, z: data.preview.z, yaw: data.preview.yaw };
     setMapSceneRoom(data.room.kind);
+    enterActivityRoom(data.room.kind, data.activityRecords);
     const party = data.room.kind === 'party';
     if (data.items) {
         const collectedPowerups = new Set(data.items.powerups.filter(p => p.collected).map(p => p.id));
@@ -566,7 +576,8 @@ function updateMember(data: Extract<ServerMessage, { type: 'playerUpdated' }>) {
         ...(data.name !== undefined ? { name: data.name } : {}),
         ...(data.carType !== undefined ? { carType: data.carType } : {}),
         ...(data.profile !== undefined ? { profile: data.profile } : {}),
-        ...(data.color !== undefined ? { color: data.color } : {})
+        ...(data.color !== undefined ? { color: data.color } : {}),
+        ...(data.surfboard !== undefined ? { surfboard: data.surfboard } : {})
     };
     netDriver.setMember(next);
     const remote = state.remotePlayers[data.id] as unknown as Bulli | undefined;
@@ -583,6 +594,7 @@ function updateMember(data: Extract<ServerMessage, { type: 'playerUpdated' }>) {
         // Only the paint: the same model, its paint material recoloured
         remote.setPaint(data.color);
     }
+    if (data.surfboard !== undefined) (state.remotePlayers[data.id] as unknown as Bulli | undefined)?.setSurfboard(data.surfboard);
     updateScoreboardUI();
 }
 
@@ -689,7 +701,7 @@ function handleEvent(event: GameEvent) {
         }
         case 'honk': {
             const remote = state.remotePlayers[event.id];
-            if (remote) remote.honk();
+            if (remote && (!remote.traffic || hornInRange(remote.group))) remote.honk();
             return;
         }
         case 'discovery': {
@@ -698,6 +710,9 @@ function handleEvent(event: GameEvent) {
             }
             return;
         }
+        case 'activityRecord':
+            onActivityRecord(event.playerId, event);
+            return;
     }
 }
 
@@ -790,7 +805,9 @@ export function addRemotePlayer(member: MemberInfo) {
     remote.health = 100;
     // Hidden until its first snapshot places it
     remote.bodyGroup.visible = false;
-    remote.createNametag(member.name, false);
+    if (member.surfboard) remote.setSurfboard(true);
+    // Traffic has no name and no score: a car on the road, nobody to meet
+    if (!member.traffic) remote.createNametag(member.name, false);
     // Race bots carry the tag BOT (docs/phase-2-design.md, 6.3)
     if (member.bot) {
         const badge = document.createElement('span');
@@ -802,7 +819,8 @@ export function addRemotePlayer(member: MemberInfo) {
 
     state.scene.add(remote.group);
     state.remotePlayers[member.id] = remote as unknown as typeof state.remotePlayers[string];
-    updateScoreboardUI();
+    if (member.traffic) state.remotePlayers[member.id].traffic = true;
+    else updateScoreboardUI();
 }
 
 export function removeRemotePlayer(id: string) {

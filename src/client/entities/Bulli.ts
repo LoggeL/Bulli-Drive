@@ -5,8 +5,9 @@ import { createProjectile } from '../world/projectiles.js';
 import { sendToServer } from '../network/socket.js';
 import { CarModel, randomCarType, type CarType } from '../vehicle/CarModel.js';
 import { Nametag } from '../vehicle/Nametag.js';
-import type { BodyMotion } from '../vehicle/bodyMotion.js';
+import type { CarPose } from '../vehicle/carPose.js';
 import type { LocalVehicle } from '../vehicle/LocalVehicle.js';
+import type { SimWorld } from '../../shared/world/colliders.js';
 import { driveLocalCar } from '../vehicle/v2Driver.js';
 import { partyRulesActive } from '../ui/roomMenu.js';
 
@@ -72,9 +73,14 @@ export class Bulli {
         return this.model.shieldMesh;
     }
 
-    /** Ground tilt, body height, pitch, roll and wheels of this frame (vehicle/bodyMotion.ts). */
-    setBodyPose(motion: BodyMotion, scale: number): void {
-        this.model.setBodyPose(motion, scale);
+    /** Raises the pose onto the kerbs as they are drawn, before setPose (CarModel.rideKerbs). */
+    rideKerbs(pose: CarPose, world: SimWorld, dt: number, distance = 0): number {
+        return this.model.rideKerbs(pose, world, dt, distance);
+    }
+
+    /** Body and wheels in the sim's pose of this frame (vehicle/carPose.ts). */
+    setPose(pose: CarPose): void {
+        this.model.setPose(pose);
     }
 
     /** Forward speed in metres per second (unambiguous SI units; `speed` stays legacy m/tick). */
@@ -92,15 +98,20 @@ export class Bulli {
         return this.model.airHeight;
     }
 
-    /** Drive look of this frame from the v2 sim (wheels, brake lights, blinkers). */
-    setDriveState(speed: number, steerAngle: number, braking: boolean): void {
-        this.model.setDriveState(speed, steerAngle, braking);
+    /** Drive look of this frame from the sim (lamps). */
+    setDriveState(speed: number, steerAngle: number, braking: boolean, reversing?: boolean): void {
+        this.model.setDriveState(speed, steerAngle, braking, reversing);
     }
 
     /** Another paint (menu, playerUpdated.color). */
     setPaint(colorCode: number): void {
         this.colorCode = colorCode;
         this.model.setPaint(colorCode);
+    }
+
+    /** The surfboard on the roof (activities, playerUpdated.surfboard). */
+    setSurfboard(on: boolean): void {
+        this.model.setSurfboard(on);
     }
 
     /** AFK players are shown greyed out. */

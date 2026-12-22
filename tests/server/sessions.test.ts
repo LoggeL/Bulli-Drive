@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mulberry32 } from '../../src/shared/math/rng.js';
+import { ROAD_UNKNOWN } from '../../src/shared/sim/types.js';
 import { placeVehicle } from '../../src/shared/sim/vehicle.js';
 import { acceptHelloResult, type HandshakeContext } from '../../src/server/handshake.js';
 import { mapFor } from '../../src/server/maps.js';
@@ -82,6 +83,20 @@ describe('grace time and resume', () => {
         expect(sessions.inGrace).toBe(1);
     });
 
+    it('tells the page which road the car drove on last: no snapshot carries it, a reset goes there', () => {
+        const a = driving({ room: 'freeroam' });
+        const room = a.session.room!, car = a.session.member!.car!;
+        const net = room.map.net;
+        for (const road of [0, 3]) {
+            const { samples } = net.edges[road], p = samples[samples.length >> 1];
+            placeVehicle(car.state, room.map.simWorld, p.x, p.z, 0);
+            steps(room, 1);
+            drop(a.session.transport as FakeTransport, 0);
+            const again = join({ room: 'freeroam', sessionToken: a.transport.of('welcome')[0].sessionToken });
+            expect(again.transport.of('roomState')[0].resume!.road).toBe(road);
+        }
+    });
+
     it('takes the session back on the same page: same id, slot, car and score', () => {
         const a = driving();
         const room = a.session.room as PartyRoom;
@@ -105,7 +120,8 @@ describe('grace time and resume', () => {
         expect(again.session.transport).toBe(again.transport);
         expect(again.transport.of('welcome')[0]).toEqual(expect.objectContaining({ playerId: a.session.id, resumed: true }));
         const state = again.transport.of('roomState')[0];
-        expect(state.resume).toEqual({ alive: true, spawnTick: 1, powerups: [] });
+        // The Party has no roads to go back to
+        expect(state.resume).toEqual({ alive: true, road: ROAD_UNKNOWN, spawnTick: 1, powerups: [] });
         expect(again.session.member!.slot).toBe(slot);
         expect(again.session.member!.car).toBe(car);
         expect(room.partyState(a.session.id)!.score).toBe(70);

@@ -373,6 +373,10 @@ export interface CorridorLine {
     wallRight?: ArrayLike<number>;
     surface?: ArrayLike<number>;
     surfaceHalf?: ArrayLike<number>;
+    // Run of the embankments per metre of height (default: the shaper's) and
+    // the surface ID of the slopes cut into the ground (-1: the natural one)
+    run?: ArrayLike<number>;
+    bankSurface?: ArrayLike<number>;
 }
 
 // A flat polygon (plaza, car park, pier). margin is the flat zone beyond
@@ -427,6 +431,9 @@ export class TerrainShaper {
     readonly flat: Uint8Array;
     // Stamped surface ID per grid point, -1 = none
     readonly surface: Int16Array;
+    // Surface ID a corridor paves its cut slopes with, for the corridor that
+    // sets the upper bound at the grid point, -1 = none
+    private readonly bank: Int16Array;
     private readonly blockMin: Float64Array;
     private readonly blockMax: Float64Array;
     private readonly blockCols: number;
@@ -444,6 +451,7 @@ export class TerrainShaper {
         this.hiSoft = new Float64Array(n).fill(Infinity);
         this.flat = new Uint8Array(n);
         this.surface = new Int16Array(n).fill(-1);
+        this.bank = new Int16Array(n).fill(-1);
         this.blockCols = Math.ceil(grid.cols / BLOCK);
         const blockRows = Math.ceil(grid.rows / BLOCK);
         this.blockMin = new Float64Array(this.blockCols * blockRows).fill(Infinity);
@@ -500,16 +508,24 @@ export class TerrainShaper {
         return radius < MAX_REACH ? radius : MAX_REACH;
     }
 
-    private bound(k: number, y: number, d: number, run = this.run): void {
+    private bound(k: number, y: number, d: number, run = this.run, bank = -1): void {
         const lin = d > 0 ? d / run : 0;
         const soft = embankmentOffset(d, run, this.fillet);
         const lo = y - lin, hi = y + lin;
         const loS = y - soft, hiS = y + soft;
         if (d <= 0) this.flat[k] = 1;
         if (lo > this.lo[k]) this.lo[k] = lo;
-        if (hi < this.hi[k]) this.hi[k] = hi;
+        if (hi < this.hi[k]) { this.hi[k] = hi; this.bank[k] = bank; }
         if (loS > this.loSoft[k]) this.loSoft[k] = loS;
         if (hiS < this.hiSoft[k]) this.hiSoft[k] = hiS;
+    }
+
+    /**
+     * Surface ID of the paved bank at grid point k (the flat zone and the
+     * slope a corridor with `bankSurface` cuts into the ground), -1 = none.
+     */
+    bankSurface(k: number): number {
+        return this.natural[k] > this.hi[k] ? this.bank[k] : -1;
     }
 
     /** Preliminary height at grid cell k from the bounds accumulated so far (ignoring noFill). */
@@ -534,6 +550,14 @@ export class TerrainShaper {
         return top + (bottom - top) * fz;
     }
 
+    /** Height of the flat zone (a road's, an area's) around a point, null off them. */
+    flatY(x: number, z: number): number | null {
+        const g = this.grid;
+        const i = Math.round((x - g.originX) / g.cellSize), j = Math.round((z - g.originZ) / g.cellSize);
+        if (i < 0 || j < 0 || i >= g.cols || j >= g.rows) return null;
+        return this.flat[j * g.cols + i] ? this.sampleShaped(x, z) : null;
+    }
+
     private stamp(k: number, surface: number): void {
         const current = this.surface[k];
         if (current < 0 || SURFACE_PRIORITY[surface] > SURFACE_PRIORITY[current]) this.surface[k] = surface;
@@ -545,15 +569,16 @@ export class TerrainShaper {
         for (let k0 = 0; k0 < Math.max(1, n - 1); k0 += PIECE) {
             const k1 = Math.min(n - 1, k0 + PIECE);
             let minX = Infinity, minZ = Infinity, maxX = -Infinity, maxZ = -Infinity;
-            let yMin = Infinity, yMax = -Infinity, flat = 0;
+            let yMin = Infinity, yMax = -Infinity, flat = 0, run = 0;
             for (let k = k0; k <= k1; k++) {
                 if (line.surfaceHalf) flat = Math.max(flat, line.surfaceHalf[k]);
                 minX = Math.min(minX, line.x[k]); maxX = Math.max(maxX, line.x[k]);
                 minZ = Math.min(minZ, line.z[k]); maxZ = Math.max(maxZ, line.z[k]);
                 yMin = Math.min(yMin, line.y[k]); yMax = Math.max(yMax, line.y[k]);
                 flat = Math.max(flat, line.halfLeft[k], line.halfRight[k]);
+                run = Math.max(run, line.run ? line.run[k] : this.run);
             }
-            const radius = this.reach(minX, minZ, maxX, maxZ, yMin, yMax, flat);
+            const radius = this.reach(minX, minZ, maxX, maxZ, yMin, yMax, flat, run);
             const [i0, i1] = this.span(minX - radius, maxX + radius, g.originX, g.cols);
             const [j0, j1] = this.span(minZ - radius, maxZ + radius, g.originZ, g.rows);
             for (let j = j0; j <= j1; j++) {
@@ -592,7 +617,10 @@ export class TerrainShaper {
                     const cell = j * g.cols + i;
                     const d = dist - half;
                     const nearest = t < 0.5 ? k : kn;
-                    if (d <= 0 || !(walls && walls[nearest])) this.bound(cell, y, d);
+                    if (d <= 0 || !(walls && walls[nearest])) {
+                        const run = line.run ? line.run[k] + (line.run[kn] - line.run[k]) * t : this.run;
+                        this.bound(cell, y, d, run, line.bankSurface ? line.bankSurface[nearest] : -1);
+                    }
                     if (line.surface && line.surfaceHalf && line.surface[nearest] >= 0
                         && dist <= line.surfaceHalf[nearest]) this.stamp(cell, line.surface[nearest]);
                 }
@@ -665,14 +693,17 @@ export class TerrainShaper {
      * flat collar and a smooth `1 : embankmentRun` ramp back to natural ground.
      * When `yieldToExisting` is true, existing flat zones (roads, areas) stay
      * untouched and pad bounds clamp inside existing `[lo, hi]` so pads never
-     * introduce corridor conflicts.
+     * introduce corridor conflicts. With `yieldToRounded` the slope beside the
+     * pad keeps to the rounded slope of a road or channel instead of the
+     * straight one: no crease where they meet.
      */
     addPad(
         obox: OBox,
         targetY: number,
         flatMargin: number,
         embankmentRun = this.run,
-        yieldToExisting = false
+        yieldToExisting = false,
+        yieldToRounded = false
     ): void {
         const g = this.grid;
         const hw = obox.hw + flatMargin;
@@ -705,15 +736,58 @@ export class TerrainShaper {
                 const soft = embankmentOffset(d, embankmentRun, this.fillet);
                 let lo = targetY - lin, hi = targetY + lin;
                 let loS = targetY - soft, hiS = targetY + soft;
-                if (lo > this.hi[cell]) lo = this.hi[cell];
-                if (hi < this.lo[cell]) hi = this.lo[cell];
-                if (loS > this.hi[cell]) loS = this.hi[cell];
-                if (hiS < this.lo[cell]) hiS = this.lo[cell];
+                const rounded = yieldToRounded && d > 0;
+                const top = rounded ? this.hiSoft[cell] : this.hi[cell];
+                const bottom = rounded ? this.loSoft[cell] : this.lo[cell];
+                if (lo > top) lo = top;
+                if (hi < bottom) hi = bottom;
+                if (loS > top) loS = top;
+                if (hiS < bottom) hiS = bottom;
                 if (d <= 0 && lo >= targetY - 1e-9 && hi <= targetY + 1e-9) this.flat[cell] = 1;
                 if (lo > this.lo[cell]) this.lo[cell] = lo;
-                if (hi < this.hi[cell]) this.hi[cell] = hi;
+                if (hi < this.hi[cell]) { this.hi[cell] = hi; this.bank[cell] = -1; }
                 if (loS > this.loSoft[cell]) this.loSoft[cell] = loS;
                 if (hiS < this.hiSoft[cell]) this.hiSoft[cell] = hiS;
+            }
+        }
+    }
+
+    /**
+     * Leads the ground smoothly up (or down) to a flat pad: over `length` m
+     * towards the point (x, z) in the middle of the pad's edge, along
+     * (ux, uz), the height goes from the shaped ground to `targetY` without
+     * an edge a car would jump off. Full effect over `halfWidth` m on both
+     * sides of the axis, gone `side` m further out. Where the axis meets a
+     * flat zone (a road) on the way, it starts from its height there. Flat
+     * zones and corridor bounds keep what they have.
+     */
+    addRunUp(x: number, z: number, ux: number, uz: number, targetY: number, halfWidth: number, length: number, side: number): void {
+        const g = this.grid;
+        const reach = halfWidth + side;
+        let start: number | null = null;
+        for (let back = 0; back < length && start === null; back += g.cellSize / 2) {
+            start = this.flatY(x - ux * back, z - uz * back);
+            if (start !== null) length = back;
+        }
+        if (length <= 0) return;
+        const ex = x - ux * length, ez = z - uz * length;
+        const padX = reach * Math.abs(uz), padZ = reach * Math.abs(ux);
+        const [i0, i1] = this.span(Math.min(x, ex) - padX, Math.max(x, ex) + padX, g.originX, g.cols);
+        const [j0, j1] = this.span(Math.min(z, ez) - padZ, Math.max(z, ez) + padZ, g.originZ, g.rows);
+        for (let j = j0; j <= j1; j++) {
+            const dz = g.originZ + j * g.cellSize - z;
+            for (let i = i0; i <= i1; i++) {
+                const dx = g.originX + i * g.cellSize - x;
+                const back = -(dx * ux + dz * uz), across = Math.abs(dx * uz - dz * ux);
+                if (back < 0 || back >= length || across >= reach) continue;
+                const cell = j * g.cols + i;
+                // The bounds of a flat zone leave no room and keep its height
+                if (this.lo[cell] > this.hi[cell]) continue;
+                const a = 1 - back / length, b = across <= halfWidth ? 1 : 1 - (across - halfWidth) / side;
+                const h = this.cellShaped(cell), from = start ?? h;
+                const lead = from + (targetY - from) * a * a * (3 - 2 * a);
+                const y = Math.max(this.lo[cell], Math.min(this.hi[cell], h + (lead - h) * b * b * (3 - 2 * b)));
+                this.lo[cell] = this.hi[cell] = this.loSoft[cell] = this.hiSoft[cell] = y;
             }
         }
     }

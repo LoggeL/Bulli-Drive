@@ -13,7 +13,7 @@ describe('Bulli Bay built from changed sources', () => {
     // A build of the whole map takes about 0.3 s here, but several seconds on
     // a 4-core CI runner with every worker busy (the default 5 s timed out
     // there)
-    const WHOLE_MAP_TIMEOUT = 30_000;
+    const WHOLE_MAP_TIMEOUT = 90_000;
 
     it('builds the same world twice, and a moved coin or height changes its hash', { timeout: WHOLE_MAP_TIMEOUT }, () => {
         expect(createMapData(map.sources, map.hf).worldHash).toBe(map.worldHash);

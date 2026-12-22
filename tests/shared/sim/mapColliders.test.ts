@@ -17,8 +17,8 @@ import { DEG, drive, launch, spawnCar, speedOf } from './helpers.js';
 
 function circleCentres(car: SimCar): [number, number][] {
     const { x, z, yaw } = car.state;
-    const c = car.params.colliderOffset;
-    return [[x + c * Math.sin(yaw), z + c * Math.cos(yaw)], [x - c * Math.sin(yaw), z - c * Math.cos(yaw)]];
+    const { bodyShift, colliderOffset } = car.params;
+    return [bodyShift + colliderOffset, bodyShift - colliderOffset].map(at => [x + at * Math.sin(yaw), z + at * Math.cos(yaw)]);
 }
 
 // A ground model: height and surface functions, 2 km grid, no water
@@ -160,7 +160,7 @@ describe('guard rail (segment)', () => {
 
         const jumper = spawnCar(world, 'b', 'bulli', 0, 0, 0, 20);
         drive(jumper, world, 90, tick => {
-            if (tick === 20) launch(jumper, 11);
+            if (tick === 20) launch(jumper, 8.5);
             return { throttle: 255 };
         });
         expect(jumper.state.z).toBeGreaterThan(30);
@@ -169,9 +169,9 @@ describe('guard rail (segment)', () => {
         const dropped = spawnCar(world, 'c', 'bulli', 0, 15, Math.PI / 2);
         dropped.state.y = 3;
         dropped.state.grounded = false;
-        drive(dropped, world, 60, {});
+        drive(dropped, world, 120, {});
         expect(dropped.state.grounded).toBe(true);
-        expect(dropped.state.y).toBe(0);
+        expect(Math.abs(dropped.state.y)).toBeLessThan(0.05);
         expect(Math.abs(dropped.state.z - 15)).toBeGreaterThan(dropped.params.colliderRadius);
     });
 

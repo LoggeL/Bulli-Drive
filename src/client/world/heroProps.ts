@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { BillboardDef, BoostPadDef, HeroPropDef } from '../../shared/map/discoverySchema.js';
+import { billboardStand, type BillboardDef, type BoostPadDef, type HeroPropDef } from '../../shared/map/discoverySchema.js';
 import { heightAt, type Heightfield } from '../../shared/map/heightfield.js';
 import type { MapData } from '../../shared/map/mapData.js';
 import {
@@ -452,9 +452,7 @@ export class HeroPropsLayer {
             }
 
             // Standalone roadside or gantry billboard using the Blender GLB stand
-            const standModel = b.kind === 'gantry' ? 'prop_billboard_gantry' : 'prop_roadside_billboard';
-            const defaultWidth = b.kind === 'gantry' ? 12 : 8;
-            const scale = Math.max(0.55, Math.min(1.6, b.width / defaultWidth));
+            const { model: standModel, scale } = billboardStand(b);
             root.position.set(b.x, groundY + (b.yOffset ?? 0), b.z);
             root.rotation.y = b.yaw;
             root.scale.setScalar(scale);

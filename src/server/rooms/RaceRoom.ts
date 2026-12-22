@@ -1,11 +1,13 @@
 import type { RaceResultEntry, RaceStateBody, RaceStatusEntry, ServerMessage } from '../../shared/protocol.js';
 import { CAR_RACE_GHOST } from '../../shared/net/codec.js';
 import { mulberry32 } from '../../shared/math/rng.js';
-import { raceInputFilter, inStartGhost } from '../../shared/race/inputFilter.js';
+import { raceGhostFloor, raceInputFilter } from '../../shared/race/inputFilter.js';
 import { applyLaunchMods, LaunchRecorder, type LaunchResult } from '../../shared/race/launch.js';
-import { LineDriver } from '../../shared/race/lineDriver.js';
+import { createBotCourse } from '../../shared/race/drivingLine.js';
+import { matchedPace, plannedProfile } from '../../shared/race/botPlans.js';
+import { BOT_SKILLS, LineDriver } from '../../shared/race/lineDriver.js';
 import {
-    advanceProgress, createCourse, createRaceProgress, resetBeforeNextGate, skipToPoint,
+    advanceProgress, createRaceProgress, resetBeforeNextGate, skipToPoint,
     type Course, type RaceProgress
 } from '../../shared/race/progress.js';
 import { createRaceWorld, trackHash } from '../../shared/race/raceWorld.js';
@@ -17,7 +19,9 @@ import { computeStandings, gapAhead } from '../../shared/race/standings.js';
 import { nextTrack, trackDef, trackIdsForMap } from '../../shared/race/tracks/index.js';
 import type { BotLevel, RacePhase, RaceVote, TrackDef, TrackId } from '../../shared/race/types.js';
 import { stopInput } from '../../shared/sim/inputs.js';
-import type { SimCar, VehicleInput, VehicleState } from '../../shared/sim/types.js';
+import { createSimCar } from '../../shared/sim/vehicle.js';
+import { isCarClassId, VEHICLE_CLASSES } from '../../shared/sim/vehicleClasses.js';
+import type { CarClassId, SimCar, VehicleInput, VehicleState } from '../../shared/sim/types.js';
 import type { SimWorld } from '../../shared/world/colliders.js';
 import type { MapData } from '../../shared/map/mapData.js';
 import { isMapId, mapDescriptor } from '../../shared/map/registry.js';
@@ -59,10 +63,29 @@ export function trackRuntime(map: MapData, id: TrackId): TrackRuntime {
         const track = trackDef(map, id);
         const world = createRaceWorld(map, track);
         // The course knows the surfaces its bots race on
-        runtime = { track, world, course: createCourse(track, undefined, world.surfaceAt, world.terrainHeight), hash: trackHash(track) };
+        runtime = { track, world, course: createBotCourse(track, world), hash: trackHash(track) };
         perMap.set(id, runtime);
     }
     return runtime;
+}
+
+/**
+ * Builds the race worlds of a map and what the bots plan with for every
+ * level, car and single rival, so that no countdown has to: all rooms would
+ * stand still for it.
+ */
+export function prepareTracks(map: MapData): void {
+    const cars = Object.keys(VEHICLE_CLASSES) as CarClassId[];
+    for (const id of trackIdsForMap(map)) {
+        const { course } = trackRuntime(map, id);
+        for (const skill of Object.values(BOT_SKILLS)) {
+            for (const car of cars) {
+                const params = createSimCar('plan', car).params;
+                for (const rival of cars) matchedPace(course, skill.lineUse, skill.speedScale, params, [rival]);
+                plannedProfile(course, 0, params);
+            }
+        }
+    }
 }
 
 export interface Racer {
@@ -137,6 +160,8 @@ export class RaceRoom extends Room {
     private readonly lastConfigTick = new Map<string, number>();
     // The solid racers' car states for the bots' traffic view, per tick
     private readonly traffic: VehicleState[] = [];
+    // The racers' cars, per tick
+    private readonly raceCars: SimCar[] = [];
 
     constructor(index: number, map: MapData, now: () => number = Date.now, options: RaceRoomOptions = {}, kind: 'race' | 'timetrial' = 'race') {
         super(kind, index, map, now);
@@ -348,13 +373,13 @@ export class RaceRoom extends Room {
             this.phase = 'racing';
             this.markDirty();
         }
-        // The bots see the cars they can hit: a race ghost is driven
-        // through (the start ghost is not left out, so the bots start with
-        // care)
+        // The bots see the cars they can hit: a race, idle or lag ghost is
+        // driven through. Who is a ghost for a while (the start, a reset)
+        // stays in the list: the bots go by when that ends
         this.traffic.length = 0;
         for (const r of this.racers) {
-            const car = r.member?.car;
-            if (car && r.member!.alive && !raceGhost(r.progress)) this.traffic.push(car.state);
+            const m = r.member;
+            if (m?.car && m.alive && !m.idle && !m.laggy && !raceGhost(r.progress)) this.traffic.push(m.car.state);
         }
     }
 
@@ -371,6 +396,10 @@ export class RaceRoom extends Room {
     protected beforeStep(T: number): void {
         const S = this.startTick;
         const running = RACE_PHASES_RUNNING.includes(this.phase);
+        this.raceCars.length = 0;
+        for (const r of this.racers) if (r.member?.car && r.member.alive) this.raceCars.push(r.member.car);
+        // The start ghost, for everyone (11)
+        for (const car of this.raceCars) raceGhostFloor(this.phase, T, S, car, this.raceCars);
         for (const r of this.racers) {
             const car = r.member?.car;
             if (!car || !r.member!.alive) continue;
@@ -385,14 +414,11 @@ export class RaceRoom extends Room {
         }
     }
 
-    // Anti-griefing (11): the start ghost for everyone, and wrong-way,
-    // finished and DNF cars; the base keeps a car a ghost while it still
-    // overlaps another when this ends
-    protected forceGhost(member: RoomMember, T: number): boolean {
+    // Anti-griefing (11): wrong-way, finished and DNF cars; the base keeps
+    // a car a ghost while it still overlaps another when this ends
+    protected forceGhost(member: RoomMember): boolean {
         const racer = this.racerById.get(member.id);
-        if (!racer) return false;
-        if (RACE_PHASES_RUNNING.includes(this.phase) && inStartGhost(T, this.startTick)) return true;
-        return raceGhost(racer.progress);
+        return !!racer && raceGhost(racer.progress);
     }
 
     protected carFlags(m: RoomMember): number {
@@ -490,6 +516,8 @@ export class RaceRoom extends Room {
         const field: { member: RoomMember; controller: RaceBot | null }[] = humans.map(member => ({ member, controller: null }));
         for (const bot of bots) field.push({ member: this.join(bot.session, { ready: true, bot: bot.controller }), controller: bot.controller });
         this.lobbySlots.clear();
+        // The bots match their pace to the cars of the players (lineDriver.ts)
+        const rivals = humans.map(m => m.session.carType).filter(isCarClassId);
         field.forEach(({ member, controller }, k) => {
             this.spawnCar(member, this.gridPose(k), T0, k);
             const car = member.car!;
@@ -498,7 +526,7 @@ export class RaceRoom extends Room {
                 name: member.session.name, carType: member.session.carType,
                 progress: createRaceProgress(), launch: new LaunchRecorder(), launchResult: 'normal',
                 prevX: car.state.x, prevZ: car.state.z,
-                driver: controller ? new LineDriver(this.runtime.course, car.params, this.botLevel, random) : null
+                driver: controller ? new LineDriver(this.runtime.course, car.params, this.botLevel, random, rivals) : null
             };
             racer.driver?.startRace(this.startTick!);
             if (controller) controller.racer = racer;

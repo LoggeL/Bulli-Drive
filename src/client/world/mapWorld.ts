@@ -11,7 +11,8 @@ import type { RoomKind } from '../../shared/protocol.js';
 import type { RenderTier } from '../effects/renderQuality.js';
 import { Batch, rgb } from './batch.js';
 import { initBiomeTextures, preloadBiomeTextures } from './biomeTextures.js';
-import { ChunkedInstances, chunkGridFor, ChunkView, type ChunkGrid, type InstanceSpec } from './chunkedInstances.js';
+import { Breakables, PIECES, type BreakableItem } from './breakables.js';
+import { ChunkedInstances, chunkGridFor, ChunkView, SHADOW_REACH, type ChunkGrid, type InstanceSpec } from './chunkedInstances.js';
 import { markColliderAt } from './colliderTags.js';
 import { DiscoveryRenderer } from './discoveryRenderer.js';
 import { buildFountain } from './fountain.js';
@@ -19,15 +20,24 @@ import { furnitureGeometry } from './streetFurniture.js';
 import { FINISH, PropBatch, type Finish } from './furniture.js';
 import { HeroPropsLayer } from './heroProps.js';
 import { mergeKit, pieceGeometry, type KitCatalog, type KitInstance } from './kit.js';
-import { cellDistance, cellKey, cellLod, CELL_SIZES, occupiedCells, selectCells, type CellLevel, type CellRef } from './kitCells.js';
+import { cellDistance, cellKey, cellLod, CELL_SIZES, drawsCoarse, occupiedCells, selectCells, type CellLevel, type CellRef } from './kitCells.js';
+import { GUARDRAIL, JERSEY, kitInstancesOf, RAIL_TERMINALS, ROCK_PIECES } from './kitPieces.js';
 import type { WorldMaterials } from './materials.js';
 import { createPalmField, type PalmField, type PalmSpot } from './palms.js';
 import { alongPolyline, polylineLength, postsAlong, railPieces } from './railings.js';
 import { railSpots } from './viewpoint.js';
-import { createRoads } from './roads.js';
+import { BUSH_CELL, createBushMaterial, leafBushGeometry } from './bushes.js';
+import { GroundCover } from './groundCover.js';
+import { groundUniforms } from './groundGlsl.js';
+import { heightTexture } from './heightMap.js';
+import { ChunkedMesh } from './chunkedMesh.js';
+import { MergedParts, type MergedPart } from './mergedParts.js';
+import { Roads } from './roads.js';
 import { mailboxSpots, ranchFences, scatterDecor, type DecorSpot } from './scatter.js';
-import { createSea } from './sea.js';
+import { createPostFoamMaterial, createSea, postFoamGeometry, postsAt, type WaterPost } from './sea.js';
 import { createTerrainMaterial, createTerrainTextures, groundUnderDecks, TerrainField, type TerrainTextures } from './terrain.js';
+import { TreeField } from './trees.js';
+import { treeSpots } from './treeSpecies.js';
 import { shrubGeometry, treeCardGeometry, treeCardInstances, type TreeSpot } from './vegetation.js';
 import { WORLD_QUALITY, type WorldQuality } from './worldQuality.js';
 
@@ -41,11 +51,6 @@ import { WORLD_QUALITY, type WorldQuality } from './worldQuality.js';
 // Look and collision agree: every prop that stands on a collider is drawn
 // at that collider's position (colliderTags.ts, tests/client/mapScene.test.ts).
 
-const GUARDRAIL = { piece: 'guardrail_segment', length: 3.81 };
-const JERSEY = { piece: 'arena_jersey', length: 3.81 };
-const PIER_SEGMENT = 10;
-// Rock pieces of the plants with a rock collider
-const ROCK_PIECES = { boulder: 'rock_boulder_l', rock: 'rock_boulder_m' } as const;
 export type RockKind = keyof typeof ROCK_PIECES;
 
 /**
@@ -77,6 +82,10 @@ const FENCE_POST_SPACING = 3;
 const FENCE_HEIGHT = 2.4;
 // Wooden railings: posts every 2 m, 1.05 m
 const RAIL_POST_SPACING = 2;
+// Heights of the two rails of the ranch's fences
+const RANCH_RAILS = [0.55, 1.05];
+const PALLETS_PER_STACK = 3;
+const PALLET_HEIGHT = 0.145;
 const RAIL_HEIGHT = 1.05;
 // A quay's bollards (rail kind 'bollard')
 const BOLLARD_SPACING = 3;
@@ -90,6 +99,8 @@ interface CellMesh {
     ref: CellRef;
     mesh: THREE.Mesh | null;
     lastUsed: number;
+    // Draws the coarser LOD behind its own (drawsCoarse)
+    coarse: boolean;
 }
 
 // The chain-link panels: a diamond mesh of wire cut out in the shader
@@ -137,6 +148,12 @@ function sunshadeGeometry(canopy: number, stripe: number): THREE.BufferGeometry 
     return batch.build()!;
 }
 
+// The painted bushes of the terrain take over where the real ones thin out
+function bushRange(quality: WorldQuality): { from: number; to: number } {
+    const sight = quality.cover?.bushes?.sight ?? 0;
+    return { from: sight * 0.5, to: sight * 0.95 + 1 };
+}
+
 export class MapWorld {
     readonly group = new THREE.Group();
     readonly terrain: TerrainField;
@@ -148,7 +165,11 @@ export class MapWorld {
     private readonly terrainTextures: TerrainTextures;
     private readonly terrainMaterial: THREE.Material;
     private readonly seaMesh: THREE.Mesh | null = null;
-    private readonly roadsGroup: THREE.Group;
+    readonly roads: Roads;
+    private readonly chunked: ChunkedMesh[] = [];
+    private readonly heights: THREE.DataTexture | null = null;
+    private readonly cover: GroundCover | null = null;
+    private trees: TreeField | null = null;
     private readonly plantsGroup = new THREE.Group();
     private readonly propsGroup = new THREE.Group();
     private readonly palms: PalmField;
@@ -156,6 +177,8 @@ export class MapWorld {
     private readonly discoveryRenderer: DiscoveryRenderer;
     private readonly sharedMaterials = new Set<THREE.Material>();
     private readonly instanced: ChunkedInstances[] = [];
+    /** The fences, mailboxes and small things that give way to the cars. */
+    readonly breakables: Breakables;
     private readonly partyOnly: THREE.Object3D[] = [];
     private kit: KitCatalog | null = null;
     private readonly kitGroup = new THREE.Group();
@@ -191,8 +214,8 @@ export class MapWorld {
         const ground = (x: number, z: number) => heightAt(hf, x, z);
         const decks = groundUnderDecks(hf);
 
-        this.terrainTextures = createTerrainTextures(decks, tier);
-        this.terrainMaterial = createTerrainMaterial(tier, decks, this.terrainTextures, map.atmosphere);
+        this.terrainTextures = createTerrainTextures(map, decks, tier);
+        this.terrainMaterial = createTerrainMaterial(tier, decks, this.terrainTextures, map.atmosphere, bushRange(quality));
         this.terrain = new TerrainField(hf, quality.terrain, this.terrainMaterial, decks);
         this.group.add(this.terrain.group);
 
@@ -201,24 +224,32 @@ export class MapWorld {
             this.group.add(this.seaMesh);
         }
 
-        this.roadsGroup = createRoads(map.net, ground, tier, map.atmosphere.biome, spec);
-        this.group.add(this.roadsGroup);
+        this.roads = new Roads(map.net, ground, tier, groundUniforms(this.terrainTextures.ground, spec, map.atmosphere), map.atmosphere.biome, this.grid);
+        this.group.add(this.roads.group);
 
         this.kitGroup.name = 'kit';
         this.group.add(this.kitGroup);
-        this.kitInstances = this.buildKitInstances();
+        this.kitInstances = kitInstancesOf(map);
         this.occupied = occupiedCells(this.kitInstances, this.originX, this.originZ);
         for (const lot of map.buildings) markColliderAt('building', lot.x, lot.z);
         for (const structure of map.structures) markColliderAt(structure.kind === 'container' ? 'container' : 'landmark', structure.x, structure.z);
 
+        if (quality.cover && tier !== 'software') {
+            this.heights = heightTexture(decks);
+            this.cover = new GroundCover(decks, this.terrainTextures.layers, this.heights, groundUniforms(this.terrainTextures.ground, spec, map.atmosphere), quality.cover, tier);
+            this.group.add(this.cover.group);
+        }
+
         const plants = this.plantsGroup;
         plants.name = 'plants';
         this.group.add(plants);
-        this.addTrees(plants);
+        this.addTrees(plants, renderer);
         this.palms = createPalmField(M, this.palmSpots(), tier, renderer);
         plants.add(this.palms.group);
         this.decor = scatterDecor(map, quality.scatter);
+        this.breakables = new Breakables((x, z) => map.simWorld.groundHeight(x, z), PIECES[tier]);
         this.addScatter(plants);
+        this.breakables.seal();
 
         const props = this.propsGroup;
         props.name = 'props';
@@ -243,49 +274,6 @@ export class MapWorld {
 
     // ---- The kit ----
 
-    // Buildings, landmarks, containers and the pier: pieces merged per cell
-    private buildKitInstances(): KitInstance[] {
-        const hf = this.map.hf;
-        const at = (piece: string, x: number, z: number, ux: number, uz: number, y = heightAt(hf, x, z)): KitInstance => ({ piece, x, y, z, ux, uz });
-        const out: KitInstance[] = [];
-        for (const lot of this.map.buildings) out.push(at(lot.piece, lot.x, lot.z, lot.ux, lot.uz));
-        for (const s of this.map.structures) out.push(at(s.piece, s.x, s.z, s.ux, s.uz));
-        out.push(...this.pierInstances());
-        return out;
-    }
-
-    // The pier's deck: kit segments from the land end out to the sea, a
-    // lamp segment every third, the end piece last
-    private pierInstances(): KitInstance[] {
-        const out: KitInstance[] = [];
-        for (const area of this.map.net.areas) {
-            if (area.surface !== 'wood' || area.y === undefined) continue;
-            const p = area.polygon;
-            // Longest side gives the direction; the short sides' midpoints the ends
-            let best = 0, bestLength = 0;
-            for (let i = 0; i < p.length; i++) {
-                const q = p[(i + 1) % p.length];
-                const l = Math.hypot(q[0] - p[i][0], q[1] - p[i][1]);
-                if (l > bestLength) { bestLength = l; best = i; }
-            }
-            if (p.length !== 4) continue;
-            const a = p[best], b = p[(best + 1) % 4], c = p[(best + 2) % 4], d = p[(best + 3) % 4];
-            let start: Vec2 = [(d[0] + a[0]) / 2, (d[1] + a[1]) / 2], end: Vec2 = [(b[0] + c[0]) / 2, (b[1] + c[1]) / 2];
-            const connect = this.map.net.nodeById.get(area.connects[0] ?? '');
-            if (connect && Math.hypot(end[0] - connect.x, end[1] - connect.z) < Math.hypot(start[0] - connect.x, start[1] - connect.z)) [start, end] = [end, start];
-            const length = Math.hypot(end[0] - start[0], end[1] - start[1]);
-            const dx = (end[0] - start[0]) / length, dz = (end[1] - start[1]) / length;
-            // Whole segments over the deck's length (the last may reach a metre past it)
-            const count = Math.round(length / PIER_SEGMENT);
-            for (let k = 0; k < count; k++) {
-                const piece = k === count - 1 ? 'pier_end' : k % 3 === 1 ? 'pier_segment_lamp' : 'pier_segment';
-                // Local +x along the pier: the local z axis is (-dz, dx)
-                out.push({ piece, x: start[0] + dx * PIER_SEGMENT * k, y: area.y, z: start[1] + dz * PIER_SEGMENT * k, ux: -dz, uz: dx });
-            }
-        }
-        return out;
-    }
-
     hasKit(): boolean {
         return this.kit !== null;
     }
@@ -302,6 +290,43 @@ export class MapWorld {
             this.ensureCell({ level: 0, i, j });
         }
         this.addKitProps();
+        if (this.seaMesh && this.tier !== 'software') this.addPostFoam();
+    }
+
+    // Foam round everything that stands in the water: the pier's piles and
+    // rocks near the shore
+    private addPostFoam(): void {
+        const kit = this.kit!, { hf } = this.map;
+        const level = hf.spec.waterLevel;
+        const seabed = groundUnderDecks(hf);
+        const wet = (x: number, z: number) => heightAt(seabed, x, z) < level - 0.15;
+        const specs: InstanceSpec[] = [];
+        const add = (x: number, z: number, radius: number) => {
+            if (wet(x, z)) specs.push({ matrix: new THREE.Matrix4().makeScale(radius, 1, radius).setPosition(x, level + 0.02, z) });
+        };
+        const posts = new Map<string, WaterPost[]>();
+        for (const instance of this.kitInstances) {
+            if (!instance.piece.startsWith('pier_')) continue;
+            let own = posts.get(instance.piece);
+            if (!own) {
+                const model = kit.pieces.get(instance.piece)?.lods[0];
+                own = model ? postsAt(model.positions, model.index, level - instance.y) : [];
+                posts.set(instance.piece, own);
+            }
+            for (const post of own) {
+                add(instance.x + post.x * instance.uz + post.z * instance.ux, instance.z - post.x * instance.ux + post.z * instance.uz, post.radius);
+            }
+        }
+        for (const rock of this.map.plants) {
+            if (!(rock.kind in ROCK_PIECES) || heightAt(seabed, rock.x, rock.z) < level - 1.2 * rock.size) continue;
+            add(rock.x, rock.z, rock.size * (rock.kind === 'boulder' ? 2.1 : 1.1));
+        }
+        if (!specs.length) return;
+        const foam = new ChunkedInstances(postFoamGeometry(), createPostFoamMaterial(), specs, this.tier === 'desktop' ? 320 : 140, 'sea-post-foam', 0, this.grid);
+        // After the sea it lies on
+        foam.mesh.renderOrder = 3;
+        this.instanced.push(foam);
+        this.kitGroup.add(foam.mesh);
     }
 
     private cellMembers(ref: CellRef): KitInstance[] {
@@ -314,7 +339,7 @@ export class MapWorld {
         const key = cellKey(ref.level, ref.i, ref.j);
         let cell = this.cells.get(key);
         if (cell) return cell;
-        const geometry = this.kit ? mergeKit(this.kit, this.cellMembers(ref), cellLod(ref.level, this.quality.kit.nearLod, this.quality.kit.midLod)) : null;
+        const geometry = this.kit ? mergeKit(this.kit, this.cellMembers(ref), cellLod(ref.level, this.quality.kit.nearLod, this.quality.kit.midLod), ref.level > 0 ? this.quality.kit.shadowLod : undefined) : null;
         let mesh: THREE.Mesh | null = null;
         if (geometry && this.kit) {
             mesh = new THREE.Mesh(geometry, this.kit.material);
@@ -323,9 +348,18 @@ export class MapWorld {
             mesh.receiveShadow = true;
             mesh.matrixAutoUpdate = false;
             mesh.visible = false;
+            const { shadowRange } = geometry.userData as { shadowRange?: { start: number; count: number } };
+            if (shadowRange) {
+                let start = 0, count = 0;
+                mesh.onBeforeShadow = () => {
+                    ({ start, count } = geometry.drawRange);
+                    geometry.setDrawRange(shadowRange.start, shadowRange.count);
+                };
+                mesh.onAfterShadow = () => geometry.setDrawRange(start, count);
+            }
             this.kitGroup.add(mesh);
         }
-        cell = { ref, mesh, lastUsed: this.frame };
+        cell = { ref, mesh, lastUsed: this.frame, coarse: false };
         this.cells.set(key, cell);
         return cell;
     }
@@ -367,8 +401,15 @@ export class MapWorld {
         for (const cell of this.cells.values()) {
             const on = draw.has(cell);
             if (cell.mesh) {
+                const d = on && cell.ref.level > 0 ? cellDistance(x, z, cell.ref.level, cell.ref.i, cell.ref.j, this.originX, this.originZ) : Infinity;
                 cell.mesh.visible = on;
-                cell.mesh.castShadow = on && cell.ref.level > 0 && cellDistance(x, z, cell.ref.level, cell.ref.i, cell.ref.j, this.originX, this.originZ) < reach;
+                cell.mesh.castShadow = d < reach;
+                const { geometry } = cell.mesh, coarser = geometry.userData.shadowRange as { start: number; count: number } | undefined;
+                if (coarser && on) {
+                    cell.coarse = drawsCoarse(d, this.quality.kit, cell.coarse);
+                    if (cell.coarse) geometry.setDrawRange(coarser.start, coarser.count);
+                    else geometry.setDrawRange(0, coarser.start);
+                }
             }
             if (on) cell.lastUsed = this.frame;
         }
@@ -394,7 +435,9 @@ export class MapWorld {
         const kit = this.kit!;
         const { net, hf } = this.map;
         const specs: Record<'wbeam' | 'concrete', InstanceSpec[]> = { wbeam: [], concrete: [] };
-        const terminals: KitInstance[] = [];
+        const terminals: Record<'start' | 'finish', InstanceSpec[]> = { start: [], finish: [] };
+        const terminal = (tx: number, tz: number, { ux, uz }: { ux: number; uz: number }) =>
+            ({ matrix: new THREE.Matrix4().makeRotationY(Math.atan2(ux, uz)).setPosition(tx, heightAt(hf, tx, tz), tz) });
         const x = new THREE.Vector3(), y = new THREE.Vector3(), zAxis = new THREE.Vector3();
         const place = (kind: 'wbeam' | 'concrete', line: Vec2[], toRoad: (x: number, z: number) => Vec2) => {
             const spec = kind === 'wbeam' ? GUARDRAIL : JERSEY;
@@ -415,8 +458,8 @@ export class MapWorld {
                 };
                 // Terminals at the line's two ends, flared away from the road
                 const start = axis(first), end = axis(last);
-                terminals.push({ piece: 'guardrail_end_start', x: first.ax, y: heightAt(hf, first.ax, first.az), z: first.az, ...start });
-                terminals.push({ piece: 'guardrail_end_finish', x: last.bx, y: heightAt(hf, last.bx, last.bz), z: last.bz, ...end });
+                terminals.start.push(terminal(first.ax, first.az, start));
+                terminals.finish.push(terminal(last.bx, last.bz, end));
             }
         };
         for (const edge of net.edges) {
@@ -442,29 +485,16 @@ export class MapWorld {
                 place(rail.kind, areaRailLine(area, rail) as Vec2[], (px, pz) => [cx - px, cz - pz]);
             }
         }
-        const lod = this.tier === 'desktop' ? 0 : 1;
+        const { rails, railsNear, rocks: rockSight, rocksNear } = this.quality.sight;
         for (const kind of ['wbeam', 'concrete'] as const) {
-            const geometry = pieceGeometry(kit, kind === 'wbeam' ? GUARDRAIL.piece : JERSEY.piece, lod);
-            if (!geometry || !specs[kind].length) continue;
-            const instances = new ChunkedInstances(geometry, kit.material, specs[kind], this.quality.sight.rails, `rails-${kind}`, 0, this.grid);
-            instances.mesh.castShadow = true;
-            instances.mesh.receiveShadow = true;
-            this.instanced.push(instances);
-            this.kitGroup.add(instances.mesh);
+            this.addKitPair(`rails-${kind}`, kind === 'wbeam' ? GUARDRAIL.piece : JERSEY.piece, [0, 1], specs[kind], railsNear, rails);
         }
-        const ends = mergeKit(kit, terminals, lod);
-        if (ends) {
-            const mesh = new THREE.Mesh(ends, kit.material);
-            mesh.name = 'rail-terminals';
-            mesh.castShadow = mesh.receiveShadow = true;
-            mesh.matrixAutoUpdate = false;
-            this.kitGroup.add(mesh);
+        for (const [kind, piece] of Object.entries(RAIL_TERMINALS) as ['start' | 'finish', string][]) {
+            this.addKitPair(`rails-${kind}`, piece, [0, 1], terminals[kind], railsNear, rails);
         }
         // Rocks: the kit's boulders, turned and sized per plant
         for (const [kind, piece] of Object.entries(ROCK_PIECES) as [keyof typeof ROCK_PIECES, string][]) {
             const rocks = this.map.plants.filter(plant => plant.kind === kind);
-            const geometry = pieceGeometry(kit, piece, 1);
-            if (!geometry || !rocks.length) continue;
             const q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
             const rockSpecs = rocks.map(rock => {
                 const yaw = (rock.seed % 360) * Math.PI / 180;
@@ -474,8 +504,20 @@ export class MapWorld {
                 const sink = rockSinkDepth(hf, rock.x, rock.z, yaw, kind, rock.size);
                 return { matrix: new THREE.Matrix4().compose(p.set(rock.x, heightAt(hf, rock.x, rock.z) - sink, rock.z), q, s) };
             });
-            const instances = new ChunkedInstances(geometry, kit.material, rockSpecs, this.quality.sight.rocks, `rocks-${kind}`, 0, this.grid);
-            instances.mesh.castShadow = true;
+            this.addKitPair(`rocks-${kind}`, piece, [1, 2], rockSpecs, rocksNear, rockSight);
+        }
+    }
+
+    // A kit piece at many places: LOD `lods[0]` up to `near`, `lods[1]` beyond
+    private addKitPair(name: string, piece: string, lods: [number, number], specs: InstanceSpec[], near: number, sight: number): void {
+        if (!specs.length) return;
+        const kit = this.kit!;
+        for (const [lod, from, to, suffix] of [[lods[0], 0, near, ''], [lods[1], near, sight, '-far']] as const) {
+            if (to <= from) continue;
+            const geometry = pieceGeometry(kit, piece, lod);
+            if (!geometry) continue;
+            const instances = new ChunkedInstances(geometry, kit.material, specs, to, name + suffix, from, this.grid);
+            instances.mesh.castShadow = from < SHADOW_REACH * 0.8;
             instances.mesh.receiveShadow = true;
             this.instanced.push(instances);
             this.kitGroup.add(instances.mesh);
@@ -498,9 +540,15 @@ export class MapWorld {
         });
     }
 
-    private addTrees(group: THREE.Group): void {
+    private addTrees(group: THREE.Group, renderer: THREE.WebGLRenderer | null): void {
         const hf = this.map.hf;
-        for (const [kind, seed] of [['oak', 11], ['cypress', 12]] as const) {
+        if (this.tier !== 'software') {
+            const spots = treeSpots(this.map);
+            for (const spot of spots) markColliderAt('tree', spot.x, spot.z);
+            this.trees = new TreeField(spots, this.quality.trees, this.tier);
+            group.add(this.trees.group);
+            if (renderer) this.trees.prepare(renderer).catch(error => console.warn('Tree pictures failed', error));
+        } else for (const [kind, seed] of [['oak', 11], ['cypress', 12]] as const) {
             const spots: TreeSpot[] = [];
             for (const plant of this.map.plants) {
                 if (plant.kind !== kind) continue;
@@ -521,6 +569,106 @@ export class MapWorld {
     }
 
     private addScatter(group: THREE.Group): void {
+        const sight = this.quality.sight.scatter;
+        const byKind = (kind: DecorSpot['kind']) => this.decor.filter(spot => spot.kind === kind);
+        if (this.tier === 'software') this.addShrubCards(group);
+        else this.addBushes(group);
+        // Sunshades on the beach, merged (a few dozen)
+        const shades = byKind('sunshade');
+        if (shades.length) {
+            const palette = [[0xd9483b, 0xf1e8d6], [0x2f6fa5, 0xf1e8d6], [0xe0b02f, 0xd9483b], [0x3d8c7a, 0xf1e8d6]];
+            const batch = new Batch('sunshades');
+            const variants = palette.map(([a, b]) => sunshadeGeometry(a, b));
+            const parts: MergedPart[] = [];
+            for (const spot of shades) {
+                const matrix = new THREE.Matrix4().makeRotationY(spot.seed * 6.28)
+                    .multiply(new THREE.Matrix4().makeRotationZ((spot.seed - 0.5) * 0.25))
+                    .setPosition(spot.x, spot.y - 0.2, spot.z);
+                const variant = variants[Math.floor(spot.seed * palette.length) % palette.length];
+                batch.add(variant, matrix);
+                parts.push({ start: nextVertex(parts), count: variant.attributes.position.count, matrix });
+            }
+            const mesh = batch.mesh(this.M.furniture, { cast: true, receive: true });
+            if (mesh) {
+                group.add(mesh);
+                const host = new MergedParts(mesh.geometry, parts);
+                shades.forEach((spot, part) => {
+                    this.breakables.add({ kind: 'sunshade', ax: spot.x, az: spot.z, bx: spot.x, bz: spot.z, radius: 0.03, y: spot.y, top: spot.y + 2.2, host, part });
+                });
+            }
+        }
+        this.addVolleyballNets(group, byKind('volleyball'));
+        // Stacks of pallets in the harbour's yards, turned and sized per spot
+        const pallets = byKind('pallets');
+        if (pallets.length) {
+            const specs = pallets.flatMap(spot => Array.from({ length: PALLETS_PER_STACK }, (_, k) => ({
+                matrix: new THREE.Matrix4().makeRotationY(spot.seed * Math.PI * 2)
+                    .scale(new THREE.Vector3(1, spot.size, 1)).setPosition(spot.x, spot.y + k * PALLET_HEIGHT * spot.size, spot.z)
+            })));
+            const host = this.addInstanced(group, palletGeometry(), specs, sight, 'scatter-pallets', true);
+            pallets.forEach((spot, n) => {
+                // The line through the middle of the stack along its longer side
+                const dx = Math.cos(spot.seed * Math.PI * 2) * 0.55, dz = -Math.sin(spot.seed * Math.PI * 2) * 0.55;
+                for (let k = 0; k < PALLETS_PER_STACK; k++) {
+                    this.breakables.add({
+                        kind: 'pallet', ax: spot.x - dx, az: spot.z - dz, bx: spot.x + dx, bz: spot.z + dz, radius: 0.45,
+                        y: spot.y + k * PALLET_HEIGHT * spot.size, top: spot.y + PALLETS_PER_STACK * PALLET_HEIGHT * spot.size,
+                        host, part: n * PALLETS_PER_STACK + k
+                    });
+                }
+            });
+        }
+        // A mailbox in front of every house in Seaview Heights
+        const mailboxes = mailboxSpots(this.map);
+        if (mailboxes.length) {
+            const specs = mailboxes.map(spot => ({ matrix: new THREE.Matrix4().makeRotationY(spot.yaw).setPosition(spot.x, spot.y, spot.z) }));
+            const host = this.addInstanced(group, mailboxGeometry(), specs, sight, 'scatter-mailboxes', false);
+            mailboxes.forEach((spot, part) => {
+                this.breakables.add({ kind: 'mailbox', ax: spot.x, az: spot.z, bx: spot.x, bz: spot.z, radius: 0.15, y: spot.y, top: spot.y + 1.35, host, part });
+            });
+        }
+        this.addRanchFences(group);
+        // Bushes only rustle
+        for (const spot of this.decor) {
+            const radius = spot.kind === 'chaparral' ? spot.size * 3.6 : spot.kind === 'shrub' || spot.kind === 'flowers' ? spot.size * 0.62 : 0;
+            if (radius) this.breakables.add({ kind: 'bush', ax: spot.x, az: spot.z, bx: spot.x, bz: spot.z, radius: radius * 0.6, y: spot.y, top: spot.y + radius * 0.8 });
+        }
+    }
+
+    // The planted bushes as domes of leaf clusters (bushes.ts): wild ones in
+    // one draw, flowering ones of the gardens in another. Dune grass grows
+    // with the ground cover
+    private addBushes(group: THREE.Group): void {
+        const desktop = this.tier === 'desktop';
+        const q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
+        const add = (name: string, spots: DecorSpot[], cell: number, bloom: [number, number, number], look: (spot: DecorSpot) => { radius: number; high: number; color: [number, number, number] }) => {
+            if (!spots.length) return;
+            const specs = spots.map(spot => {
+                const { radius, high, color } = look(spot);
+                q.setFromAxisAngle(up, spot.seed * Math.PI * 2);
+                s.set(radius, radius * high, radius * (0.8 + 0.35 * ((spot.seed * 7.7) % 1)));
+                return { matrix: new THREE.Matrix4().compose(p.set(spot.x, spot.y - 0.12 * radius, spot.z), q, s), color: new THREE.Color().setRGB(...color, THREE.LinearSRGBColorSpace) };
+            });
+            const instances = new ChunkedInstances(leafBushGeometry(cell, desktop ? 18 : 9, desktop ? 1 : 1.3, 11), createBushMaterial(bloom), specs, this.quality.sight.scatter, name, 0, this.grid);
+            instances.mesh.castShadow = desktop;
+            instances.mesh.receiveShadow = true;
+            this.instanced.push(instances);
+            group.add(instances.mesh);
+        };
+        const of = (...kinds: DecorSpot['kind'][]) => this.decor.filter(spot => kinds.includes(spot.kind));
+        add('scatter-chaparral', of('chaparral', 'shrub'), BUSH_CELL.chaparral, [0.16, 0.14, 0.05], spot => {
+            const t = spot.seed;
+            // Coyote brush, toyon, sage
+            const color: [number, number, number] = t < 0.4 ? [0.062, 0.08, 0.028] : t < 0.75 ? [0.085, 0.112, 0.036] : [0.125, 0.135, 0.082];
+            return spot.kind === 'chaparral' ? { radius: spot.size * 3.6, high: 0.95, color } : { radius: spot.size * 0.62, high: 1, color };
+        });
+        add('scatter-flowers', of('flowers'), BUSH_CELL.blossoms, [0.42, 0.045, 0.16], spot => ({
+            radius: spot.size * 0.6, high: 1.05, color: [0.075, 0.105, 0.034]
+        }));
+    }
+
+    // Software WebGL: crossed cards of the old atlases
+    private addShrubCards(group: THREE.Group): void {
         const sight = this.quality.sight.scatter;
         const byKind = (kind: DecorSpot['kind']) => this.decor.filter(spot => spot.kind === kind);
         // Chaparral: the bush cards of the tree atlas, low and wide
@@ -549,45 +697,16 @@ export class MapWorld {
         shrub('flowers', 0, seed => new THREE.Color().setRGB(0.85 + seed * 0.15, 0.85 + seed * 0.1, 0.85));
         // Dune grass: the green card, low, bleached
         shrub('duneGrass', 1, seed => new THREE.Color().setRGB(1.05 + seed * 0.2, 1.0 + seed * 0.15, 0.62), 0.55);
-        // Sunshades on the beach, merged (a few dozen)
-        const shades = byKind('sunshade');
-        if (shades.length) {
-            const palette = [[0xd9483b, 0xf1e8d6], [0x2f6fa5, 0xf1e8d6], [0xe0b02f, 0xd9483b], [0x3d8c7a, 0xf1e8d6]];
-            const batch = new Batch('sunshades');
-            const variants = palette.map(([a, b]) => sunshadeGeometry(a, b));
-            for (const spot of shades) {
-                const matrix = new THREE.Matrix4().makeRotationY(spot.seed * 6.28)
-                    .multiply(new THREE.Matrix4().makeRotationZ((spot.seed - 0.5) * 0.25))
-                    .setPosition(spot.x, spot.y - 0.2, spot.z);
-                batch.add(variants[Math.floor(spot.seed * palette.length) % palette.length], matrix);
-            }
-            const mesh = batch.mesh(this.M.furniture, { cast: true, receive: true });
-            if (mesh) group.add(mesh);
-        }
-        this.addVolleyballNets(group, byKind('volleyball'));
-        // Stacks of pallets in the harbour's yards, turned and sized per spot
-        const pallets = byKind('pallets');
-        if (pallets.length) {
-            const specs = pallets.map(spot => ({
-                matrix: new THREE.Matrix4().makeRotationY(spot.seed * Math.PI * 2)
-                    .scale(new THREE.Vector3(1, spot.size, 1)).setPosition(spot.x, spot.y, spot.z)
-            }));
-            this.addInstanced(group, palletGeometry(), specs, sight, 'scatter-pallets', true);
-        }
-        // A mailbox in front of every house in Seaview Heights
-        const mailboxes = mailboxSpots(this.map).map(spot => ({
-            matrix: new THREE.Matrix4().makeRotationY(spot.yaw).setPosition(spot.x, spot.y, spot.z)
-        }));
-        if (mailboxes.length) this.addInstanced(group, mailboxGeometry(), mailboxes, sight, 'scatter-mailboxes', false);
-        this.addRanchFences(group);
     }
 
-    private addInstanced(group: THREE.Group, geometry: THREE.BufferGeometry, specs: InstanceSpec[], sight: number, name: string, cast: boolean): void {
-        const instances = new ChunkedInstances(geometry, this.M.furniture, specs, sight, name, 0, this.grid);
+    // Things that can break (breakables.ts), with room for their pieces
+    private addInstanced(group: THREE.Group, geometry: THREE.BufferGeometry, specs: InstanceSpec[], sight: number, name: string, cast: boolean): ChunkedInstances {
+        const instances = new ChunkedInstances(geometry, this.M.furniture, specs, sight, name, 0, this.grid, PIECES[this.tier]);
         instances.mesh.castShadow = cast && this.tier !== 'software';
         instances.mesh.receiveShadow = true;
         this.instanced.push(instances);
         group.add(instances.mesh);
+        return instances;
     }
 
     // Beach volleyball: two posts, a white band and the net between them
@@ -596,20 +715,31 @@ export class MapWorld {
         if (!spots.length) return;
         const frame = new PropBatch('volleyball-posts');
         const nets = new Batch('volleyball-nets');
+        const frameParts: MergedPart[] = [], netParts: MergedPart[] = [];
         for (const spot of spots) {
             const matrix = new THREE.Matrix4().makeRotationY(spot.seed * Math.PI).setPosition(spot.x, spot.y - 0.1, spot.z);
-            for (const x of [-4.75, 4.75]) frame.add(new THREE.CylinderGeometry(0.045, 0.05, 2.6, 8).translate(x, 1.3, 0).applyMatrix4(matrix), FINISH.galvanized);
-            frame.add(new THREE.BoxGeometry(9.5, 0.06, 0.02).translate(0, 2.43, 0).applyMatrix4(matrix), FINISH.canvasPole);
+            const pieces = [...[-4.75, 4.75].map(x => new THREE.CylinderGeometry(0.045, 0.05, 2.6, 8).translate(x, 1.3, 0)), new THREE.BoxGeometry(9.5, 0.06, 0.02).translate(0, 2.43, 0)];
+            frameParts.push({ start: nextVertex(frameParts), count: pieces.reduce((sum, piece) => sum + piece.attributes.position.count, 0), matrix });
+            pieces.forEach((piece, k) => frame.add(piece.applyMatrix4(matrix), k < 2 ? FINISH.galvanized : FINISH.canvasPole));
             const net = new THREE.PlaneGeometry(9.5, 0.9).translate(0, 1.95, 0);
             const uv = net.attributes.uv;
             // In metres, halved: the fence's 5 cm diamonds become 10 cm
             for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 4.75, uv.getY(i) * 0.45);
+            netParts.push({ start: nextVertex(netParts), count: net.attributes.position.count, matrix });
             nets.add(net.applyMatrix4(matrix));
         }
         const frameMesh = frame.mesh(this.M.furniture, { cast: true, receive: true });
         const netMesh = nets.mesh(fenceMaterial(this.tier), { cast: false, receive: true });
-        if (frameMesh) group.add(frameMesh);
-        if (netMesh) group.add(netMesh);
+        if (!frameMesh || !netMesh) return;
+        group.add(frameMesh, netMesh);
+        const host = new MergedParts(frameMesh.geometry, frameParts), netHost = new MergedParts(netMesh.geometry, netParts);
+        spots.forEach((spot, part) => {
+            const dx = Math.cos(spot.seed * Math.PI) * 4.75, dz = -Math.sin(spot.seed * Math.PI) * 4.75;
+            this.breakables.add({
+                kind: 'net', ax: spot.x - dx, az: spot.z - dz, bx: spot.x + dx, bz: spot.z + dz, radius: 0.05, y: spot.y, top: spot.y + 2.4,
+                host, part, also: { host: netHost, part }
+            });
+        });
     }
 
     // Post and rail fences along the ranch's tracks (scatter.ts), posts and
@@ -617,8 +747,9 @@ export class MapWorld {
     private addRanchFences(group: THREE.Group): void {
         const hf = this.map.hf;
         const posts: InstanceSpec[] = [], rails: InstanceSpec[] = [];
+        const runs = ranchFences(this.map);
         const x = new THREE.Vector3(), z = new THREE.Vector3();
-        for (const run of ranchFences(this.map)) {
+        for (const run of runs) {
             run.forEach(([px, pz], k) => {
                 const py = heightAt(hf, px, pz);
                 posts.push({ matrix: new THREE.Matrix4().makeTranslation(px, py, pz) });
@@ -629,7 +760,7 @@ export class MapWorld {
                 x.set(px - qx, py - qy, pz - qz);
                 z.set(-x.z, 0, x.x).normalize();
                 const up = new THREE.Vector3().crossVectors(z, x).normalize();
-                for (const h of [0.55, 1.05]) {
+                for (const h of RANCH_RAILS) {
                     rails.push({ matrix: new THREE.Matrix4().makeBasis(x, up, z).setPosition(qx, qy + h, qz) });
                 }
             });
@@ -638,10 +769,28 @@ export class MapWorld {
         const sight = this.quality.sight.rails;
         const post = new PropBatch('ranch-fence-post');
         post.box(0.12, 1.3, 0.12, 0, 0.6, 0, FINISH.wood);
-        this.addInstanced(group, post.build()!, posts, sight, 'ranch-fence-posts', true);
+        const postHost = this.addInstanced(group, post.build()!, posts, sight, 'ranch-fence-posts', true);
         const rail = new PropBatch('ranch-fence-rail');
         rail.box(1, 0.1, 0.05, 0.5, 0, 0, FINISH.wood);
-        this.addInstanced(group, rail.build()!, rails, sight, 'ranch-fence-rails', true);
+        const railHost = this.addInstanced(group, rail.build()!, rails, sight, 'ranch-fence-rails', true);
+        // A rail comes back once both its posts stand
+        let postPart = 0, railPart = 0;
+        for (const run of runs) {
+            let before: BreakableItem | null = null;
+            for (const [px, pz] of run) {
+                const y = heightAt(hf, px, pz);
+                const item = this.breakables.add({ kind: 'post', ax: px, az: pz, bx: px, bz: pz, radius: 0.06, y, top: y + 1.25, host: postHost, part: postPart++ });
+                if (before) {
+                    for (const h of RANCH_RAILS) {
+                        this.breakables.add({
+                            kind: 'rail', ax: before.ax, az: before.az, bx: px, bz: pz, radius: 0.03, y: Math.min(before.y, y) + h - 0.1, top: Math.max(before.y, y) + h + 0.05,
+                            host: railHost, part: railPart++, needs: [before, item]
+                        });
+                    }
+                }
+                before = item;
+            }
+        }
     }
 
     // ---- Fences, railings, the fountain ----
@@ -689,10 +838,8 @@ export class MapWorld {
             }
             const out = new THREE.Group();
             out.name = name;
-            const frameMesh = frame.mesh(this.M.furniture, { cast: true, receive: true });
-            const panelMesh = panels.mesh(fenceMaterial(this.tier), { cast: false, receive: true });
-            if (frameMesh) out.add(frameMesh);
-            if (panelMesh) out.add(panelMesh);
+            this.addChunked(out, frame.build(), this.M.furniture, `${name}-frame`, true);
+            this.addChunked(out, panels.build(), fenceMaterial(this.tier), `${name}-panels`, false);
             return out;
         };
         const arena = this.map.fences.filter(fence => !fence.party).map(fence => fence.line);
@@ -767,8 +914,17 @@ export class MapWorld {
             });
         }
         this.addTelescopes(batch);
-        const mesh = batch.mesh(this.M.furniture, { cast: true, receive: true });
-        if (mesh) group.add(mesh);
+        this.addChunked(group, batch.build(), this.M.furniture, 'railings', true);
+    }
+
+    // Merged props all over the map, drawn as far as the guard rails
+    private addChunked(group: THREE.Group, geometry: THREE.BufferGeometry | null, material: THREE.Material, name: string, cast: boolean): void {
+        if (!geometry) return;
+        const chunked = new ChunkedMesh(geometry, material, name, this.quality.sight.rails, this.grid);
+        chunked.mesh.castShadow = cast;
+        chunked.mesh.receiveShadow = true;
+        this.chunked.push(chunked);
+        group.add(chunked.mesh);
     }
 
     // The lookout's coin telescopes (design 3.3): two at its lot's railing,
@@ -841,8 +997,13 @@ export class MapWorld {
         const { x, z } = camera.position;
         this.terrain.update(x, z);
         const key = this.view.update(camera);
+        this.terrain.look(camera);
+        this.roads.update(this.view, this.quality.roads);
+        for (const chunked of this.chunked) chunked.update(this.view);
         for (const instances of this.instanced) instances.update(this.view, key, x, z);
         this.updateKit(x, z);
+        this.trees?.update(camera);
+        this.cover?.update(camera);
     }
 
     /** Animates hero monuments, boost pads, discovery beacons, and FX bursts around `focusPos`. */
@@ -850,6 +1011,7 @@ export class MapWorld {
         if (this.disposed) return;
         this.heroPropsLayer.update(dt, elapsedSec, focusPos);
         this.discoveryRenderer.update(dt, elapsedSec, focusPos);
+        this.cover?.pressAt(focusPos.x, focusPos.y, focusPos.z);
     }
 
     /** Updates discovered POI state & optional pinned guidance beacon. */
@@ -887,6 +1049,10 @@ export class MapWorld {
             hTex?.dispose();
         }
 
+        // The ground cover and its heights
+        this.cover?.dispose();
+        this.heights?.dispose();
+
         // 3. Roads: per-map road meshes and road layer materials
         const disposedGeoms = new Set<THREE.BufferGeometry>();
         const disposedMats = new Set<THREE.Material>();
@@ -910,7 +1076,7 @@ export class MapWorld {
                 }
             });
         };
-        disposeOwned(this.roadsGroup, true);
+        disposeOwned(this.roads.group, true);
 
         // 4. Merged kit cells & rail terminals (KitCatalog.material stays shared)
         for (const cell of this.cells.values()) {
@@ -931,6 +1097,7 @@ export class MapWorld {
 
         // 6. Palms (geometries, depth materials, impostor render target, WebGL context listeners)
         this.palms.dispose();
+        this.trees?.dispose();
 
         // 7. Hero monuments, billboards, ground decals, boost pads, and discovery beacons
         this.heroPropsLayer.dispose();
@@ -954,16 +1121,25 @@ export class MapWorld {
     /** Changes the detail level (distances and sights; the terrain keeps its rings). */
     setQuality(quality: WorldQuality): void {
         this.quality = quality;
+        this.trees?.setQuality(quality.trees);
+        for (const chunked of this.chunked) chunked.sight = quality.sight.rails;
         this.instanced.forEach(instances => {
             const name = instances.mesh.name;
+            if (name.startsWith('sea')) return;
             if (name.startsWith('furniture')) {
                 const far = name.endsWith('-far');
                 instances.sight = far ? quality.sight.furniture : quality.sight.furnitureNear;
                 instances.from = far ? quality.sight.furnitureNear : 0;
                 return;
             }
-            instances.sight = name.startsWith('trees') ? quality.sight.trees : name.startsWith('scatter') ? quality.sight.scatter
-                : name.startsWith('rocks') ? quality.sight.rocks : quality.sight.rails;
+            if (name.startsWith('rocks') || name.startsWith('rails')) {
+                const [sight, near] = name.startsWith('rocks') ? [quality.sight.rocks, quality.sight.rocksNear] : [quality.sight.rails, quality.sight.railsNear];
+                const far = name.endsWith('-far');
+                instances.sight = far ? sight : near;
+                instances.from = far ? near : 0;
+                return;
+            }
+            instances.sight = name.startsWith('trees') ? quality.sight.trees : name.startsWith('scatter') ? quality.sight.scatter : quality.sight.rails;
         });
     }
 
@@ -979,17 +1155,19 @@ export class MapWorld {
     }
 }
 
-// Three pallets of 1.2 x 1.0 m on each other (each stack scaled in height)
+// A pallet of 1.2 x 1.0 m: deck boards on three runners
 function palletGeometry(): THREE.BufferGeometry {
     const batch = new PropBatch('pallets');
     const pale = { color: rgb(0xa98a62), rough: 0.8 };
-    for (let k = 0; k < 3; k++) {
-        const y = k * 0.145;
-        // Deck boards on three runners
-        batch.box(1.2, 0.025, 1.0, 0, y + 0.13, 0, pale);
-        for (const zz of [-0.45, 0, 0.45]) batch.box(1.2, 0.1, 0.1, 0, y + 0.065, zz, pale);
-    }
+    batch.box(1.2, 0.025, 1.0, 0, 0.13, 0, pale);
+    for (const zz of [-0.45, 0, 0.45]) batch.box(1.2, 0.1, 0.1, 0, 0.065, zz, pale);
     return batch.build()!;
+}
+
+// Where the next part of a merged mesh begins
+function nextVertex(parts: readonly MergedPart[]): number {
+    const last = parts[parts.length - 1];
+    return last ? last.start + last.count : 0;
 }
 
 // A mailbox on its post, the door towards the street (+z), the flag up

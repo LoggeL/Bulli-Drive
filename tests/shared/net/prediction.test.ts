@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { CAR_IDLE, CAR_RACE_GHOST, INPUT_FROZEN, type CompactCar, type Snapshot } from '../../../src/shared/net/codec.js';
 import { Prediction, type SlotInfo } from '../../../src/shared/net/prediction.js';
+import { raceGhostFloor } from '../../../src/shared/race/inputFilter.js';
+import { BTN_RESET } from '../../../src/shared/sim/constants.js';
 import { createFlatWorld } from '../../../src/shared/sim/scenarios.js';
-import { createVehicleInput, createVehicleState, type VehicleInput, type VehicleState } from '../../../src/shared/sim/types.js';
-import { createSimCar } from '../../../src/shared/sim/vehicle.js';
+import { copyVehicleState, createVehicleInput, createVehicleState, type VehicleInput, type VehicleState } from '../../../src/shared/sim/types.js';
+import { createSimCar, spawnVehicle } from '../../../src/shared/sim/vehicle.js';
+import { stepWorld } from '../../../src/shared/sim/world.js';
 
 // Prediction and reconciliation of the own car and the contact set
 // (docs/phase-1b-design.md, 8.4 and 8.5), driven with hand-made snapshots.
@@ -48,8 +51,8 @@ function predicted(p: Prediction, tick: number): VehicleState {
 function record(slot: number, x: number, z: number, patch: Partial<CompactCar> = {}): CompactCar {
     return {
         slot, flags: 1, x, y: 0, z, yaw: 0, vx: 0, vy: 0, vz: 0, yawRate: 0, steerAngle: 0,
-        input: { steer: 0, throttle: 0, brake: 0, buttons: 0 }, scale: 1, susp: 0, boostMeter: 0,
-        rearGrip: 1, loadX: 0, ghostTicks: 0, ...patch
+        input: { steer: 0, throttle: 0, brake: 0, buttons: 0 }, scale: 1, boostMeter: 0, ghostTicks: 0,
+        pitch: 0, roll: 0, pitchRate: 0, rollRate: 0, rpm: 0, gear: 1, skid: 0, ...patch
     };
 }
 
@@ -67,9 +70,10 @@ describe('reconcile: when a snapshot counts as a correction', () => {
         expect(p.reconcile(snapshot(4, predicted(p, 4)))).toBeNull();
     });
 
-    it('corrects a difference of 1.5 mm, 1.5 mm/s or 1.5e-4 rad in any single axis, not one of a third of that', () => {
+    it('corrects a difference of 1.5 mm, 1.5 mm/s, 1.5e-4 rad of yaw or 7.5e-4 rad of tilt, not one of a third of that', () => {
         const fields: [keyof VehicleState, number][] = [
-            ['x', 1e-3], ['y', 1e-3], ['z', 1e-3], ['vx', 1e-3], ['vy', 1e-3], ['vz', 1e-3], ['yaw', 1e-4]
+            ['x', 1e-3], ['y', 1e-3], ['z', 1e-3], ['vx', 1e-3], ['vy', 1e-3], ['vz', 1e-3], ['yaw', 1e-4],
+            ['pitch', 5e-4], ['roll', 5e-4]
         ];
         for (const [key, tolerance] of fields) {
             const { p } = driving(40);
@@ -106,6 +110,23 @@ describe('reconcile: when a snapshot counts as a correction', () => {
         expect(at(0, Math.PI / 4 - 0.01).snapped).toBe(false);
         expect(at(0, Math.PI / 4 + 0.01).snapped).toBe(true);
         expect(at(0, Math.PI / 4 + 0.01).yawError).toBeCloseTo(Math.PI / 4 + 0.01, 9);
+    });
+
+    it('takes a car that went over its nose for turned a little, not by the half turn of its yaw', () => {
+        const RAD = Math.PI / 180;
+        const server = (pitch: number, yaw: number, roll: number) => {
+            const { p } = driving(12);
+            p.reconcile(snapshot(10, predicted(p, 10)));
+            const self = predicted(p, 12);
+            self.pitch += pitch * RAD;
+            self.yaw += yaw * RAD;
+            self.roll += roll * RAD;
+            return p.reconcile(snapshot(12, self))!;
+        };
+        // (174°, 180°, 180°) is the attitude 6° nose down, (130°, 180°, 180°) 50°
+        expect(server(174, 180, 180)).toMatchObject({ matched: false, snapped: false });
+        expect(server(130, 180, 180)).toMatchObject({ snapped: true });
+        expect(server(0, 180, 0)).toMatchObject({ snapped: true });
     });
 
     it('reports inputs the server repeated or stopped', () => {
@@ -334,6 +355,150 @@ describe('contact set', () => {
     });
 });
 
+describe('boost pads in replays', () => {
+    // A long one that fires again after 45 ticks on it
+    const pad = { id: 'pad', x: 0, z: 45, yaw: 0, width: 20, length: 80, impulseSpeed: 14, boostFill: 0.1, cooldownTicks: 45 };
+    const straight: VehicleInput = { steer: 0, throttle: 255, brake: 0, buttons: 0 };
+
+    it.each([2, 9, 15])('fire as often as on the server with a car near by and %i ticks of lead', lead => {
+        const world = { ...createFlatWorld(), boostPads: [pad] };
+        // The server's car, tick by tick
+        const truth = createSimCar('me', 'bulli', 'standard');
+        spawnVehicle(truth.state, world, 0, 0, 0);
+        const states = [copyVehicleState(createVehicleState(), truth.state)];
+        const TICKS = 240;
+        let fired = 0;
+        for (let t = 1; t <= TICKS; t++) {
+            Object.assign(truth.input, straight);
+            stepWorld([truth], world);
+            if (truth.events.boostPadTriggered) fired++;
+            states.push(copyVehicleState(createVehicleState(), truth.state));
+        }
+        expect(fired).toBeGreaterThan(2);
+
+        const car = createSimCar('me', 'bulli', 'standard');
+        const p = new Prediction(car, world, slot => (slot === 1 ? info(1) : null));
+        p.startAt(1);
+        p.spawnAt(0, 0, 0, 0);
+        for (let t = 1; t <= TICKS; t++) {
+            p.advance(straight, 0);
+            // The meter as on the server in every tick, also after a replay
+            expect(p.car.state.boostMeter).toBe(states[t].boostMeter);
+            if (t % 3 === 0 && t > lead) p.reconcile(snapshot(t - lead, states[t - lead], [record(1, 12, states[t - lead].z)]));
+            expect(p.car.state.boostMeter).toBe(states[t].boostMeter);
+        }
+        expect(p.remotes.size).toBe(1);
+    });
+});
+
+describe('the road a reset goes back to', () => {
+    // Road 0 along x = 0, road 1 along x = 30, both 8 m wide; a car that was
+    // on neither is put to x = 100
+    const world = {
+        ...createFlatWorld(),
+        roadUnder: (x: number) => (Math.abs(x) < 4 ? 0 : Math.abs(x - 30) < 4 ? 1 : -1),
+        resetPose: (s: VehicleState, road = -1) => { s.x = road < 0 ? 100 : 30 * road; return true; }
+    };
+    const east: VehicleInput = { steer: 0, throttle: 255, brake: 0, buttons: 0 };
+    const reset: VehicleInput = { ...east, buttons: BTN_RESET };
+
+    it('is the one the car was on last, on the server as in the client with its replays', () => {
+        // From road 0 to the east; held at x = 15..20 the reset key takes it
+        // back to 0, after road 1 to 30
+        const truth = createSimCar('me', 'bulli', 'standard');
+        spawnVehicle(truth.state, world, 0, 0, Math.PI / 2);
+        const p = new Prediction(createSimCar('me', 'bulli', 'standard'), world, slot => (slot === 1 ? info(1) : null));
+        p.startAt(1);
+        p.spawnAt(0, 0, 0, Math.PI / 2);
+        const states = [copyVehicleState(createVehicleState(), truth.state)];
+        const landed: number[] = [];
+        let holding = 0;
+        for (let t = 1; t <= 700 && landed.length < 2; t++) {
+            if (holding === 0 && truth.state.x > (landed.length ? 40 : 12)) holding = 60;
+            const input = holding > 0 ? reset : east;
+            Object.assign(truth.input, input);
+            stepWorld([truth], world);
+            states.push(copyVehicleState(createVehicleState(), truth.state));
+            p.advance(input, 0);
+            if (t % 4 === 0 && t > 10) p.reconcile(snapshot(t - 10, states[t - 10], [record(1, states[t - 10].x, 12)]));
+            expect(p.car.state.x).toBe(truth.state.x);
+            if (truth.events.reset) { landed.push(truth.state.x); holding = 0; }
+            else if (holding > 1) holding--;
+        }
+        expect(landed).toEqual([0, 30]);
+    });
+
+    it('is the one the server names when a resumed session takes its car back beside the road', () => {
+        const p = new Prediction(createSimCar('me', 'bulli', 'standard'), world, () => null);
+        p.startAt(1);
+        // It stands beside both roads
+        const self = createVehicleState();
+        spawnVehicle(self, world, 12, 8, 0);
+        const landsAt = (road: number) => {
+            p.despawn();
+            p.adoptNext = true;
+            p.adoptRoad = road;
+            p.reconcile(snapshot(p.tick + 1, self));
+            p.advance({ ...reset, throttle: 0 }, 0);
+            for (let i = 0; i < 100 && !p.car.events.reset; i++) p.advance({ ...reset, throttle: 0 }, 0);
+            return p.car.state.x;
+        };
+        expect(landsAt(1)).toBe(30);
+        expect(landsAt(0)).toBe(0);
+    });
+
+    it('is the one before a correction took the car off the other', () => {
+        const p = new Prediction(createSimCar('me', 'bulli', 'standard'), world, () => null);
+        p.startAt(1);
+        p.spawnAt(0, 0, 0, Math.PI / 2);
+        let t = 0;
+        const go = (ticks: number, input: VehicleInput) => { for (let i = 0; i < ticks; i++) { p.advance(input, 0); t++; } };
+        while (p.car.state.x < 24) go(1, east);
+        const before = t;
+        go(20, east);
+        expect(p.car.lastRoad).toBe(1);
+        // It was 12 m back and stood there, says the server
+        const self = predicted(p, before);
+        self.x -= 12;
+        self.vx = 0;
+        p.reconcile(snapshot(before, self));
+        expect(p.car.state.x).toBeLessThan(20);
+        while (!p.car.events.reset) go(1, { ...reset, throttle: 0 });
+        expect(p.car.state.x).toBe(0);
+    });
+
+    it('goes along to another body, over a gap in the prediction, but not to the next spawn', () => {
+        const drivenOff = () => {
+            const p = new Prediction(createSimCar('me', 'bulli', 'standard'), world, () => null);
+            p.startAt(1);
+            p.spawnAt(0, 0, 0, Math.PI / 2);
+            while (p.car.state.x < 44) p.advance(east, 0);
+            expect(p.car.lastRoad).toBe(1);
+            return p;
+        };
+        const back = (p: Prediction) => {
+            for (let i = 0; i < 100 && !p.car.events.reset; i++) p.advance({ ...reset, throttle: 0 }, 0);
+            return p.car.state.x;
+        };
+        const body = drivenOff();
+        body.setCar(createSimCar('me', 'jeep', 'standard'));
+        expect(back(body)).toBe(30);
+        // The server is ahead of the client, twice: the second one replays
+        const behind = drivenOff();
+        const self = predicted(behind, behind.tick);
+        const ahead = behind.tick + 5;
+        behind.reconcile(snapshot(ahead, self));
+        behind.advance(east, 0);
+        self.x += 0.5;
+        behind.lastSnapshotTick = ahead - 1;
+        behind.reconcile(snapshot(ahead, self));
+        expect(back(behind)).toBe(30);
+        const again = drivenOff();
+        again.spawnAt(again.tick, 60, 0, Math.PI / 2);
+        expect(back(again)).toBe(100);
+    });
+});
+
 describe('race hooks (docs/phase-2-design.md, 17.1)', () => {
     it('filters the input the car takes, keeps the raw one for the packets, and filters replays too', () => {
         const { p } = setup();
@@ -369,5 +534,33 @@ describe('race hooks (docs/phase-2-design.md, 17.1)', () => {
         p.advance(gas, 0);
         expect(floored.sort()).toEqual(['me', 'r3']);
         expect(p.car.state.ghostTicks).toBeGreaterThan(0);
+    });
+
+    it('stands in another car past the end of the start ghost as the server has it, also in a replay', () => {
+        // Started at tick 100, so the start ghost ends with tick 279; the
+        // remote stands 1.5 m beside the own car, inside it
+        const inside = (ghostTicks: number) => {
+            const { p } = setup({ 3: info(3) });
+            p.ghostFloor = (tick, car, cars) => { raceGhostFloor('racing', tick, 100, car, cars); };
+            p.startAt(271);
+            p.spawnAt(0, 0, 0, 0);
+            const still = createVehicleInput();
+            const other = (ticks: number) => [record(3, 1.5, 0, { ghostTicks: ticks })];
+            for (let i = 0; i < 3; i++) p.advance(still, 0);
+            p.reconcile(snapshot(273, predicted(p, 273), other(1), p.entry(273)!.seq));
+            for (let i = 0; i < 20; i++) p.advance(still, 0);
+            const before = Math.hypot(p.car.state.x, p.car.state.z);
+            // A snapshot of tick 285, and the ticks after it once more
+            const self = predicted(p, 285);
+            self.ghostTicks = ghostTicks;
+            p.reconcile(snapshot(285, self, other(ghostTicks), p.entry(285)!.seq));
+            for (let i = 0; i < 10; i++) p.advance(still, 0);
+            return { before, after: Math.hypot(p.car.state.x, p.car.state.z) };
+        };
+        const held = inside(1);
+        expect(held.before).toBeLessThan(0.001);
+        expect(held.after).toBeLessThan(0.001);
+        // Had the server made them solid, the two would push each other away
+        expect(inside(0).after).toBeGreaterThan(0.1);
     });
 });

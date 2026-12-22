@@ -9,6 +9,7 @@
 
 import { POWERUP_TYPES } from '../constants.js';
 import type { CoinData, PowerupData } from '../protocol.js';
+import { NO_ACTIVITIES, type MapActivities } from '../activities/schema.js';
 import type { VehicleState } from '../sim/types.js';
 import { WATER_DEPTH } from '../sim/vehicle.js';
 import {
@@ -16,7 +17,7 @@ import {
 } from '../world/colliders.js';
 import { canonicalStringify, fnv1a } from '../world/mapData.js';
 import {
-    billboardReservedBox, boostPadReservedBox, heroPropColliders, heroPropReservedBoxes,
+    billboardColliders, billboardReservedBox, boostPadReservedBox, heroPropColliders, heroPropReservedBoxes,
     type BillboardDef, type BoostPadDef, type DiscoveryDef, type HeroPropDef
 } from './discoverySchema.js';
 import { placeBuildings, type BuildingLot } from './buildings.js';
@@ -43,6 +44,8 @@ export type RampLook = 'steel' | 'earth' | 'sand' | 'wood';
 export interface MapRamp extends RampDef {
     id: string;
     look: RampLook;
+    // Metres beyond the lip kept free, JUMP_LANDING without
+    landing?: number;
 }
 
 /** A landmark or prop from pois.json with the kit piece that stands for it. */
@@ -109,6 +112,8 @@ export interface MapData {
     heroProps: readonly HeroPropDef[];
     billboards: readonly BillboardDef[];
     boostPads: readonly BoostPadDef[];
+    // What there is to do in Free Roam (shared/activities): no colliders, not in the hash
+    activities: MapActivities;
     atmosphere: MapAtmosphereSpec;
     // FNV-1a over the canonical colliders, ramps, items, spawns and the heightfield
     worldHash: string;
@@ -139,7 +144,8 @@ export const LANDMARK_PIECES: Partial<Record<Landmark['kind'], KitPieceId>> = {
     cannery: 'industrial_b8_d36_cannery',
     barn: 'industrial_b4_d24',
     restaurant: 'beach_w8_f1',
-    surfShop: 'beach_w9_f1_shop'
+    surfShop: 'beach_w9_f1_shop',
+    church: 'alpine_church'
 };
 // The plaza fountain: a basin one can jump onto (as in the old city)
 export const FOUNTAIN_RADIUS = 5;
@@ -149,9 +155,10 @@ export const CONTAINER_TOP = 2.6;
 // Places kept free of buildings and plants: around the jump ramps, their
 // landings and a straight run-up behind them, around the spawns. The
 // landing reaches JUMP_LANDING m beyond the ramp: 45 m with GRAVITY 20,
-// 60 m since GRAVITY 15 flies 1.33 times as far (docs/phase-1a-design.md,
-// 27; the validator checks a car at 130 km/h lands inside it)
-export const JUMP_LANDING = 60;
+// 60 m with 15, 85 m since a car flies with 9.81 (docs/sim-v3-design.md,
+// 5.8: at 130 km/h the farthest jump, the Dune Leap, goes 78 m; the
+// validator checks that every one lands inside)
+export const JUMP_LANDING = 85;
 export const JUMP_RUNUP = 30;
 export const JUMP_SIDE = 4;
 export const SPAWN_KEEP = 8;
@@ -383,21 +390,34 @@ function boxCollider(box: OBox, top: number): ColliderInput {
 // yaws snap onto the nearest axis within 1° (A31): the sim builds a ramp's
 // edge walls as axis-aligned boxes.
 function mapRamps(pois: PoisFile): MapRamp[] {
-    const jumps: MapRamp[] = (pois.jumps ?? []).map(({ id, x, z, yaw, width, length, height, look }) =>
-        ({ id, x, z, yaw: snapYaw(yaw, AXIS_SNAP), width, length, height, look }));
+    const jumps: MapRamp[] = (pois.jumps ?? []).map(({ id, x, z, yaw, width, length, height, look, landing }) =>
+        ({ id, x, z, yaw: snapYaw(yaw, AXIS_SNAP), width, length, height, look, ...(landing === undefined ? {} : { landing }) }));
     const arena: MapRamp[] = pois.arena.ramps.map((ramp, i) =>
         ({ id: `arena-ramp-${i + 1}`, ...ramp, yaw: snapYaw(ramp.yaw, AXIS_SNAP), look: 'steel' as const }));
     return [...jumps, ...arena];
 }
 
 /** A ramp with its straight run-up behind it and the ground beyond its front edge where cars land. */
-export function jumpZone(ramp: RampDef): OBox {
+export function jumpZone(ramp: RampDef & { landing?: number }): OBox {
     const [ux, uz] = yawAxis(ramp.yaw);
-    const forward = (JUMP_LANDING - JUMP_RUNUP) / 2;
+    const landing = ramp.landing ?? JUMP_LANDING;
+    const forward = (landing - JUMP_RUNUP) / 2;
     return {
         x: ramp.x + ux * forward, z: ramp.z + uz * forward,
-        hw: ramp.width / 2 + JUMP_SIDE, hd: ramp.length / 2 + (JUMP_LANDING + JUMP_RUNUP) / 2,
+        hw: ramp.width / 2 + JUMP_SIDE, hd: ramp.length / 2 + (landing + JUMP_RUNUP) / 2,
         ux, uz
+    };
+}
+
+/** The block of an area with `solid`: its rectangle up to its height, `ground` the terrain at its middle. */
+export function areaBlock(area: Pick<RoadArea, 'polygon' | 'y'>, ground: (x: number, z: number) => number): ColliderInput {
+    const [a, b, c, d] = area.polygon;
+    const x = (a[0] + c[0]) / 2, z = (a[1] + c[1]) / 2;
+    const dx = d[0] - a[0], dz = d[1] - a[1], depth = Math.sqrt(dx * dx + dz * dz);
+    const wx = b[0] - a[0], wz = b[1] - a[1];
+    return {
+        kind: 'obox', x, z, hw: Math.sqrt(wx * wx + wz * wz) / 2, hd: depth / 2,
+        ux: dx / depth, uz: dz / depth, top: toMillimetre(area.y! - ground(x, z))
     };
 }
 
@@ -407,22 +427,42 @@ function spawnZone(x: number, z: number): OBox {
 
 // ---- Reset onto the road (8.3) ----
 
+// A car this close to the road it drove on last goes back onto that one, also
+// where another road is nearer (m): below a serpentine, beside a junction
+const LAST_ROAD_WITHIN = 100;
+
+/**
+ * The road under a car: `last`, the one it was on, as long as it is within
+ * its width (crossings and bridges do not count), else the nearest one it is
+ * on, else -1. The index in net.edges.
+ */
+export function roadUnder(net: RoadNetwork): (x: number, z: number, last: number) => number {
+    const hit: RoadHit = { edge: net.edges[0], s: 0, x: 0, z: 0, tx: 0, tz: 0, distance: 0, lateral: 0 };
+    return (x, z, last) => {
+        if (last >= 0 && last < net.edges.length && nearestRoad(net, x, z, net.edges[last].halfWidth, hit, last)) return last;
+        const found = nearestRoad(net, x, z, net.maxHalfWidth, hit);
+        return found && found.distance <= found.edge.halfWidth ? found.edge.index : -1;
+    };
+}
+
 /**
  * The reset target of Free Roam: a car on an area (a parking lot, the
  * arena, the pier) stays where it is; otherwise the nearest point of the
- * nearest road's centre line, facing along the road in the direction
- * closest to the car's heading (a one-way road only its way), in the
- * middle of the right-hand half of a two-way road.
+ * centre line of the road it drove on last (`road`, see roadUnder), when
+ * that is not too far, or else of the nearest road, facing along the road
+ * in the direction closest to the car's heading (a one-way road only its
+ * way), in the middle of the right-hand half of a two-way road.
  */
-export function roadResetPose(net: RoadNetwork): (s: VehicleState) => boolean {
+export function roadResetPose(net: RoadNetwork): (s: VehicleState, road?: number) => boolean {
     const hit: RoadHit = { edge: net.edges[0], s: 0, x: 0, z: 0, tx: 0, tz: 0, distance: 0, lateral: 0 };
-    return (s: VehicleState): boolean => {
+    return (s: VehicleState, road = -1): boolean => {
         for (let i = 0; i < net.areas.length; i++) {
             const b = 4 * i;
             if (s.x < net.areaBounds[b] || s.x > net.areaBounds[b + 2] || s.z < net.areaBounds[b + 1] || s.z > net.areaBounds[b + 3]) continue;
             if (pointInPolygon(net.areas[i].polygon, s.x, s.z)) return false;
         }
-        const found = nearestRoad(net, s.x, s.z, 60, hit) ?? nearestRoad(net, s.x, s.z, 400, hit) ?? nearestRoad(net, s.x, s.z, 3000, hit);
+        const found = (road >= 0 ? nearestRoad(net, s.x, s.z, LAST_ROAD_WITHIN, hit, road) : null)
+            ?? nearestRoad(net, s.x, s.z, 60, hit) ?? nearestRoad(net, s.x, s.z, 400, hit) ?? nearestRoad(net, s.x, s.z, 3000, hit);
         if (!found) return false;
         // determinism: the sim's own heading (a reset is not hashed; the
         // prediction corrects a last-bit difference like any other)
@@ -503,7 +543,8 @@ export function createMapData(sources: MapSources, hf: Heightfield): MapData {
     // The colliders, in a fixed order (it decides the order of the
     // collision response): rails, the border, the arena fence, landmarks
     // and containers, the ramps' edge walls, buildings, plants, street
-    // furniture, and any hero-prop monument colliders
+    // furniture, any hero-prop monument colliders, the billboards' legs and
+    // the solid areas
     const colliders: ColliderInput[] = [...networkRailColliders(net), ...boundaryFence(map.boundary, hf)];
     for (const line of arena.lines) {
         for (let i = 1; i < line.length; i++) segmentChain(line[i - 1], line[i], 8, Infinity, colliders as SegmentCollider[]);
@@ -527,6 +568,8 @@ export function createMapData(sources: MapSources, hf: Heightfield): MapData {
     for (const prop of heroProps) {
         colliders.push(...heroPropColliders(prop));
     }
+    colliders.push(...billboardColliders(heroProps, billboards));
+    for (const area of net.areas) if (area.solid) colliders.push(areaBlock(area, ground));
 
     const spec = hf.spec;
     const extent = (spec.cols - 1) * spec.cellSize;
@@ -543,6 +586,7 @@ export function createMapData(sources: MapSources, hf: Heightfield): MapData {
     const rampDefs: RampDef[] = ramps.map(({ x, z, yaw, width, length, height }) => ({ x, z, yaw, width, length, height }));
     const simWorld = createSimWorld(model, colliders, rampDefs, boostPads);
     simWorld.resetPose = roadResetPose(net);
+    simWorld.roadUnder = roadUnder(net);
     // The Party's world: its zone fenced (the arena's gate open), or without
     // a zone the arena behind its closed gate; a reset there leaves the car
     // where it is. The world border is the zone's (the fence's) rectangle,
@@ -591,6 +635,7 @@ export function createMapData(sources: MapSources, hf: Heightfield): MapData {
         arenaBounds: arena.border,
         partyZone,
         colliders, ground: model, simWorld, partyWorld, items, spawns,
-        discoveries, heroProps, billboards, boostPads, atmosphere, worldHash
+        discoveries, heroProps, billboards, boostPads,
+        activities: sources.activities ?? NO_ACTIVITIES, atmosphere, worldHash
     };
 }

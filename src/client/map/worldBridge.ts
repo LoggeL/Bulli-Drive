@@ -5,6 +5,8 @@ import { isMapId, mapDescriptor } from '../../shared/map/registry.js';
 import { buildMapWorld, mapScene } from '../world/mapScene.js';
 import { applyMapAtmosphere } from '../render/lighting.js';
 import { playDiscoveryChime } from '../effects/sounds.js';
+import { updateBreakage } from '../effects/breakage.js';
+import { state } from '../state.js';
 import type { ShowroomCamera } from '../camera/ShowroomCamera.js';
 import type { MapWorld } from '../world/mapWorld.js';
 
@@ -45,9 +47,12 @@ export function applyShowroomSpotForMap(map: MapData): void {
 
 const ORIGIN_FOCUS = new THREE.Vector3();
 
-/** Per-frame dynamic world animations (beacons, boost pads, monuments, props). */
+/** Per-frame dynamic world animations (beacons, boost pads, monuments, props), and what the cars break. */
 export function updateWorldDynamic(dt: number, elapsedSec: number, focusPos?: THREE.Vector3): void {
-    activeMapWorld()?.updateDynamic(dt, elapsedSec, focusPos ?? ORIGIN_FOCUS);
+    const world = activeMapWorld();
+    if (!world) return;
+    world.updateDynamic(dt, elapsedSec, focusPos ?? ORIGIN_FOCUS);
+    if (state.camera) updateBreakage(world, dt, state.camera);
 }
 
 /** Updates 3D discovery beacon & highlight states in MapWorld. */

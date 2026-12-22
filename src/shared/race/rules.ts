@@ -25,6 +25,11 @@ export const TIMETRIAL_PREP_TICKS = 30;
 export const COUNTDOWN_TICKS = 180;
 // Contact ghost for every racer from S to S + 179
 export const START_GHOST_TICKS = 180;
+// A car still inside another one then stays a ghost until it is free, this
+// long at most, so that nobody drives through the field for good
+export const START_HOLD_TICKS = 180;
+// Free: this much air between the contact circles (m)
+export const START_HOLD_GAP = 0.2;
 // DNF 30 s after the first finisher
 export const DNF_AFTER_FIRST_TICKS = 1800;
 // Results and vote, 15 s
@@ -71,11 +76,21 @@ export const LINE_BRAKE_MARGIN = 0.8;
 // curvature κ from v²·κ > GRAVITY on and cannot steer in the air. Where the
 // line turns by more than CREST_MAX_TURN (rad) within CREST_FLIGHT_TIME (s)
 // of flight after a crest, the bots take the crest at most at
-// √(CREST_LIFT_MARGIN · GRAVITY / κ); κ from the terrain over ±CREST_WINDOW m
+// √(CREST_LIFT_MARGIN · GRAVITY / κ); κ from the terrain over ±CREST_WINDOW m.
+// The flight over the same crest lasts as long as gravity is weaker: 0.6 s
+// with 15 m/s² are 0.9 s with 9.81
 export const CREST_WINDOW = 6;
 export const CREST_LIFT_MARGIN = 0.8;
-export const CREST_FLIGHT_TIME = 0.6;
+export const CREST_FLIGHT_TIME = 0.9;
 export const CREST_MAX_TURN = 0.1;
+// A bend tighter than this (1/m) on a crest is planned with the load the
+// tyres have left there (crestBends in racingLine.ts)
+export const CREST_BEND = 1 / 150;
+// How far a bot rounds its line off (m): it steers at a point 6 m and 0.4 s
+// ahead (LineDriver), 18 m at 110 km/h
+export const CREST_BLUR = 18;
+// Share of its weight a car must lose on a crest for that to count
+export const CREST_LIGHT = 0.3;
 
 // ---- Launch ----
 
@@ -119,6 +134,7 @@ export const GHOST_POSE_HZ = 20;
 export const GHOST_POSE_EVERY = 3;
 // Personal bests per ghost key kept in memory (LRU). 64 with the two
 // tracks of phase 2; with the six of Bulli Bay 20, so every personal best of
-// 150 s runs on all of them stays within the 5 MB of the store
+// 150 s runs on all of them stays within the 5 MB of the store (a hard bot
+// takes 68 to 196 s, 131 s on average)
 // (docs/phase-2-design.md, 19; tests/server/memoryGhostStore.test.ts)
 export const GHOST_PERSONAL_MAX = 20;

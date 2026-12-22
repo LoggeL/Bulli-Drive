@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-    clearSafeMode, graphicsSetting, GRAPHICS_KEY, highGraphics, isSafeMode, markGraphicsTrouble, safeModeReason, SAFE_MODE_KEY,
+    clearSafeMode, graphicsSetting, GRAPHICS_KEY, highGraphics, isSafeMode, markGraphicsTrouble, mediumGraphics, motionBlurSetting, setMotionBlurSetting, safeModeReason, SAFE_MODE_KEY,
     setGraphicsSetting, type SafeModeEnv
 } from '../../src/client/render/safeMode.js';
 
@@ -82,6 +82,9 @@ describe('safe mode', () => {
             ['', null, false, null, false],
             ['', 'lite', false, 'setting', false],
             ['', 'high', false, null, true],
+            ['', 'medium', false, null, false],
+            ['', 'medium', true, null, false],
+            ['?lite=1', 'medium', false, 'link', false],
             ['', null, true, 'trouble', false],
             ['', 'lite', true, 'setting', false],
             ['?lite=1', 'high', false, 'link', false],
@@ -96,7 +99,27 @@ describe('safe mode', () => {
             const label = `${search} ${setting} ${trouble}`;
             expect(safeModeReason(env(search, T0, store)), label).toBe(reason);
             expect(highGraphics(env(search, T0, store)), label).toBe(high);
+            // Medium counts while neither the link nor lite graphics rule it out
+            expect(mediumGraphics(env(search, T0, store)), label).toBe(setting === 'medium' && search === '');
         }
+    });
+
+    it('puts Medium back to Auto on new trouble as well', () => {
+        const store = new Map<string, string>();
+        setGraphicsSetting('medium', env('', T0, store));
+        markGraphicsTrouble(env('', T0, store));
+        expect(graphicsSetting(env('', T0, store))).toBe('auto');
+        expect(safeModeReason(env('', T0 + 1, store))).toBe('trouble');
+    });
+
+    it('has motion blur on until it is switched off, also without storage', () => {
+        const store = new Map<string, string>();
+        expect(motionBlurSetting(env('', T0, store))).toBe(true);
+        setMotionBlurSetting(false, env('', T0, store));
+        expect(motionBlurSetting(env('', T0, store))).toBe(false);
+        setMotionBlurSetting(true, env('', T0, store));
+        expect(motionBlurSetting(env('', T0, store))).toBe(true);
+        expect(motionBlurSetting({ search: '', now: T0, storage: null })).toBe(true);
     });
 
     it('keeps High over earlier trouble, until new trouble puts it back to Auto', () => {

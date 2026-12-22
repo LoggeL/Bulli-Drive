@@ -11,7 +11,7 @@
       ],
       "surface": "asphalt",
       "markings": {
-        "center": "solidYellow",
+        "center": "solidWhite",
         "lanes": "none",
         "edges": true
       },
@@ -37,6 +37,7 @@
       "surface": "asphalt",
       "markings": {
         "center": "dashedWhite",
+        "bends": "solid",
         "lanes": "none",
         "edges": true
       },

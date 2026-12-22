@@ -4,10 +4,16 @@ import { DT, SIM_TUNING } from '../../../src/shared/sim/constants.js';
 import { resolveContact } from '../../../src/shared/sim/contact.js';
 import { createFlatWorld, findScenario, runScenario, type ScenarioRun } from '../../../src/shared/sim/scenarios.js';
 import { copyVehicleState, createVehicleState, type SimCar, type VehicleState } from '../../../src/shared/sim/types.js';
+import { VEHICLE_CLASSES } from '../../../src/shared/sim/vehicleClasses.js';
 import { stepWorld } from '../../../src/shared/sim/world.js';
 import { DEG, slipAngle, spawnCar, speedOf } from './helpers.js';
 
 // Car-car contact (docs/phase-1a-design.md, section 8 and 14.4)
+
+// Two Bullis head to tail, hit at the bumpers (0.5 m) 0.1 m below their
+// centres of gravity (0.6 m): the effective mass is smaller by 1 + m·h²/I
+// with I of a box of 4.92 × 2.23 m and 0.8 of the mass
+const PITCHING = 1 + 1500 * 0.1 ** 2 / (0.8 * 1500 / 12 * (4.92 ** 2 + 2.23 ** 2));
 
 function carById(run: ScenarioRun, id: string): SimCar {
     return run.cars.find(car => car.id === id)!;
@@ -18,10 +24,9 @@ function overlap(a: SimCar, b: SimCar): number {
     let worst = -Infinity;
     for (const sa of [1, -1]) {
         for (const sb of [1, -1]) {
-            const ax = a.state.x + sa * a.params.colliderOffset * Math.sin(a.state.yaw);
-            const az = a.state.z + sa * a.params.colliderOffset * Math.cos(a.state.yaw);
-            const bx = b.state.x + sb * b.params.colliderOffset * Math.sin(b.state.yaw);
-            const bz = b.state.z + sb * b.params.colliderOffset * Math.cos(b.state.yaw);
+            const alongA = a.params.bodyShift + sa * a.params.colliderOffset, alongB = b.params.bodyShift + sb * b.params.colliderOffset;
+            const ax = a.state.x + alongA * Math.sin(a.state.yaw), az = a.state.z + alongA * Math.cos(a.state.yaw);
+            const bx = b.state.x + alongB * Math.sin(b.state.yaw), bz = b.state.z + alongB * Math.cos(b.state.yaw);
             worst = Math.max(worst, a.params.colliderRadius + b.params.colliderRadius - Math.hypot(ax - bx, az - bz));
         }
     }
@@ -46,9 +51,9 @@ function firstContact(name: string) {
             }
         }
         for (const car of current.cars) {
-            // Contacts never touch the vertical: everything stays on the flat ground
-            expect(car.state.y).toBe(0);
-            expect(car.state.vy).toBe(0);
+            // A contact rocks the cars on their springs, but throws none into the air
+            expect(Math.abs(car.state.y)).toBeLessThan(0.15);
+            expect(Math.abs(car.state.pitch) + Math.abs(car.state.roll)).toBeLessThan(25 * DEG);
             previous.set(car.id, copyVehicleState(createVehicleState(), car.state));
         }
     });
@@ -230,8 +235,10 @@ describe('v2 contact rules', () => {
         expect(proxy.state).toStrictEqual(proxyBefore);
         // e = 0: a full-strength impulse would stop the closing speed; the proxy
         // counts as 1500 kg, so the two-body impulse takes away half of the
-        // 20 m/s, 70 % of that is applied
-        expect(local.state.vz).toBeCloseTo(20 - 0.7 * 10, 6);
+        // 20 m/s, 70 % of that is applied. The bumpers sit 0.1 m below the
+        // centres of gravity, so a little of it goes into the pitching
+        expect(local.state.vz).toBeCloseTo(20 - 0.7 * 10 / PITCHING, 6);
+        expect(local.state.pitchRate).not.toBe(0);
         // Both kinematic: nothing happens
         local.kinematic = true;
         local.state.z = 1;
@@ -349,7 +356,7 @@ describe('v2 contact rules', () => {
         const b = spawnCar(world, 'b', 'bulli', 0, 3.9, 0);
         resolveContact(a, b);
         // Equal masses: vn = -20, bounce = min(0.25·20, 4) = 4
-        expect(b.state.vz - a.state.vz).toBeCloseTo(4, 6);
+        expect(b.state.vz - a.state.vz).toBeCloseTo(24 / PITCHING - 20, 6);
         expect(a.state.vz + b.state.vz).toBeCloseTo(20, 6);
     });
 });
@@ -359,8 +366,8 @@ describe('v2 contact rules', () => {
 // Circle centres of a car: front, rear
 function centres(car: SimCar): [number, number][] {
     const { x, z, yaw } = car.state;
-    const c = car.params.colliderOffset;
-    return [[x + c * Math.sin(yaw), z + c * Math.cos(yaw)], [x - c * Math.sin(yaw), z - c * Math.cos(yaw)]];
+    const { bodyShift, colliderOffset } = car.params;
+    return [bodyShift + colliderOffset, bodyShift - colliderOffset].map(at => [x + at * Math.sin(yaw), z + at * Math.cos(yaw)]);
 }
 
 // Runs two cars at each other at fixed speeds until they first touch and
@@ -414,7 +421,7 @@ function phases(closingSpeed: number): number[] {
 
 // The sweeps take about 1 s locally and several times that on a CI runner,
 // too close to vitest's 5 s default.
-const SWEEP_TIMEOUT_MS = 30_000;
+const SWEEP_TIMEOUT_MS = 90_000;
 
 describe('v2 tunneling between cars', () => {
     it('two beetles meeting head-on at 85 m/s each never pass through each other', () => {
@@ -450,7 +457,7 @@ describe('v2 contact budgets and bookkeeping', () => {
     function headOn(first: 'pickup' | 'beetle', second: 'pickup' | 'beetle', speed = 10) {
         const world = createFlatWorld();
         const a = spawnCar(world, 'a', first, 0, 0, 0, speed);
-        const gap = a.params.colliderOffset + a.params.colliderRadius;
+        const gap = a.params.bodyShift + a.params.colliderOffset + a.params.colliderRadius;
         const b = spawnCar(world, 'b', second, 0, gap + 1.2, Math.PI);
         b.state.vx = 0;
         b.state.vz = 0;
@@ -565,11 +572,13 @@ describe('v2 contact budgets and bookkeeping', () => {
 
     it('separates cars along the line between them when two circles coincide', () => {
         const world = createFlatWorld();
-        // a's front circle (z = -1.4 + 0.7) sits exactly on b's rear circle (0 - 0.7)
-        const a = spawnCar(world, 'a', 'bulli', 0, -1.4, 0);
+        // a's front circle sits exactly on b's rear circle, the length between
+        // the circles further on
+        const apart = 2 * VEHICLE_CLASSES.bulli.colliderOffset;
+        const a = spawnCar(world, 'a', 'bulli', 0, -apart, 0);
         const b = spawnCar(world, 'b', 'bulli', 0, 0, 0);
         resolveContact(a, b);
-        expect(a.state.z).toBeLessThan(-1.4);
+        expect(a.state.z).toBeLessThan(-apart);
         expect(b.state.z).toBeGreaterThan(0);
         expect(a.state.x).toBe(0);
         // Two cars on the same spot: pushed apart along x
@@ -579,6 +588,27 @@ describe('v2 contact budgets and bookkeeping', () => {
         expect(c.state.x).toBeGreaterThan(5);
         expect(d.state.x).toBeLessThan(5);
         expect(c.state.z).toBe(5);
+    });
+
+    it('lets a car that spins on the spot hit its neighbour with its nose, and takes from its spin', () => {
+        const hit = (yawRate: number) => {
+            const world = createFlatWorld();
+            const a = spawnCar(world, 'a', 'bulli', 0, 0, 0);
+            const { colliderOffset, colliderRadius } = a.params;
+            // Its left neighbour stands half a length ahead, 1 cm too close
+            const b = spawnCar(world, 'b', 'bulli', 2 * colliderRadius - 0.01, 2 * colliderOffset, 0);
+            a.state.yawRate = yawRate;
+            resolveContact(a, b);
+            return { a: a.state, b: b.state };
+        };
+        // To the left: the nose moves at 3 rad/s · 1.3 m into the neighbour
+        const into = hit(3);
+        expect(into.b.vx).toBeGreaterThan(0.5);
+        expect(into.a.vx).toBeCloseTo(-into.b.vx, 9);
+        expect(into.a.yawRate).toBeLessThan(3);
+        // To the right: away from it
+        const away = hit(-3);
+        expect([away.b.vx, away.a.vx, away.a.yawRate]).toEqual([0, 0, -3]);
     });
 
     it('moves neither a kinematic first car nor pushes it out', () => {

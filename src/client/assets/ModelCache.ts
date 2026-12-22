@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { isGpuDiag } from '../debug/gpuDiag.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { RenderTier } from '../effects/renderQuality.js';
+import { compilingForScene } from '../render/post/sceneTarget.js';
 import { patchCarMaterial } from './carMaterials.js';
 
 // Loads the packed car models (public/models, built by tools/models) once and
@@ -266,7 +267,7 @@ export class ModelCache {
             });
             for (const texture of textures) renderer.initTexture(texture);
             if (typeof renderer.compileAsync === 'function') {
-                await renderer.compileAsync(holder, camera, scene);
+                await compilingForScene(() => renderer.compileAsync(holder, camera, scene));
             } else {
                 renderer.compile(holder, camera, scene);
             }

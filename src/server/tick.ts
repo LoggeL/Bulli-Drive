@@ -25,7 +25,10 @@ export const realClock: SchedulerClock = {
 
 export class TickMetrics {
     ticks = 0;
+    // Hangs of more than HANG_MS, whose ticks were dropped
     overruns = 0;
+    // Ticks that took longer than their share of the time: every room waited
+    slowTicks = 0;
     // Durations (ms) of the last HISTOGRAM_SIZE scheduler ticks
     private readonly durations = new Float64Array(HISTOGRAM_SIZE);
     private count = 0;
@@ -34,6 +37,7 @@ export class TickMetrics {
         this.durations[this.count % HISTOGRAM_SIZE] = ms;
         this.count++;
         this.ticks++;
+        if (ms > TICK_MS) this.slowTicks++;
     }
 
     percentile(q: number): number {

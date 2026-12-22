@@ -26,7 +26,9 @@ export const RoadProfileSchema = v.strictObject({
     lanes: v.tuple([LaneCount, LaneCount]),
     surface: RoadSurfaceSchema,
     markings: v.strictObject({
-        center: v.picklist(['none', 'dashedWhite', 'dashedYellow', 'solidYellow', 'doubleYellow']),
+        center: v.picklist(['none', 'dashedWhite', 'dashedYellow', 'solidYellow', 'doubleYellow', 'solidWhite']),
+        // A dashed white centre line turns solid in tight bends (European roads)
+        bends: v.optional(v.literal('solid')),
         lanes: v.picklist(['none', 'dashed']),
         edges: v.boolean(),
         parking: v.optional(v.picklist(['none', 'parallel', 'angled']))
@@ -35,6 +37,13 @@ export const RoadProfileSchema = v.strictObject({
     sidewalk: v.strictObject({ left: NonNegative, right: NonNegative }),
     // Drivable verge outside the road edge (surface of the surroundings)
     shoulder: NonNegative,
+    // Slopes beside the road, 1 : `run` (default EMBANKMENT_RUN, corridor.ts):
+    // gentler ones a car can drive up and down. `surface` paves the slopes
+    // cut into the ground (the concrete banks of a flood channel)
+    bank: v.optional(v.strictObject({
+        run: v.pipe(v.number(), v.minValue(0.3), v.maxValue(8)),
+        surface: v.optional(RoadSurfaceSchema)
+    })),
     // 0..1, looks only (patches, cracks, tyre tracks)
     wear: v.pipe(v.number(), v.minValue(0), v.maxValue(1)),
     // Speed (km/h) every curve of the road must allow for the weakest car
@@ -150,6 +159,11 @@ const RoadAreaSchema = v.strictObject({
     // Vertical sides instead of embankments and no flat margin around the
     // polygon (the pier: a deck over the water, not a dam)
     walls: v.optional(v.boolean()),
+    // A level rectangle on walls that stands on the ground as a block: its
+    // sides stop a car that hits them from below, its top carries one (a quay
+    // a jump lands on, areaBlock in mapData.ts). The bake leaves the terrain
+    // under it alone, a wall in the 2 m grid would be a slope
+    solid: v.optional(v.boolean()),
     // Railings and guard rails along the outline (pier, lookouts, quays)
     rails: v.optional(v.array(AreaRailSchema)),
     tags: v.optional(v.array(v.string()))
@@ -263,11 +277,24 @@ export function validateRoadNetwork(file: RoadNetworkFile): string[] {
                 errors.push(`area ${area.id}: rail ${rail.from}..${rail.to} names a vertex the polygon does not have (${area.polygon.length})`);
             }
         }
+        if (area.solid && !(area.walls && area.y !== undefined && isRectangle(area.polygon))) {
+            errors.push(`area ${area.id}: solid needs walls, a fixed y and a rectangle`);
+        }
         for (const id of area.connects) {
             if (!nodes.has(id)) errors.push(`area ${area.id}: unknown node ${id} in connects`);
         }
     }
     return errors;
+}
+
+function isRectangle(polygon: readonly (readonly [number, number])[]): boolean {
+    if (polygon.length !== 4) return false;
+    const [a, b, c, d] = polygon;
+    const ux = b[0] - a[0], uz = b[1] - a[1], vx = d[0] - a[0], vz = d[1] - a[1];
+    const gapX = c[0] - b[0] - vx, gapZ = c[1] - b[1] - vz;
+    // The fourth corner closes it, and its sides are square to 1 mm per metre
+    return gapX * gapX + gapZ * gapZ < 1e-4
+        && Math.abs(ux * vx + uz * vz) < 0.001 * Math.sqrt((ux * ux + uz * uz) * (vx * vx + vz * vz));
 }
 
 // Schema check plus validateRoadNetwork

@@ -67,7 +67,7 @@
         position: fixed; inset: 0; z-index: 9999; overflow: hidden; color: var(--ui-paper);
         font: 500 15px/1.4 var(--ui-font); -webkit-font-smoothing: antialiased;
         background: var(--ui-ink) center / cover no-repeat;
-        background-image: /* keyart-blur */url(data:image/webp;base64,UklGRoAAAABXRUJQVlA4IHQAAADQAwCdASogABIAPu1iqE2ppaOiMAgBMB2JZwC7ACGmk0UXTLDt5ZAA/tMULph+NMBtwkoKec7aV/eDlklGKpNoRcCElx/RLCHDwSOHcN7chOCiFKIeEO6fkLgR/YnUbv4dX476IBIC4hr+f/bWzrEv+AAAAA==)/* /keyart-blur */;
+        background-image: /* keyart-blur */url(data:image/webp;base64,UklGRnwAAABXRUJQVlA4IHAAAACwAwCdASogABIAPu1kqU2ppaQiMAgBMB2JZwC3uCHKZHtU8tBeMAD94doM79QusjyGUgbO+EtxryPpVLBLHeNpOIHkUytc1L/yqe3387PZD/mRcGLlCdyTut+jopO793ub5YAsPT7LOnK3j/ptygAA)/* /keyart-blur */;
         transition: opacity .4s var(--ui-ease);
     }
     .keyart, .keyart img { position: absolute; inset: 0; width: 100%; height: 100%; }
@@ -207,6 +207,10 @@
                 <circle class="icon-fill" cx="9.5" cy="10" r="1"/>
                 <circle class="icon-fill" cx="14.5" cy="10" r="1"/>
             </symbol>
+            <symbol id="icon-camera" viewBox="0 0 24 24">
+                <path d="M3 8.5h4l1.8-3h6.4l1.8 3h4v10.5H3z"/>
+                <circle cx="12" cy="13.3" r="3.6"/>
+            </symbol>
             <symbol id="icon-compass" viewBox="0 0 24 24">
                 <circle cx="12" cy="12" r="9"/>
                 <polygon class="icon-fill" points="16.2,7.8 13.8,13.8 7.8,16.2 10.2,10.2"/>
@@ -229,7 +233,7 @@
                 var link = /[?&]lite=([01])(?:&|$)/.exec(location.search), lite = link ? link[1] === '1' : false;
                 if (!link) try {
                     var setting = localStorage.getItem('bulli-graphics');
-                    lite = setting === 'lite' || (setting !== 'high' && Number(localStorage.getItem('bulli-safe-mode-until-v2')) > Date.now());
+                    lite = setting === 'lite' || (setting !== 'high' && setting !== 'medium' && Number(localStorage.getItem('bulli-safe-mode-until-v2')) > Date.now());
                 } catch (e) { /* storage blocked */ }
                 var parts = document.querySelectorAll('#loading-screen [data-keyart]');
                 // The sources first: the image picks among them once its src is set
@@ -256,7 +260,7 @@
 
     <!-- Main menu (docs/ui.md 4; ui/menu/menu.ts, ui/menu.css): the game
          draws the showroom behind it, the car at the head of the pier -->
-    <div id="splash-screen" class="menu hidden" role="region" aria-label="Main menu" data-mode="party">
+    <div id="splash-screen" class="menu hidden" role="region" aria-label="Main menu" data-mode="freeroam">
         <div class="menu-stage" aria-hidden="true"></div>
         <div class="menu-scrim" aria-hidden="true"></div>
         <div class="menu-panel">
@@ -297,13 +301,13 @@
             <div class="menu-field menu-modes">
                 <span class="menu-label" id="mode-selector-label">Mode</span>
                 <div class="mode-selector-row" role="radiogroup" aria-labelledby="mode-selector-label">
-                    <button type="button" class="mode-option" role="radio" aria-checked="true" data-room="party">
+                    <button type="button" class="mode-option" role="radio" aria-checked="false" data-room="party">
                         <span class="mode-name">Party</span>
                         <span class="mode-desc">Coins, powerups, shooting – bump everyone.</span>
                     </button>
-                    <button type="button" class="mode-option" role="radio" aria-checked="false" data-room="freeroam">
+                    <button type="button" class="mode-option" role="radio" aria-checked="true" data-room="freeroam">
                         <span class="mode-name">Free Roam</span>
-                        <span class="mode-desc">Cruise the bay. Bumping allowed.</span>
+                        <span class="mode-desc">Drive anywhere. Win stars at ramps, drift zones and speed traps.</span>
                     </button>
                     <button type="button" class="mode-option" role="radio" aria-checked="false" data-room="race">
                         <span class="mode-name">Race</span>
@@ -370,11 +374,16 @@
                 <h3 class="menu-label" id="graphics-label">Graphics</h3>
                 <div class="segmented" role="radiogroup" aria-labelledby="graphics-label">
                     <button type="button" role="radio" aria-checked="true" data-graphics="auto">Auto</button>
-                    <button type="button" role="radio" aria-checked="false" data-graphics="lite">Lite</button>
                     <button type="button" role="radio" aria-checked="false" data-graphics="high">High</button>
+                    <button type="button" role="radio" aria-checked="false" data-graphics="medium">Medium</button>
+                    <button type="button" role="radio" aria-checked="false" data-graphics="lite">Low</button>
                 </div>
                 <p class="setting-note" id="graphics-note"></p>
                 <button type="button" class="menu-button" id="graphics-apply" hidden>Apply &amp; reload</button>
+            </section>
+            <section class="setting setting-row" id="blur-setting" aria-labelledby="blur-label" hidden>
+                <h3 class="menu-label" id="blur-label">Motion blur</h3>
+                <button type="button" class="switch" id="blur-switch" role="switch" aria-checked="true" aria-labelledby="blur-label"><span></span></button>
             </section>
             <section class="setting setting-row" aria-labelledby="sound-label">
                 <h3 class="menu-label" id="sound-label">Sound</h3>
@@ -450,6 +459,10 @@
         <div class="codex-progress-track" aria-hidden="true">
             <div id="codex-progress-fill" class="codex-progress-fill"></div>
         </div>
+        <div id="codex-tabs" class="codex-tabs" role="tablist" aria-label="Codex pages" hidden>
+            <button type="button" class="codex-tab" role="tab" data-tab="discoveries" aria-selected="true">Discoveries</button>
+            <button type="button" class="codex-tab" role="tab" data-tab="activities" aria-selected="false">Activities</button>
+        </div>
         <div id="codex-filters" class="codex-filters" role="group" aria-label="Filter discoveries"></div>
         <div class="dialog-body codex-body">
             <div id="codex-list" class="codex-list"></div>
@@ -479,6 +492,9 @@
             <button id="btn-brake" class="control-btn action brake race-only" type="button" aria-label="Brake">BRAKE</button>
             <button id="btn-reset" class="control-btn action reset" type="button" aria-label="Hold to reset onto the road">
                 <svg class="ui-icon" aria-hidden="true"><use href="#icon-recover"></use></svg>
+            </button>
+            <button id="btn-camera" class="control-btn action camera" type="button" data-key="v" aria-label="Change the camera view">
+                <svg class="ui-icon" aria-hidden="true"><use href="#icon-camera"></use></svg>
             </button>
         </div>
 
@@ -632,6 +648,11 @@
                     <svg class="ui-icon hint-icon" aria-hidden="true"><use href="#icon-horn"></use></svg>
                     <span class="sr-only">Honk horn</span>
                 </div>
+                <div class="hint-row">
+                    <div class="key">V</div>
+                    <svg class="ui-icon hint-icon" aria-hidden="true"><use href="#icon-camera"></use></svg>
+                    <span class="sr-only">Change the camera view</span>
+                </div>
             </div>
         </div>
 
@@ -651,7 +672,18 @@
             <span id="discovery-toast-count" class="discovery-toast-count"></span>
         </div>
 
+        <!-- Open world activities (activities/hud.ts): attempt and combo beside the radar, result and the next one under it -->
+        <div id="activity-hud"></div>
+        <div id="activity-hint" aria-hidden="true" hidden></div>
+
         <div id="drive-meter" role="meter" aria-label="Boost" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+            <!-- Phones: in place of the dial -->
+            <div id="phone-gauge" aria-hidden="true">
+                <span id="phone-gear">1</span>
+                <span id="phone-speed">0</span>
+                <span id="phone-unit">km/h</span>
+                <span id="phone-revs"><i id="phone-revs-fill"></i></span>
+            </div>
             <span id="drift-indicator" aria-hidden="true">DRIFT</span>
             <div id="boost-meter" aria-hidden="true">
                 <div id="boost-meter-fill"></div>
@@ -664,6 +696,7 @@
             <canvas id="speedo-canvas" width="140" height="140"></canvas>
             <div id="speedo-value">0</div>
             <div id="speedo-unit">km/h</div>
+            <div id="speedo-gear" aria-hidden="true">1</div>
             <div id="speedo-turbo" class="hidden">TURBO</div>
         </div>
 
@@ -712,7 +745,7 @@
                 </button>
                 <button type="button" class="room-option" data-room="freeroam">
                     <span class="mode-name">FREE ROAM</span>
-                    <span class="mode-desc">Cruise the world, bumping allowed</span>
+                    <span class="mode-desc">Win stars at ramps, drift zones and speed traps</span>
                 </button>
                 <button type="button" class="room-option" data-room="race">
                     <span class="mode-name">RACE</span>
@@ -724,7 +757,7 @@
                 </button>
                 <button type="button" class="room-settings" id="room-codex" hidden>
                     <svg class="ui-icon" aria-hidden="true"><use href="#icon-compass"></use></svg>
-                    <span>Discoveries</span>
+                    <span>Codex</span>
                     <span id="room-codex-count" class="room-codex-count"></span>
                 </button>
                 <button type="button" class="room-settings" id="room-settings">

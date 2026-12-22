@@ -28,15 +28,15 @@ describe('Multi-map MapWorld lifecycle, dynamic layers & GPU disposal', () => {
     it('omits ocean sea on dry maps (alpen-pass, stunt-forge) and includes it on coastal/island maps (logge-forge)', () => {
         const M = createWorldMaterials('desktop');
         const alpen = new MapWorld(loadTestMap('alpen-pass'), 'desktop', M, WORLD_QUALITY.high, null);
-        expect(alpen.group.children.map(c => c.name)).toEqual(['terrain', 'roads', 'kit', 'plants', 'props']);
+        expect(alpen.group.children.map(c => c.name)).toEqual(['terrain', 'roads', 'kit', 'ground-cover', 'plants', 'props']);
         alpen.dispose();
 
         const quarry = new MapWorld(loadTestMap('stunt-forge'), 'desktop', M, WORLD_QUALITY.high, null);
-        expect(quarry.group.children.map(c => c.name)).toEqual(['terrain', 'roads', 'kit', 'plants', 'props']);
+        expect(quarry.group.children.map(c => c.name)).toEqual(['terrain', 'roads', 'kit', 'ground-cover', 'plants', 'props']);
         quarry.dispose();
 
         const forge = new MapWorld(loadTestMap('logge-forge'), 'desktop', M, WORLD_QUALITY.high, null);
-        expect(forge.group.children.map(c => c.name)).toEqual(['terrain', 'sea', 'roads', 'kit', 'plants', 'props']);
+        expect(forge.group.children.map(c => c.name)).toEqual(['terrain', 'sea', 'roads', 'kit', 'ground-cover', 'plants', 'props']);
         forge.dispose();
     }, 20_000);
 
@@ -138,7 +138,6 @@ describe('ShowroomCamera.setSpot & ChaseCamera dynamic feel', () => {
             carFree: () => true,
             spawned: () => false,
             frame: () => null,
-            spawnHint: () => null,
             reducedMotion: () => true,
             lite: false,
             maxFps: 0,
@@ -157,7 +156,7 @@ describe('ShowroomCamera.setSpot & ChaseCamera dynamic feel', () => {
         expect(car.group.position.y).toBeCloseTo(expectedY, 5);
         expect(car.group.position.z).toBeCloseTo(spot.z, 5);
         expect(car.angle).toBeCloseTo(spot.yaw, 5);
-        // Camera sits ~10 m in front of the new spot, not back at Bulli Bay pier (-745, -18)
+        // Camera sits ~10 m in front of the new spot, not back at Bulli Bay's pier
         expect(Math.hypot(camera.position.x - spot.x, camera.position.z - spot.z)).toBeCloseTo(10, 2);
     });
 

@@ -9,7 +9,7 @@
 // findings are printed for the author.
 
 import {
-    CORNER_GRIP_MARGIN, DEFAULT_DESIGN_SPEED, driveAcceleration, KMH_PER_MS, speedProfile,
+    CORNER_GRIP_MARGIN, DEFAULT_DESIGN_SPEED, KMH_PER_MS, speedProfile,
     weakestCornerSpeed, type ProfilePoint
 } from '../../src/shared/map/drivability.js';
 import { pointInPolygon, polygonEdgeDistance, segmentDistanceSq, type Vec2 } from '../../src/shared/map/geometry.js';
@@ -17,8 +17,8 @@ import { FLAT_MARGIN, flatHalfWidths } from '../../src/shared/map/corridor.js';
 import { pieceFoundation, placeBuildings } from '../../src/shared/map/buildings.js';
 import { heightAt, meshDeviation, waterDepth, type Heightfield } from '../../src/shared/map/heightfield.js';
 import {
-    billboardReservedBox, billboardStandFootprintBox, boostPadReservedBox, classifyMountedBillboards,
-    heroPropFootprintBox, heroPropReservedBoxes, type DiscoveriesFile
+    billboardColliders, billboardReservedBox, billboardStandFootprintBox, boostPadReservedBox, classifyMountedBillboards,
+    heroPropColliders, heroPropFootprintBox, heroPropReservedBoxes, type DiscoveriesFile
 } from '../../src/shared/map/discoverySchema.js';
 import type { MapFile, PoisFile, TracksFile, ZonesFile } from '../../src/shared/map/mapFiles.js';
 import { JUMP_LANDING, JUMP_RUNUP, LANDMARK_PIECES } from '../../src/shared/map/mapData.js';
@@ -27,7 +27,7 @@ import { MAP_REGISTRY, type MapId } from '../../src/shared/map/registry.js';
 import { WATER_DEPTH } from '../../src/shared/sim/vehicle.js';
 import { AXIS_SNAP, isAxisYaw, routeBends, routeToTrack, snapYaw, type MapTrackDef } from '../../src/shared/map/routeToTrack.js';
 import { boxSamples, placeByCentre, placementBox, yawAxis, type OBox } from '../../src/shared/map/structures.js';
-import type { RampDef } from '../../src/shared/world/colliders.js';
+import type { ColliderInput, RampDef } from '../../src/shared/world/colliders.js';
 import { SIM_TUNING_DEFAULTS } from '../../src/shared/sim/constants.js';
 import {
     junctionRadius, nearestRoad, roadSurfaceAt, type RoadEdgeData, type RoadNetwork
@@ -35,6 +35,7 @@ import {
 import { leftNormal, pointAt } from '../../src/shared/map/spline.js';
 import { resolveRoute, routePointAt, type ResolvedRoute } from '../../src/shared/map/trackRoute.js';
 import { SURFACE } from '../../src/shared/map/types.js';
+import { driveLimit } from '../../src/shared/sim/limits.js';
 import { CAR_CLASS_IDS, VEHICLE_CLASSES } from '../../src/shared/sim/vehicleClasses.js';
 
 export type Severity = 'error' | 'warning';
@@ -215,6 +216,8 @@ export function checkConnectivity(net: RoadNetwork): Finding[] {
         // A pedestrian plaza (paved, 'plazaPavers') is not part of the
         // driving network: it lies inside a block behind the sidewalks
         if (area.markings === 'plazaPavers') continue;
+        // A quay to land on is level with the open ground behind it
+        if (area.solid) continue;
         // Without connects the area must touch a road or its sidewalk: some
         // sample within the road's half width plus sidewalk (and 1 m) of the
         // outline or inside
@@ -354,7 +357,7 @@ export function checkGrades(net: RoadNetwork, hf: Heightfield): Finding[] {
         }
         const id = SURFACE[surface];
         for (const cls of CAR_CLASS_IDS) {
-            if (driveAcceleration(VEHICLE_CLASSES[cls], 10, id, worst) <= 0) {
+            if (driveLimit(VEHICLE_CLASSES[cls], id, 10, worst) <= 0) {
                 findings.push(finding('grades', `edge ${edge.id}: ${cls} cannot climb ${(worst * 100).toFixed(1)} % on ${surface}`, at));
                 break;
             }
@@ -1050,8 +1053,9 @@ export function checkPois(net: RoadNetwork, hf: Heightfield, map: MapFile, pois:
         // The ground kept free of buildings and plants (jumpZone) holds the
         // landing of a fast car too
         const clear = rampFlight(jump, lip, JUMP_CLEAR_SPEED / KMH_PER_MS, hf);
-        if (clear.distance + JUMP_CLEAR_MARGIN > JUMP_LANDING) {
-            findings.push(finding(check, `${label}: a car at ${JUMP_CLEAR_SPEED} km/h flies ${clear.distance.toFixed(0)} m, beyond the ${JUMP_LANDING} m kept free for the landing (less ${JUMP_CLEAR_MARGIN} m)`, jump));
+        const landing = jump.landing ?? JUMP_LANDING;
+        if (clear.distance + JUMP_CLEAR_MARGIN > landing) {
+            findings.push(finding(check, `${label}: a car at ${JUMP_CLEAR_SPEED} km/h flies ${clear.distance.toFixed(0)} m, beyond the ${landing} m kept free for the landing (less ${JUMP_CLEAR_MARGIN} m)`, jump));
         }
     }
 
@@ -1074,7 +1078,8 @@ export function checkPois(net: RoadNetwork, hf: Heightfield, map: MapFile, pois:
 // subdivides the 2 m cells near the camera MESH_NEAR_SUBDIVISION times; its
 // flat triangles then miss the sim's ground by at most MESH_NEAR_LIMIT in
 // every cell a car can reach (not water, not rock). Roads are flat across,
-// so there the plain 2 m mesh already fits within MESH_ROAD_LIMIT.
+// so there the plain 2 m mesh already fits within MESH_ROAD_LIMIT. Cells under
+// a solid area do not count: its deck hides them and carries the cars.
 export const MESH_NEAR_SUBDIVISION = 4;
 export const MESH_NEAR_LIMIT = 0.05;
 export const MESH_ROAD_LIMIT = 0.03;
@@ -1082,8 +1087,9 @@ const PAVED_OR_TRACK = new Set<number>([SURFACE.asphalt, SURFACE.concrete, SURFA
 
 export interface MeshStats { worst2m: number; worstNear: number; worstRoad: number; cellsOver5cm2m: number }
 
-export function terrainMeshStats(hf: Heightfield): MeshStats & { at: { x: number; z: number }; roadAt: { x: number; z: number } } {
+export function terrainMeshStats(hf: Heightfield, net?: RoadNetwork): MeshStats & { at: { x: number; z: number }; roadAt: { x: number; z: number } } {
     const { cols, rows, cellSize, originX, originZ } = hf.spec;
+    const blocks = net?.areas.filter(area => area.solid) ?? [];
     const stats = { worst2m: 0, worstNear: 0, worstRoad: 0, cellsOver5cm2m: 0, at: { x: 0, z: 0 }, roadAt: { x: 0, z: 0 } };
     for (let j = 0; j < rows - 1; j++) {
         for (let i = 0; i < cols - 1; i++) {
@@ -1092,6 +1098,7 @@ export function terrainMeshStats(hf: Heightfield): MeshStats & { at: { x: number
             if (corners.some(s => s === SURFACE.water || s === SURFACE.rock)) continue;
             const d = meshDeviation(hf, i, j);
             const at = { x: originX + (i + 0.5) * cellSize, z: originZ + (j + 0.5) * cellSize };
+            if (blocks.some(area => pointInPolygon(area.polygon, at.x, at.z))) continue;
             if (d > 0.05) stats.cellsOver5cm2m++;
             if (d > stats.worst2m) { stats.worst2m = d; stats.at = at; }
             stats.worstNear = Math.max(stats.worstNear, meshDeviation(hf, i, j, MESH_NEAR_SUBDIVISION));
@@ -1101,8 +1108,8 @@ export function terrainMeshStats(hf: Heightfield): MeshStats & { at: { x: number
     return stats;
 }
 
-export function checkTerrainMesh(hf: Heightfield): Finding[] {
-    const stats = terrainMeshStats(hf);
+export function checkTerrainMesh(hf: Heightfield, net?: RoadNetwork): Finding[] {
+    const stats = terrainMeshStats(hf, net);
     const findings: Finding[] = [];
     if (stats.worstNear > MESH_NEAR_LIMIT) {
         findings.push(finding('terrain', `the terrain mesh misses the ground by ${(stats.worstNear * 100).toFixed(1)} cm even at ${MESH_NEAR_SUBDIVISION}× subdivision (at most ${MESH_NEAR_LIMIT * 100} cm)`, stats.at));
@@ -1195,6 +1202,30 @@ export function checkDiscoveries(
         }
         clearOfSpawns(`boostPad ${pad.id}`, pad.x, pad.z, 4);
     }
+    return findings;
+}
+
+// What stops a car at a hero prop or a billboard (an arch's legs, a sign's
+// posts) stays off every road's drivable width: traffic and racers drive there
+export function checkPropsOffRoads(net: RoadNetwork, discoveries: DiscoveriesFile | undefined): Finding[] {
+    if (!discoveries) return [];
+    const findings: Finding[] = [];
+    const check = (label: string, colliders: ColliderInput[]) => {
+        let worst = 0.05, edge = '', at = { x: 0, z: 0 };
+        for (const c of colliders) {
+            if (c.kind === 'segment') continue;
+            const box: OBox = c.kind === 'circle' ? { x: c.x, z: c.z, hw: 0, hd: 0, ux: 0, uz: 1 }
+                : c.kind === 'obox' ? c : { ...c, ux: 0, uz: 1 };
+            for (const [x, z] of boxSamples(box, 0.5)) {
+                const hit = nearestRoad(net, x, z, net.maxHalfWidth + 5);
+                const into = hit ? hit.edge.halfWidth - hit.distance + (c.kind === 'circle' ? c.r : 0) : 0;
+                if (into > worst) { worst = into; edge = hit!.edge.id; at = { x: round(x), z: round(z) }; }
+            }
+        }
+        if (edge) findings.push(finding('discoveries', `${label} stands ${worst.toFixed(1)} m into the drivable width of ${edge}`, at));
+    };
+    for (const prop of discoveries.heroProps) check(`heroProp ${prop.id}`, heroPropColliders(prop));
+    for (const b of discoveries.billboards) check(`billboard ${b.id}`, billboardColliders(discoveries.heroProps, [b]));
     return findings;
 }
 
@@ -1450,10 +1481,11 @@ export function validateMap(bundle: MapBundle): ValidationResult {
         ...checkBoundary(net, bundle.map),
         ...checkPois(net, hf, bundle.map, bundle.pois),
         ...checkDiscoveries(bundle.discoveries, hf, bundle.map, bundle.pois),
+        ...checkPropsOffRoads(net, bundle.discoveries),
         ...checkStructureGrounding(net, hf, bundle.map, bundle.pois, bundle.discoveries),
         ...checkBoostPads(net, bundle.pois, bundle.discoveries),
         ...checkZones(bundle.zones, hf),
-        ...checkTerrainMesh(hf),
+        ...checkTerrainMesh(hf, net),
         ...checkSheerCliffs(net, hf)
     ];
     const tracks: TrackStats[] = [];

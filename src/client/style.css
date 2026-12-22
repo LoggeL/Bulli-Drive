@@ -1,5 +1,7 @@
 /* The main menu (docs/ui.md 4) */
 @import "./ui/menu.css";
+/* The open world activities */
+@import "./activities/activities.css";
 
 /* ==========================================================================
    BULLI DRIVE — Retro California Surf Aesthetic
@@ -53,6 +55,127 @@
     --radius-md: 12px;
     --radius-lg: 20px;
     --radius-pill: 50px;
+}
+
+/* ==========================================================================
+   WHERE THE HUD SITS (docs/sim-v3-design.md 5.9)
+   One order on every screen. The middle of the picture, the road up to its
+   vanishing point, stays free:
+     top left       the radar
+     beside it      what runs right now: the attempt, the score or race pill
+     below it       what comes and goes: results, discoveries, powerups
+     top right      the chips, faint while driving; on phones the instrument
+     bottom right   the instrument; on phones DRIFT, where the thumb rests
+   A screen changes the measures here, the elements below only read them.
+   ========================================================================== */
+:root {
+    --hud-top: max(1.25rem, env(safe-area-inset-top, 0px));
+    --hud-left: max(1.25rem, env(safe-area-inset-left, 0px));
+    --hud-right: max(2rem, env(safe-area-inset-right, 0px));
+    --radar: 194px;
+    --radar-rim: 10px;
+    /* Height of the top row: pill, chips, instrument */
+    --hud-row: 62px;
+    --status-left: calc(var(--hud-left) + var(--radar) + 14px);
+    --status-top: var(--hud-top);
+    --status-width: clamp(280px, 23vw, 380px);
+    --under-radar: calc(var(--hud-top) + var(--radar) + 12px);
+    --under-width: 330px;
+    /* Countdown and messages of a race: in the middle, as high as it is free */
+    --message-top: var(--hud-top);
+}
+
+/* Narrow windows: the pill reaches the middle, so the lights go under it */
+@media (max-width: 1240px) {
+    :root {
+        --message-top: calc(var(--hud-top) + var(--hud-row) + 12px);
+    }
+}
+
+/* Touch: phones and tablets */
+@media (max-width: 768px), (pointer: coarse) {
+    :root {
+        --hud-top: max(0.65rem, env(safe-area-inset-top, 0px));
+        --hud-left: max(0.65rem, env(safe-area-inset-left, 0px));
+        --hud-right: max(0.65rem, env(safe-area-inset-right, 0px));
+        --radar: 112px;
+        --radar-rim: 6px;
+        --hud-row: 48px;
+        --gauge: 112px;
+        --status-left: calc(var(--hud-left) + var(--radar) + 8px);
+        --status-width: 260px;
+        --under-radar: calc(var(--hud-top) + var(--radar) + 8px);
+        --under-width: 320px;
+        --message-top: calc(var(--hud-top) + var(--hud-row) + 8px);
+        /* The right thumb rests over DRIFT, in the corner. BOOST is a short
+           reach to its left, SHOOT or BRAKE (--third-size) above it */
+        --thumb-right: max(18px, env(safe-area-inset-right, 0px));
+        --thumb-left: max(18px, env(safe-area-inset-left, 0px));
+        --thumb-bottom: max(18px, env(safe-area-inset-bottom, 0px));
+        --stick-size: 144px;
+        --drift-size: 100px;
+        --boost-size: 68px;
+        --third-size: 76px;
+        /* Horn, camera, reset and AUTO: a thumb's width, out of its arc */
+        --second-size: 50px;
+    }
+}
+
+/* Phones upright: the pill gets the second row beside the radar */
+@media (max-width: 600px) and (orientation: portrait) {
+    :root {
+        --radar: 98px;
+        --status-top: calc(var(--hud-top) + var(--hud-row) + 4px);
+        --status-width: calc(100vw - var(--status-left) - var(--hud-right));
+        --under-width: min(330px, calc(100vw - var(--hud-left) - var(--hud-right)));
+        --message-top: var(--under-radar);
+        --stick-size: 112px;
+        --drift-size: 88px;
+        --boost-size: 60px;
+        --third-size: 70px;
+    }
+}
+
+@media (max-width: 374px) and (orientation: portrait) {
+    :root {
+        --radar: 92px;
+        --gauge: 92px;
+        --thumb-right: 14px;
+        --thumb-bottom: max(14px, env(safe-area-inset-bottom, 0px));
+        --stick-size: 104px;
+        --drift-size: 78px;
+        --boost-size: 54px;
+        --third-size: 62px;
+        --second-size: 48px;
+    }
+}
+
+/* Phones sideways. The column under the radar ends well left of the middle */
+@media (orientation: landscape) and (max-height: 520px) and (pointer: coarse), (orientation: landscape) and (max-height: 520px) and (max-width: 768px) {
+    :root {
+        --status-width: clamp(184px, 29vw, 240px);
+        --under-width: clamp(200px, 35vw, 250px);
+        --thumb-right: max(16px, env(safe-area-inset-right, 0px));
+        --thumb-bottom: max(14px, env(safe-area-inset-bottom, 0px));
+        --stick-size: 112px;
+        --drift-size: 96px;
+        --boost-size: 66px;
+        --third-size: 70px;
+        --second-size: 48px;
+    }
+}
+
+/* ... with the browser's bars on screen: 280 to 345 px are left */
+@media (orientation: landscape) and (max-height: 345px) and (pointer: coarse), (orientation: landscape) and (max-height: 345px) and (max-width: 768px) {
+    :root {
+        --hud-top: max(8px, env(safe-area-inset-top, 0px));
+        --radar: 96px;
+        --thumb-bottom: max(10px, env(safe-area-inset-bottom, 0px));
+        --stick-size: 104px;
+        --drift-size: 84px;
+        --boost-size: 60px;
+        --third-size: 60px;
+    }
 }
 
 * {
@@ -261,9 +384,6 @@ canvas {
 #score-container,
 #race-hud {
     position: fixed;
-    top: 1rem;
-    left: 50%;
-    transform: translateX(-50%);
     background: var(--glass);
     backdrop-filter: blur(12px);
     -webkit-backdrop-filter: blur(12px);
@@ -408,7 +528,8 @@ canvas {
 #interaction-prompt {
     position: fixed;
     bottom: 2rem;
-    left: 50%;
+    /* In the middle, on small windows right of the key hints */
+    left: max(50%, min(920px, 100vw - 330px));
     transform: translateX(-50%);
     background: linear-gradient(135deg, var(--sunset-red), #D63031);
     color: white;
@@ -607,7 +728,7 @@ canvas {
 }
 
 .killfeed-entry {
-    background: rgba(0, 0, 0, 0.5);
+    background: rgba(18, 20, 22, 0.76);
     backdrop-filter: blur(6px);
     border: 1px solid rgba(255, 255, 255, 0.1);
     border-radius: var(--radius-sm);
@@ -632,7 +753,7 @@ canvas {
 }
 
 .kf-killer {
-    color: var(--sunset-red);
+    color: #FF8A7E;
 }
 
 .kf-action {
@@ -859,7 +980,6 @@ canvas {
 /* Joystick Zones */
 .joystick-zone {
     position: absolute;
-    bottom: max(20px, env(safe-area-inset-bottom, 20px));
     pointer-events: auto;
     display: flex;
     flex-direction: column;
@@ -867,77 +987,11 @@ canvas {
     gap: 8px;
 }
 
-.joystick-zone.left {
-    left: max(20px, env(safe-area-inset-left, 20px));
-}
-
-.joystick-zone.right {
-    right: max(20px, env(safe-area-inset-right, 20px));
-}
-
 .joystick-container {
     display: flex;
     flex-direction: column;
     align-items: center;
     gap: 4px;
-}
-
-.joystick-base {
-    width: 140px;
-    height: 140px;
-    background: rgba(0, 0, 0, 0.25);
-    border: 2px solid rgba(255, 255, 255, 0.2);
-    border-radius: 50%;
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    backdrop-filter: blur(4px);
-    position: relative;
-}
-
-.joystick-base.small {
-    width: 90px;
-    height: 90px;
-}
-
-.joystick-stick {
-    width: 60px;
-    height: 60px;
-    background: radial-gradient(circle at 35% 35%,
-        rgba(255, 255, 255, 0.35),
-        rgba(232, 69, 69, 0.6));
-    border: 2px solid rgba(255, 255, 255, 0.4);
-    border-radius: 50%;
-    position: absolute;
-    box-shadow:
-        0 4px 12px rgba(0, 0, 0, 0.3),
-        inset 0 1px 2px rgba(255, 255, 255, 0.2);
-    transition: transform 0.05s ease-out;
-}
-
-.joystick-stick.small {
-    width: 40px;
-    height: 40px;
-}
-
-.joystick-label {
-    font-family: var(--font-body);
-    font-size: 0.65rem;
-    font-weight: 700;
-    color: var(--text-muted);
-    text-transform: uppercase;
-    letter-spacing: 2px;
-}
-
-/* Action Buttons */
-.action-buttons {
-    position: absolute;
-    right: max(20px, env(safe-area-inset-right, 20px));
-    bottom: calc(180px + env(safe-area-inset-bottom, 0px));
-    display: flex;
-    flex-direction: column;
-    gap: 15px;
-    pointer-events: auto;
 }
 
 .control-btn {
@@ -955,149 +1009,6 @@ canvas {
     user-select: none;
     -webkit-user-select: none;
     -webkit-tap-highlight-color: transparent;
-}
-
-.control-btn:active, .control-btn.active {
-    background: rgba(232, 69, 69, 0.6);
-    transform: scale(0.92);
-    border-color: rgba(255, 255, 255, 0.7);
-    box-shadow: 0 0 20px rgba(232, 69, 69, 0.4);
-}
-
-.control-btn.action {
-    width: 70px;
-    height: 70px;
-    font-size: 1.8rem;
-}
-
-.control-btn.action.honk {
-    background: rgba(245, 166, 35, 0.25);
-    border-color: rgba(245, 166, 35, 0.4);
-}
-
-.control-btn.action.honk:active, .control-btn.action.honk.active {
-    background: rgba(245, 166, 35, 0.6);
-    box-shadow: 0 0 25px rgba(245, 166, 35, 0.5);
-}
-
-.control-btn.action.shoot,
-.control-btn.action.brake {
-    background: rgba(232, 69, 69, 0.25);
-    border-color: rgba(232, 69, 69, 0.4);
-}
-
-.control-btn.action.shoot:active, .control-btn.action.shoot.active {
-    background: rgba(232, 69, 69, 0.6);
-    box-shadow: 0 0 25px rgba(232, 69, 69, 0.5);
-}
-
-.control-btn.action.reset {
-    background: rgba(43, 122, 155, 0.25);
-    border-color: rgba(43, 122, 155, 0.4);
-}
-
-.control-btn.action.reset:active, .control-btn.action.reset.active {
-    background: rgba(43, 122, 155, 0.6);
-    box-shadow: 0 0 25px rgba(43, 122, 155, 0.5);
-}
-
-/* ==========================================================================
-   RESPONSIVE — LANDSCAPE
-   ========================================================================== */
-
-@media (max-width: 900px) and (orientation: landscape) {
-    .joystick-base {
-        width: 100px;
-        height: 100px;
-    }
-
-    .joystick-stick {
-        width: 45px;
-        height: 45px;
-    }
-
-    .joystick-base.small {
-        width: 65px;
-        height: 65px;
-    }
-
-    .joystick-stick.small {
-        width: 30px;
-        height: 30px;
-    }
-
-    .control-btn.action {
-        width: 55px;
-        height: 55px;
-        font-size: 1.3rem;
-    }
-
-    .action-buttons {
-        bottom: calc(120px + env(safe-area-inset-bottom, 0px));
-        gap: 8px;
-    }
-
-    .joystick-zone {
-        bottom: max(10px, env(safe-area-inset-bottom, 10px));
-    }
-
-    .joystick-zone.left {
-        left: max(10px, env(safe-area-inset-left, 10px));
-    }
-
-    .joystick-zone.right {
-        right: max(10px, env(safe-area-inset-right, 10px));
-    }
-
-    #score-container,
-    #race-hud {
-        top: 0.5rem;
-        padding: 0.3rem 1rem;
-    }
-
-    #score-display {
-        font-size: 1.2rem;
-    }
-
-    .score-coin-icon {
-        font-size: 1rem;
-    }
-}
-
-/* ==========================================================================
-   RESPONSIVE — MOBILE / TOUCH
-   ========================================================================== */
-
-@media (max-width: 768px), (pointer: coarse) {
-    #mobile-controls {
-        display: block;
-    }
-
-    .controls-hint {
-        display: none;
-    }
-
-    #speedometer {
-        display: none;
-    }
-
-    #player-list {
-        top: max(4.75rem, calc(env(safe-area-inset-top, 0px) + 4.25rem));
-        right: max(0.5rem, env(safe-area-inset-right, 0.5rem));
-        transform: scale(0.75);
-        transform-origin: top right;
-        padding: 0.6rem;
-        min-width: 150px;
-    }
-
-    #player-list h3 {
-        font-size: 0.9rem;
-    }
-
-    #score-container,
-    #race-hud {
-        top: max(0.5rem, env(safe-area-inset-top, 0.5rem));
-    }
 }
 
 /* ==========================================================================
@@ -1153,15 +1064,14 @@ canvas {
     z-index: 10;
 }
 
-/* Combined score and health capsule */
+/* Combined score and health capsule, beside the radar like the race pill */
 #score-container,
 #race-hud {
     position: fixed;
-    top: max(1.25rem, env(safe-area-inset-top, 0px));
-    left: 50%;
-    width: clamp(310px, 26vw, 410px);
-    min-height: 62px;
-    transform: translateX(-50%);
+    top: var(--status-top);
+    left: var(--status-left);
+    width: var(--status-width);
+    min-height: var(--hud-row);
     padding: 0.55rem 1rem;
     display: flex;
     align-items: center;
@@ -1242,11 +1152,11 @@ canvas {
 /* Compact map: the canvas itself carries all of the map information. */
 #map-panel {
     position: fixed;
-    top: max(1.25rem, env(safe-area-inset-top, 0px));
-    left: max(1.25rem, env(safe-area-inset-left, 0px));
-    width: 194px;
+    top: var(--hud-top);
+    left: var(--hud-left);
+    width: var(--radar);
     aspect-ratio: 1;
-    padding: 10px;
+    padding: var(--radar-rim);
     background: linear-gradient(150deg, rgba(24, 48, 43, 0.92), rgba(10, 23, 24, 0.84));
     border: 1px solid rgba(243, 210, 142, 0.68);
     border-radius: 50%;
@@ -1260,16 +1170,17 @@ canvas {
 
 #minimap-canvas {
     display: block;
-    width: 172px;
-    height: 172px;
+    /* Inside the rim and the panel's own border */
+    width: calc(var(--radar) - 2 * var(--radar-rim) - 2px);
+    height: calc(var(--radar) - 2 * var(--radar-rim) - 2px);
     border: 1px solid rgba(255, 248, 231, 0.16);
     border-radius: 50%;
     box-shadow: inset 0 0 18px rgba(0, 0, 0, 0.32);
 }
 
 #powerup-panel {
-    top: max(13.75rem, calc(env(safe-area-inset-top, 0px) + 13rem));
-    left: max(1rem, env(safe-area-inset-left, 0px));
+    top: var(--under-radar);
+    left: var(--hud-left);
     gap: 0.45rem;
 }
 
@@ -1290,8 +1201,8 @@ canvas {
 /* Rank chip expands into the full scoreboard on demand. */
 #player-list {
     position: fixed;
-    top: max(1.25rem, env(safe-area-inset-top, 0px));
-    right: max(2rem, env(safe-area-inset-right, 0px));
+    top: var(--hud-top);
+    right: var(--hud-right);
     min-width: 0;
     padding: 0;
     transform: none;
@@ -1390,7 +1301,7 @@ canvas {
     position: fixed;
     left: max(2rem, env(safe-area-inset-left, 0px));
     bottom: max(2rem, env(safe-area-inset-bottom, 0px));
-    /* Seven hints: as wide as its content */
+    /* Eight hints: as wide as its content */
     width: max-content;
     max-width: calc(100vw - 14rem);
     padding: 0.75rem 1rem;
@@ -1452,7 +1363,7 @@ canvas {
 
 /* Compact desktop gauge. */
 #speedometer {
-    right: max(2rem, env(safe-area-inset-right, 0px));
+    right: var(--hud-right);
     bottom: max(2rem, env(safe-area-inset-bottom, 0px));
     width: 140px;
     height: 140px;
@@ -1469,32 +1380,55 @@ canvas {
     font-size: 1.7rem;
 }
 
-#speedo-turbo {
-    bottom: 13px;
+#speedo-gear {
+    position: absolute;
+    bottom: 21px;
+    font-family: var(--font-display);
+    font-size: 1.05rem;
+    line-height: 1;
+    color: var(--sunset-gold);
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
+    z-index: 1;
 }
 
-/* Touch controls: a single drive stick and two persistent actions. */
+#speedo-value {
+    margin-top: -6px;
+}
+
+#speedo-turbo {
+    bottom: 5px;
+}
+
+/* Touch controls: the stick on the left, the pedals on the right. */
 .joystick-zone.left {
-    left: max(1.25rem, env(safe-area-inset-left, 0px));
-    bottom: max(1.25rem, env(safe-area-inset-bottom, 0px));
+    left: var(--thumb-left);
+    bottom: var(--thumb-bottom);
 }
 
 .joystick-base {
-    width: 144px;
-    height: 144px;
+    position: relative;
+    width: var(--stick-size);
+    height: var(--stick-size);
+    display: flex;
+    justify-content: center;
+    align-items: center;
     background: rgba(24, 31, 29, 0.5);
     border: 2px solid rgba(255, 248, 231, 0.4);
+    border-radius: 50%;
     box-shadow: 0 9px 26px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.08);
     backdrop-filter: blur(8px);
     -webkit-backdrop-filter: blur(8px);
 }
 
 .joystick-stick {
-    width: 60px;
-    height: 60px;
+    position: absolute;
+    width: calc(var(--stick-size) * 0.43);
+    height: calc(var(--stick-size) * 0.43);
     background: radial-gradient(circle at 35% 30%, #ff7671, #ef4e49 66%, #c93333);
     border: 3px solid rgba(255, 248, 231, 0.9);
+    border-radius: 50%;
     box-shadow: 0 5px 16px rgba(0, 0, 0, 0.36), 0 0 0 4px rgba(232, 69, 69, 0.2);
+    transition: transform 0.05s ease-out;
     z-index: 2;
 }
 
@@ -1512,57 +1446,161 @@ canvas {
 .joystick-direction.down { bottom: 9px; left: 50%; transform: translateX(-50%) rotate(180deg); }
 .joystick-direction.left { left: 9px; top: 50%; transform: translateY(-50%) rotate(-90deg); }
 
-.action-buttons {
-    right: max(1.1rem, env(safe-area-inset-right, 0px));
-    bottom: max(1.1rem, env(safe-area-inset-bottom, 0px));
-    width: 174px;
-    height: 184px;
-    display: block;
-    pointer-events: none;
+/* The two groups are only the order for screen readers: every button takes
+   its own place from the corner of the right thumb (measures at the top) */
+.action-buttons,
+.drive-buttons {
+    display: contents;
 }
 
-.control-btn.action {
+.control-btn.action,
+.control-btn.drive {
     position: absolute;
     padding: 0;
     color: var(--cream);
     pointer-events: auto;
-    box-shadow: 0 7px 20px rgba(0, 0, 0, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+    /* Quiet dark glass. Only what the thumb looks for has a colour */
+    background: linear-gradient(145deg, rgba(58, 66, 72, 0.78), rgba(28, 32, 37, 0.78));
+    border: 2px solid rgba(255, 248, 231, 0.42);
+    box-shadow: 0 5px 14px rgba(0, 0, 0, 0.26), inset 0 1px 0 rgba(255, 255, 255, 0.12);
     backdrop-filter: blur(8px);
     -webkit-backdrop-filter: blur(8px);
 }
 
-.control-btn.action .ui-icon {
+.control-btn.action .ui-icon,
+.control-btn.drive .ui-icon {
     width: 46%;
     height: 46%;
     stroke-width: 1.8;
 }
 
+.control-btn.action.active {
+    background: linear-gradient(145deg, rgba(112, 122, 130, 0.92), rgba(62, 70, 78, 0.9));
+    border-color: rgba(255, 248, 231, 0.8);
+}
+
+/* The thumb rests here */
+.control-btn.drive.drift {
+    right: var(--thumb-right);
+    bottom: var(--thumb-bottom);
+    width: var(--drift-size);
+    height: var(--drift-size);
+    font-family: var(--font-display);
+    font-size: calc(var(--drift-size) * 0.19);
+    letter-spacing: 1px;
+    background: linear-gradient(145deg, rgba(70, 80, 88, 0.92), rgba(35, 40, 46, 0.9));
+    border: 3px solid rgba(255, 248, 231, 0.85);
+}
+
+/* It takes a thumb that misses towards the corner too */
+.control-btn.drive.drift::after {
+    content: '';
+    position: absolute;
+    inset: -3px -17px -17px -3px;
+    border-radius: 50% 40% 0 40%;
+}
+
+.control-btn.drive.drift.active {
+    background: linear-gradient(145deg, rgba(255, 170, 60, 0.95), rgba(214, 110, 20, 0.92));
+}
+
+.control-btn.drive.boost {
+    --boost: 0;
+    right: calc(var(--thumb-right) + var(--drift-size) + 12px);
+    bottom: calc(var(--thumb-bottom) + 10px);
+    width: var(--boost-size);
+    height: var(--boost-size);
+    border: 3px solid transparent;
+    background:
+        linear-gradient(145deg, rgba(240, 176, 58, 0.95), rgba(190, 119, 21, 0.92)) padding-box,
+        conic-gradient(#FFD54F calc(var(--boost) * 1turn), rgba(0, 0, 0, 0.45) 0) border-box;
+}
+
+.control-btn.drive.boost.empty {
+    filter: grayscale(0.6);
+    opacity: 0.75;
+}
+
+/* SHOOT in the Party, BRAKE in a race: straight up from DRIFT */
 .control-btn.action.shoot,
 .control-btn.action.brake {
-    right: 22px;
-    bottom: 0;
-    width: 88px;
-    height: 88px;
-    background: linear-gradient(145deg, rgba(255, 102, 96, 0.96), rgba(224, 57, 55, 0.94));
+    right: calc(var(--thumb-right) + (var(--drift-size) - var(--third-size)) / 2);
+    bottom: calc(var(--thumb-bottom) + var(--drift-size) + 12px);
+    width: var(--third-size);
+    height: var(--third-size);
     border: 3px solid rgba(255, 231, 210, 0.8);
 }
 
-.control-btn.action.honk {
-    right: 0;
-    bottom: 108px;
-    width: 62px;
-    height: 62px;
-    background: linear-gradient(145deg, rgba(240, 176, 58, 0.96), rgba(190, 119, 21, 0.94));
-    border: 3px solid rgba(255, 217, 117, 0.85);
+.control-btn.action.shoot {
+    background: linear-gradient(145deg, rgba(255, 102, 96, 0.96), rgba(224, 57, 55, 0.94));
+}
+
+.control-btn.action.brake {
+    font-family: var(--font-display);
+    font-size: calc(var(--third-size) * 0.2);
+    letter-spacing: 0.5px;
+    background: linear-gradient(145deg, rgba(88, 96, 104, 0.95), rgba(40, 44, 50, 0.93));
+}
+
+.control-btn.action.brake.active {
+    background: linear-gradient(145deg, rgba(255, 102, 96, 0.96), rgba(200, 45, 40, 0.94));
+}
+
+/* Seldom used, so out of the thumb's arc: a column on the edge, RESET (held
+   for a moment) the farthest from DRIFT */
+.control-btn.action.honk,
+.control-btn.action.camera,
+.control-btn.action.reset {
+    --step: 0;
+    right: var(--thumb-right);
+    bottom: calc(var(--thumb-bottom) + var(--drift-size) + var(--third-size) + 26px + var(--step) * (var(--second-size) + 10px));
+    width: var(--second-size);
+    height: var(--second-size);
+}
+
+.control-btn.action.camera {
+    --step: 1;
 }
 
 .control-btn.action.reset {
-    left: 0;
-    bottom: 103px;
+    --step: 2;
+}
+
+/* A switch, not a pedal: above BOOST with a gap no thumb slips over */
+.control-btn.drive.autogas {
+    right: calc(var(--thumb-right) + var(--drift-size) + 12px + (var(--boost-size) - 60px) / 2);
+    bottom: calc(var(--thumb-bottom) + var(--drift-size) + 16px);
     width: 60px;
-    height: 60px;
-    background: linear-gradient(145deg, rgba(61, 147, 172, 0.96), rgba(29, 91, 113, 0.94));
-    border: 2px solid rgba(185, 231, 241, 0.78);
+    height: var(--second-size);
+    border-radius: 16px;
+    font-family: var(--font-display);
+    font-size: 0.7rem;
+    letter-spacing: 1px;
+    color: rgba(255, 248, 231, 0.75);
+}
+
+.control-btn.drive.autogas[aria-pressed="true"] {
+    color: #D9F2D4;
+    border-color: rgba(142, 208, 138, 0.8);
+    background: linear-gradient(145deg, rgba(48, 92, 58, 0.82), rgba(28, 56, 38, 0.82));
+}
+
+/* Phones sideways: the column would stand beside the road, so the three go
+   in a row under the instrument, AUTO under RESET */
+@media (orientation: landscape) and (max-height: 520px) and (pointer: coarse), (orientation: landscape) and (max-height: 520px) and (max-width: 768px) {
+    .control-btn.action.honk,
+    .control-btn.action.camera,
+    .control-btn.action.reset {
+        top: calc(var(--hud-top) + var(--hud-row) + 8px);
+        right: calc(var(--hud-right) + var(--step) * (var(--second-size) + 8px));
+        bottom: auto;
+    }
+
+    .control-btn.drive.autogas {
+        top: calc(var(--hud-top) + var(--hud-row) + var(--second-size) + 16px);
+        right: calc(var(--hud-right) + 2 * (var(--second-size) + 8px) - 6px);
+        bottom: auto;
+    }
 }
 
 .control-btn.action:disabled {
@@ -1583,10 +1621,7 @@ canvas {
 
     #score-container,
     #race-hud {
-        top: max(0.65rem, env(safe-area-inset-top, 0px));
-        width: clamp(190px, 27vw, 260px);
-        min-height: 48px;
-        padding: 0.4rem 0.7rem;
+        padding: 0.3rem 0.7rem;
         gap: 0.65rem;
     }
 
@@ -1606,229 +1641,86 @@ canvas {
 
     #health-bar-bg {
         height: 11px;
-        min-width: 58px;
+        min-width: 36px;
     }
 
     #health-bar-text {
         font-size: 1.18rem;
     }
 
-    #map-panel {
-        top: max(0.65rem, env(safe-area-inset-top, 0px));
-        left: max(0.65rem, env(safe-area-inset-left, 0px));
-        width: 112px;
-        padding: 6px;
-        border-radius: 50%;
-    }
-
-    #minimap-canvas {
-        width: 98px;
-        height: 98px;
-        border-radius: 50%;
-    }
-
-    #powerup-panel {
-        top: max(8.85rem, calc(env(safe-area-inset-top, 0px) + 8.25rem));
-        left: max(0.65rem, env(safe-area-inset-left, 0px));
-    }
-
-    #player-list {
-        top: max(0.65rem, env(safe-area-inset-top, 0px));
-        right: max(0.65rem, env(safe-area-inset-right, 0px));
-        transform: none;
-    }
-
-    #scoreboard-toggle {
-        width: 78px;
-        min-height: 48px;
-        padding: 0.4rem 0.65rem;
-        gap: 0.45rem;
-        border-radius: 16px;
-    }
-
-    .rank-chip-icon {
-        width: 32px;
-        height: 26px;
-    }
-
-    #player-rank {
-        font-size: 1.18rem;
-    }
-
-    #scoreboard-panel {
-        width: min(250px, calc(100vw - 1.3rem));
-        max-height: calc(100vh - 5rem);
-        overflow: auto;
-    }
-
+    /* Between the stick and BOOST */
     #interaction-prompt {
-        bottom: max(1rem, env(safe-area-inset-bottom, 0px));
-        font-size: 0.78rem;
+        left: 50%;
+        bottom: var(--thumb-bottom);
+        max-width: calc(100vw - 2 * (var(--thumb-right) + var(--drift-size) + var(--boost-size) + 20px));
         padding: 0.6rem 1.1rem;
+        font-size: 0.78rem;
+        text-align: center;
     }
 
+    /* One name at a time, and not while the powerups have the place */
     #killfeed {
-        top: max(4.5rem, calc(env(safe-area-inset-top, 0px) + 4rem));
-        right: max(0.65rem, env(safe-area-inset-right, 0px));
-        max-width: min(220px, 45vw);
-    }
-}
-
-@media (max-width: 900px) and (orientation: landscape) {
-    .joystick-zone.left {
-        left: max(1.25rem, env(safe-area-inset-left, 0px));
-        bottom: max(1rem, env(safe-area-inset-bottom, 0px));
+        top: var(--under-radar);
+        right: var(--hud-right);
+        max-width: 45vw;
     }
 
-    .joystick-base {
-        width: 100px;
-        height: 100px;
+    .killfeed-entry {
+        overflow: hidden;
+        text-overflow: ellipsis;
     }
 
-    .joystick-stick {
-        width: 46px;
-        height: 46px;
+    .killfeed-entry:nth-child(n + 2),
+    #ui-overlay:has(#powerup-panel:not(:empty)) ~ #killfeed,
+    #ui-overlay:has(#room-panel:not([hidden])) ~ #killfeed,
+    #ui-overlay:has(#scoreboard-panel:not([hidden])) ~ #killfeed {
+        display: none;
     }
 
-    .action-buttons {
-        right: max(0.75rem, env(safe-area-inset-right, 0px));
-        bottom: max(0.75rem, env(safe-area-inset-bottom, 0px));
-        width: 150px;
-        height: 142px;
+    .powerup-indicator {
+        min-height: 32px;
+        padding: 0.3rem 0.6rem;
+        gap: 0.5rem;
     }
 
-    .control-btn.action.shoot,
-    .control-btn.action.brake {
-        right: 60px;
-        width: 68px;
-        height: 68px;
-    }
-
-    .control-btn.action.honk {
-        bottom: 82px;
-        width: 50px;
-        height: 50px;
-    }
-
-    .control-btn.action.reset {
-        bottom: 78px;
-        width: 50px;
-        height: 50px;
+    .powerup-icon {
+        width: 20px;
+        height: 20px;
+        min-width: 20px;
     }
 }
 
 @media (max-width: 600px) and (orientation: portrait) {
-    #map-panel {
-        width: 96px;
-    }
-
-    #minimap-canvas {
-        width: 82px;
-        height: 82px;
-    }
-
-    #scoreboard-toggle {
-        width: 68px;
-        min-height: 44px;
-    }
-
-    #score-container,
-    #race-hud {
-        top: max(7.4rem, calc(env(safe-area-inset-top, 0px) + 6.75rem));
-        width: min(230px, calc(100vw - 2rem));
-    }
-
-    #powerup-panel {
-        top: max(10.8rem, calc(env(safe-area-inset-top, 0px) + 10rem));
-    }
-
-    .joystick-base {
-        width: 112px;
-        height: 112px;
-    }
-
-    .joystick-stick {
-        width: 50px;
-        height: 50px;
-    }
-
-    .action-buttons {
-        right: max(1.1rem, env(safe-area-inset-right, 0px));
-        width: 84px;
-        height: 208px;
-    }
-
-    .control-btn.action.shoot,
-    .control-btn.action.brake {
-        right: 0;
-        width: 76px;
-        height: 76px;
-    }
-
-    .control-btn.action.honk {
-        right: 0;
-        bottom: 94px;
-        width: 52px;
-        height: 52px;
-    }
-
-    .control-btn.action.reset {
-        left: auto;
-        right: 0;
-        bottom: 160px;
-        width: 52px;
-        height: 52px;
+    /* No room between the stick and BOOST: above them, left of the column */
+    #interaction-prompt {
+        left: calc((100vw - var(--thumb-right) - var(--second-size)) / 2);
+        bottom: calc(var(--thumb-bottom) + var(--drift-size) + var(--second-size) + 28px);
+        max-width: calc(100vw - var(--thumb-right) - var(--second-size) - 28px);
     }
 }
 
-@media (max-height: 480px) and (pointer: coarse) {
-    #map-panel {
-        width: 116px;
-        padding: 6px;
+/* Phones sideways: the powerups lie in one line */
+@media (orientation: landscape) and (max-height: 520px) and (pointer: coarse), (orientation: landscape) and (max-height: 520px) and (max-width: 768px) {
+    #powerup-panel {
+        flex-direction: row;
+        gap: 5px;
     }
 
-    #minimap-canvas {
-        width: 102px;
-        height: 102px;
+    .powerup-indicator {
+        padding: 0.25rem 0.45rem;
+        gap: 0.3rem;
     }
 
-    #score-container,
-    #race-hud {
-        min-height: 46px;
-        padding-block: 0.3rem;
+    .powerup-bar-bg {
+        width: 22px;
     }
 
-    .joystick-base {
-        width: 108px;
-        height: 108px;
-    }
-
-    .joystick-stick {
-        width: 46px;
-        height: 46px;
-    }
-
-    .action-buttons {
-        width: 138px;
-        height: 140px;
-    }
-
-    .control-btn.action.shoot,
-    .control-btn.action.brake {
-        width: 70px;
-        height: 70px;
-    }
-
-    .control-btn.action.honk {
-        bottom: 82px;
-        width: 49px;
-        height: 49px;
-    }
-
-    .control-btn.action.reset {
-        bottom: 78px;
-        width: 48px;
-        height: 48px;
+    /* Under the pill: the right side belongs to the buttons */
+    #killfeed {
+        top: var(--message-top);
+        right: auto;
+        left: var(--status-left);
+        max-width: var(--status-width);
     }
 }
 
@@ -1969,7 +1861,7 @@ canvas {
 /* Boost bar with the start mark, and the drift light, above the speedometer */
 #drive-meter {
     position: fixed;
-    right: max(2rem, env(safe-area-inset-right, 0px));
+    right: var(--hud-right);
     bottom: calc(max(2rem, env(safe-area-inset-bottom, 0px)) + 150px);
     width: 140px;
     display: flex;
@@ -2021,6 +1913,11 @@ canvas {
     opacity: 0.7;
 }
 
+/* Speed, gear and revs on phones, which have no room for the dial */
+#phone-gauge {
+    display: none;
+}
+
 #drift-indicator {
     order: 3;
     color: var(--sunset-gold);
@@ -2033,265 +1930,106 @@ canvas {
     opacity: 1;
 }
 
-/* Touch: big DRIFT (handbrake) button, BOOST with the meter as a ring,
-   and the auto-gas switch, left of the action buttons */
-.drive-buttons {
-    position: absolute;
-    right: calc(max(1.1rem, env(safe-area-inset-right, 0px)) + 192px);
-    bottom: max(1.1rem, env(safe-area-inset-bottom, 0px));
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 10px;
-    pointer-events: none;
-}
-
-.control-btn.drive {
-    pointer-events: auto;
-    padding: 0;
-    color: var(--cream);
-    font-family: var(--font-display);
-    letter-spacing: 1px;
-    box-shadow: 0 7px 20px rgba(0, 0, 0, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.14);
-    backdrop-filter: blur(8px);
-    -webkit-backdrop-filter: blur(8px);
-}
-
-.control-btn.drive.drift {
-    width: 96px;
-    height: 96px;
-    font-size: 1rem;
-    background: linear-gradient(145deg, rgba(70, 80, 88, 0.92), rgba(35, 40, 46, 0.9));
-    border: 3px solid rgba(255, 248, 231, 0.8);
-}
-
-.control-btn.drive.drift.active {
-    background: linear-gradient(145deg, rgba(255, 170, 60, 0.95), rgba(214, 110, 20, 0.92));
-}
-
-.control-btn.drive.boost {
-    --boost: 0;
-    width: 64px;
-    height: 64px;
-    border: 3px solid transparent;
-    background:
-        linear-gradient(145deg, rgba(240, 176, 58, 0.95), rgba(190, 119, 21, 0.92)) padding-box,
-        conic-gradient(#FFD54F calc(var(--boost) * 1turn), rgba(0, 0, 0, 0.45) 0) border-box;
-}
-
-.control-btn.drive.boost .ui-icon {
-    width: 46%;
-    height: 46%;
-}
-
-.control-btn.drive.boost.empty {
-    filter: grayscale(0.6);
-    opacity: 0.75;
-}
-
-.control-btn.drive.autogas {
-    width: 60px;
-    height: 28px;
-    border-radius: 14px;
-    font-size: 0.62rem;
-    background: rgba(0, 0, 0, 0.45);
-    border: 2px solid rgba(255, 248, 231, 0.45);
-}
-
-.control-btn.drive.autogas[aria-pressed="true"] {
-    background: rgba(46, 125, 50, 0.85);
-    border-color: rgba(200, 255, 200, 0.8);
-}
-
 @media (max-width: 768px), (pointer: coarse) {
+    /* The instrument of the phone: gear, speed, revs, boost on one pane, in
+       the corner opposite the radar */
     #drive-meter {
-        right: 50%;
-        transform: translateX(50%);
-        top: max(4.2rem, calc(env(safe-area-inset-top, 0px) + 3.6rem));
+        top: var(--hud-top);
         bottom: auto;
-        width: 120px;
+        width: var(--gauge);
+        min-height: var(--hud-row);
+        justify-content: center;
+        padding: 4px 8px 6px;
+        gap: 3px;
+        box-sizing: border-box;
+        background: rgba(18, 20, 22, 0.7);
+        border: 1px solid rgba(243, 235, 221, 0.2);
+        border-radius: 12px;
     }
 
-    /* Over the bright evening sky: full opacity, bold, a dark halo */
+    #phone-gauge {
+        display: grid;
+        grid-template-columns: auto 1fr auto;
+        align-items: baseline;
+        column-gap: 6px;
+        row-gap: 2px;
+        color: var(--cream);
+        line-height: 1;
+    }
+
+    #phone-gear {
+        min-width: 0.8em;
+        font-family: var(--font-display);
+        font-size: 1.05rem;
+        color: var(--sunset-gold);
+    }
+
+    #phone-speed {
+        font-family: var(--font-display);
+        font-size: 1.3rem;
+        text-align: right;
+        font-variant-numeric: tabular-nums;
+    }
+
+    #phone-unit {
+        font-family: var(--font-body);
+        font-size: 0.6rem;
+        font-weight: 700;
+        opacity: 0.8;
+    }
+
+    /* The red end begins at REV_RED_FROM (speedoScale.ts) */
+    #phone-revs {
+        grid-column: 1 / -1;
+        position: relative;
+        height: 4px;
+        border-radius: 2px;
+        overflow: hidden;
+        background: linear-gradient(90deg, rgba(255, 255, 255, 0.2) 83.6%, rgba(255, 90, 77, 0.6) 83.6%);
+    }
+
+    #phone-revs-fill {
+        position: absolute;
+        inset: 0;
+        background: rgba(255, 248, 231, 0.92);
+        transform: scaleX(0);
+        transform-origin: left center;
+    }
+
+    #phone-revs-fill.red {
+        background: #FF5A4D;
+    }
+
+    /* The bolt of the boost button names the bar. A drift lights the pane
+       instead of a word */
     #boost-meter-label,
     #drift-indicator {
-        font-size: 0.66rem;
-        font-weight: 700;
-        opacity: 1;
-        text-shadow: 0 0 3px rgba(0, 0, 0, 0.85), 0 1px 2px rgba(0, 0, 0, 0.9), 0 0 8px rgba(0, 0, 0, 0.45);
+        display: none;
+    }
+
+    #drive-meter {
+        transition: border-color 0.15s, box-shadow 0.15s;
+    }
+
+    #drive-meter.drifting {
+        border-color: var(--sunset-gold);
+        box-shadow: 0 0 10px rgba(255, 213, 79, 0.55);
     }
 
     #boost-meter {
+        height: 8px;
         background: rgba(0, 0, 0, 0.6);
         box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
     }
-
-    #drift-indicator {
-        opacity: 0;
-    }
 }
 
-@media (max-width: 900px) and (orientation: landscape) {
-    .drive-buttons {
-        right: calc(max(0.75rem, env(safe-area-inset-right, 0px)) + 162px);
-        bottom: max(0.75rem, env(safe-area-inset-bottom, 0px));
-        gap: 8px;
-    }
-
-    .control-btn.drive.drift {
-        width: 76px;
-        height: 76px;
-    }
-
-    .control-btn.drive.boost {
-        width: 52px;
-        height: 52px;
-    }
-}
-
-/* Short landscape phones (iPhone SE: 568 x 320): the car ends about 90 px
-   left of the action buttons, so a narrower column moves right, next to
-   them, and leaves the car and the road beside it free */
-@media (max-width: 900px) and (orientation: landscape) and (max-height: 340px) {
-    .drive-buttons {
-        right: calc(max(0.75rem, env(safe-area-inset-right, 0px)) + 150px);
-        gap: 6px;
-    }
-
-    .control-btn.drive.drift {
-        width: 64px;
-        height: 64px;
-        font-size: 0.85rem;
-    }
-
-    .control-btn.drive.boost {
-        width: 46px;
-        height: 46px;
-    }
-
-    .control-btn.drive.autogas {
-        width: 52px;
-        height: 24px;
-        font-size: 0.56rem;
-    }
-}
-
-@media (max-width: 600px) and (orientation: portrait) {
-    .drive-buttons {
-        right: calc(max(1.1rem, env(safe-area-inset-right, 0px)) + 100px);
-    }
-
-    .control-btn.drive.drift {
-        width: 84px;
-        height: 84px;
-    }
-
-    .control-btn.drive.boost {
-        width: 56px;
-        height: 56px;
-    }
-
+@media (max-width: 374px) and (orientation: portrait) {
     #drive-meter {
-        top: max(1.4rem, calc(env(safe-area-inset-top, 0px) + 0.9rem));
-    }
-}
-
-/* Portrait phones from 375 px: the score pill joins the top row between
-   the minimap and the rank chip, the boost bar goes under it, and the road
-   ahead of the car stays free */
-@media (min-width: 375px) and (max-width: 600px) and (orientation: portrait) {
-    #score-container,
-    #race-hud {
-        top: max(0.65rem, env(safe-area-inset-top, 0px));
-        left: calc(max(0.65rem, env(safe-area-inset-left, 0px)) + 96px + 0.5rem);
-        right: calc(max(0.65rem, env(safe-area-inset-right, 0px)) + 68px + 0.5rem);
-        width: auto;
-        transform: none;
-        padding-inline: 0.55rem;
-        gap: 0.45rem;
+        padding-inline: 6px;
     }
 
-    #score-container #health-bar-bg {
-        min-width: 36px;
-    }
-
-    #score-container #health-bar-container {
-        gap: 0.35rem;
-    }
-
-    #drive-meter {
-        top: max(4.3rem, calc(env(safe-area-inset-top, 0px) + 3.75rem));
-    }
-}
-
-/* 320 px phones: a smaller stick and DRIFT, so DRIFT stays clear of the
-   stick, and a narrower meter clear of the minimap */
-@media (max-width: 340px) and (orientation: portrait) {
-    .joystick-base {
-        width: 104px;
-        height: 104px;
-    }
-
-    .joystick-stick {
-        width: 46px;
-        height: 46px;
-    }
-
-    .drive-buttons {
-        right: calc(max(1.1rem, env(safe-area-inset-right, 0px)) + 90px);
-        gap: 8px;
-    }
-
-    .control-btn.drive.drift {
-        width: 76px;
-        height: 76px;
-        font-size: 0.9rem;
-    }
-
-    .control-btn.drive.boost {
-        width: 52px;
-        height: 52px;
-    }
-
-    #drive-meter {
-        width: 96px;
-    }
-}
-
-/* Touch: the reset and powerup prompt moves above the drive buttons, which
-   stand where it was at the bottom centre. On one line: it shows exactly
-   when the player is stuck ("HOLD RESET BUTTON"). The body prefix puts
-   these above the base and touch rules of #interaction-prompt */
-@media (max-width: 768px), (pointer: coarse) {
-    body #interaction-prompt {
-        bottom: calc(max(1.1rem, env(safe-area-inset-bottom, 0px)) + 236px);
-        max-width: calc(100vw - 2rem);
-        white-space: nowrap;
-    }
-}
-
-/* Landscape phones have no room above the buttons (the meter is there):
-   the prompt stays at the bottom, between the stick (108 px) and DRIFT,
-   and wraps where that gap is narrow */
-@media (max-width: 900px) and (orientation: landscape) {
-    body #interaction-prompt {
-        left: auto;
-        right: calc(max(0.75rem, env(safe-area-inset-right, 0px)) + 248px);
-        bottom: max(0.75rem, env(safe-area-inset-bottom, 0px));
-        max-width: calc(100vw - max(0.75rem, env(safe-area-inset-right, 0px)) - max(10px, env(safe-area-inset-left, 0px)) - 380px);
-        transform: none;
-        white-space: normal;
-        text-align: center;
-    }
-
-    body #interaction-prompt.hidden {
-        transform: translateY(80px);
-    }
-}
-
-@media (max-width: 600px) and (orientation: portrait) {
-    body #interaction-prompt {
-        bottom: calc(max(1.1rem, env(safe-area-inset-bottom, 0px)) + 222px);
+    #phone-speed {
+        font-size: 1.15rem;
     }
 }
 
@@ -2443,7 +2181,7 @@ body.room-race .nametag-hp {
     gap: 0.05rem;
     /* The menu's glass (docs/ui.md 2): ink, a paper edge, amber when open */
     color: var(--ui-paper);
-    background: rgba(18, 20, 22, 0.66);
+    background: rgba(18, 20, 22, 0.72);
     border: 1px solid rgba(243, 235, 221, 0.22);
     border-radius: 12px;
     box-shadow: 0 8px 24px rgba(0, 0, 0, 0.26);
@@ -2452,7 +2190,7 @@ body.room-race .nametag-hp {
     cursor: pointer;
     touch-action: manipulation;
     -webkit-tap-highlight-color: transparent;
-    transition: background 0.18s ease, border-color 0.18s ease, transform 0.12s ease;
+    transition: opacity 0.5s, background 0.18s ease, border-color 0.18s ease, transform 0.12s ease;
 }
 
 #room-chip:hover,
@@ -2603,51 +2341,163 @@ body.room-race .nametag-hp {
 }
 
 @media (max-width: 768px), (pointer: coarse) {
+    /* The chips stand left of the instrument, which has the corner */
     #player-list {
+        right: calc(var(--hud-right) + var(--gauge) + 6px);
         flex-direction: row-reverse;
         align-items: flex-start;
+        gap: 6px;
+    }
+
+    #scoreboard-toggle {
+        width: 78px;
+        min-height: var(--hud-row);
+        padding: 0.3rem 0.5rem;
         gap: 0.4rem;
+        border-radius: 14px;
+    }
+
+    .rank-chip-icon {
+        width: 30px;
+        height: 24px;
+    }
+
+    #player-rank {
+        font-size: 1.1rem;
     }
 
     #room-chip {
         width: auto;
-        min-width: 72px;
-        min-height: 48px;
-        padding: 0.3rem 0.55rem;
-        border-radius: 16px;
+        min-width: 68px;
+        min-height: var(--hud-row);
+        padding: 0.3rem 0.5rem;
+        border-radius: 14px;
     }
 
     #room-chip-mode {
         font-size: 0.72rem;
+        letter-spacing: 0.08em;
     }
 
     #room-chip-index {
         font-size: 0.52rem;
     }
 
+    /* Opened they take the right edge, over the buttons */
+    #scoreboard-panel,
     #room-panel {
-        width: min(240px, calc(100vw - 1.3rem));
-        max-height: calc(100vh - 5rem);
+        position: fixed;
+        top: calc(var(--hud-top) + var(--hud-row) + 8px);
+        right: var(--hud-right);
+        max-height: calc(100dvh - var(--hud-top) - var(--hud-row) - 18px);
         overflow: auto;
     }
 
+    #scoreboard-panel {
+        width: min(250px, calc(100vw - 1.3rem));
+    }
+
+    #room-panel {
+        width: min(240px, calc(100vw - 1.3rem));
+    }
+
+    /* The buttons lie in front of the overlay with the panels (the stick
+       too, where the panel reaches it) */
+    body:has(#room-panel:not([hidden])) .control-btn,
+    body:has(#scoreboard-panel:not([hidden])) .control-btn {
+        visibility: hidden;
+    }
 }
 
-/* Phones upright: the boost meter sits top centre, so the room chip goes
-   below the rank chip, and the killfeed below the score pill */
 @media (max-width: 600px) and (orientation: portrait) {
-    #player-list {
-        flex-direction: column;
-        align-items: flex-end;
+    #scoreboard-toggle {
+        width: 68px;
+    }
+
+    body:has(#room-panel:not([hidden])) .joystick-zone,
+    body:has(#scoreboard-panel:not([hidden])) .joystick-zone {
+        visibility: hidden;
+    }
+}
+
+/* 320 to 374 px: the chips share what radar and instrument leave */
+@media (max-width: 374px) and (orientation: portrait) {
+    #scoreboard-toggle {
+        width: 44px;
+        padding-inline: 0.2rem;
+    }
+
+    .rank-chip-icon {
+        display: none;
     }
 
     #room-chip {
-        min-width: 68px;
-        min-height: 44px;
+        min-width: 50px;
+        padding-inline: 0.25rem;
     }
 
-    #killfeed {
-        top: max(10.8rem, calc(env(safe-area-inset-top, 0px) + 10rem));
+    #room-chip-mode {
+        font-size: 0.66rem;
+        letter-spacing: 0.04em;
+    }
+}
+
+@media (orientation: landscape) and (max-height: 520px) and (pointer: coarse), (orientation: landscape) and (max-height: 520px) and (max-width: 768px) {
+    #scoreboard-toggle {
+        width: 64px;
+        gap: 0.25rem;
+    }
+
+    .rank-chip-icon {
+        width: 24px;
+        height: 20px;
+    }
+}
+
+/* Under way (ui/hudFocus.ts) the chips and the seldom used buttons step
+   back; they still take a touch. The key hints stay for a first quarter of a
+   minute of driving, long enough to read them, and return at a standstill */
+.controls-hint {
+    transition: opacity 0.4s;
+}
+
+.control-btn.action.camera,
+.control-btn.action.reset,
+.control-btn.drive.autogas {
+    transition: opacity 0.5s, background 0.1s ease, border-color 0.1s ease;
+}
+
+body.hud-rolling #room-chip:not([aria-expanded="true"]):not(:focus-visible),
+body.hud-rolling #codex-chip:not(:focus-visible) {
+    opacity: 0.36;
+}
+
+body.hud-rolling .control-btn.action.camera:not(.active),
+body.hud-rolling .control-btn.action.reset:enabled:not(.active),
+body.hud-rolling .control-btn.drive.autogas:not(.active) {
+    opacity: 0.66;
+}
+
+body.hud-rolling .controls-hint {
+    opacity: 0;
+    transition: opacity 1.2s 15s;
+}
+
+/* On a phone the pill and the powerups are enough in the Party */
+@media (max-width: 768px), (pointer: coarse) {
+    #scoreboard-toggle {
+        transition: opacity 0.5s, background 0.18s ease, border-color 0.18s ease, transform 0.12s ease;
+    }
+
+    body.hud-rolling #scoreboard-toggle:not([aria-expanded="true"]):not(:focus-visible) {
+        opacity: 0.45;
+    }
+}
+
+@media (hover: hover) {
+    body.hud-rolling #room-chip:hover,
+    body.hud-rolling #codex-chip:hover {
+        opacity: 1 !important;
     }
 }
 
@@ -2866,7 +2716,7 @@ body:not(.room-race) .race-only,
    (the 20 ticks before green) is the window of the perfect start */
 #race-countdown {
     position: fixed;
-    top: calc(max(1.25rem, env(safe-area-inset-top, 0px)) + 5.2rem);
+    top: var(--message-top);
     left: 50%;
     transform: translateX(-50%);
     display: flex;
@@ -2953,14 +2803,10 @@ body:not(.room-race) .race-only,
     visibility: hidden;
 }
 
-/* The boost bar is empty on the grid; the countdown takes its place */
-body.race-counting #drive-meter {
-    visibility: hidden;
-}
-
+/* In the place of the countdown, below it while the GO is still up */
 #race-banner {
     position: fixed;
-    top: 27%;
+    top: var(--message-top);
     left: 50%;
     transform: translateX(-50%);
     max-width: calc(100vw - 2rem);
@@ -2975,6 +2821,10 @@ body.race-counting #drive-meter {
     white-space: nowrap;
     z-index: 110;
     pointer-events: none;
+}
+
+#race-countdown:not([hidden]) ~ #race-banner {
+    top: calc(var(--message-top) + 118px);
 }
 
 #race-banner[data-kind="good"] {
@@ -3040,19 +2890,6 @@ body.race-spectating #drive-meter,
 body.room-race.race-lobby-open #mobile-controls,
 body.room-race.race-results-open #mobile-controls {
     display: none !important;
-}
-
-/* Brake of the race layout, in the shooting button's place */
-.control-btn.action.brake {
-    font-family: var(--font-display);
-    font-size: 0.95rem;
-    letter-spacing: 1px;
-    background: linear-gradient(145deg, rgba(88, 96, 104, 0.95), rgba(40, 44, 50, 0.93));
-    border: 3px solid rgba(255, 248, 231, 0.8);
-}
-
-.control-btn.action.brake.active {
-    background: linear-gradient(145deg, rgba(255, 102, 96, 0.96), rgba(200, 45, 40, 0.94));
 }
 
 /* Nametags */
@@ -3385,15 +3222,24 @@ body.room-race.race-results-open #mobile-controls {
         height: 18px;
     }
 
+    /* Slim: the lights stand over the road the start looks down */
     #race-countdown {
-        top: calc(max(0.65rem, env(safe-area-inset-top, 0px)) + 3.6rem);
-        padding: 0.45rem 0.8rem 0.55rem;
-        gap: 0.25rem;
+        flex-direction: row;
+        gap: 0.5rem;
+        padding: 0.3rem 0.7rem;
+    }
+
+    #race-countdown.go .race-launch {
+        display: none;
+    }
+
+    .race-lights {
+        gap: 0.35rem;
     }
 
     .race-lights span {
-        width: 24px;
-        height: 24px;
+        width: 22px;
+        height: 22px;
     }
 
     #race-count-label {
@@ -3401,12 +3247,16 @@ body.room-race.race-results-open #mobile-controls {
     }
 
     .race-launch {
-        width: 110px;
+        width: 76px;
     }
 
     #race-banner {
         font-size: 1.05rem;
         padding: 0.35rem 1rem;
+    }
+
+    #race-countdown:not([hidden]) ~ #race-banner {
+        top: calc(var(--message-top) + 44px);
     }
 
     #race-spectate {
@@ -3422,10 +3272,10 @@ body.room-race.race-results-open #mobile-controls {
 
     /* Below the top row (map, race pill, room chip), full width */
     .race-sheet {
-        top: calc(max(0.65rem, env(safe-area-inset-top, 0px)) + 3.7rem);
+        top: calc(var(--hud-top) + var(--hud-row) + 8px);
         bottom: max(0.65rem, env(safe-area-inset-bottom, 0px));
-        left: max(0.65rem, env(safe-area-inset-left, 0px));
-        right: max(0.65rem, env(safe-area-inset-right, 0px));
+        left: var(--hud-left);
+        right: var(--hud-right);
         width: auto;
         max-height: none;
         transform: none;
@@ -3438,12 +3288,11 @@ body.room-race.race-results-open #mobile-controls {
     }
 }
 
-/* Upright phones from 375 px: the pill sits between the minimap and the
-   room chip (about 190 px), so everything in it gets smaller */
-@media (min-width: 375px) and (max-width: 600px) and (orientation: portrait) {
+/* The narrow pills: phones sideways and below 375 px */
+@media (max-width: 374px) and (orientation: portrait), (orientation: landscape) and (max-height: 520px) and (pointer: coarse), (orientation: landscape) and (max-height: 520px) and (max-width: 768px) {
     #race-hud {
         gap: 0.35rem;
-        padding-inline: 0.5rem;
+        padding-inline: 0.6rem;
     }
 
     #race-pos {
@@ -3462,18 +3311,6 @@ body.room-race.race-results-open #mobile-controls {
 
     #race-next {
         min-width: 2rem;
-    }
-}
-
-/* Upright phones below 375 px: the pill sits under the minimap, the
-   countdown under the pill */
-@media (max-width: 374px) and (orientation: portrait) {
-    #race-countdown {
-        top: calc(max(7.4rem, env(safe-area-inset-top, 0px) + 6.75rem) + 3.5rem);
-    }
-
-    #race-banner {
-        top: 17.5rem;
     }
 }
 
@@ -3499,7 +3336,7 @@ body.room-race.race-results-open #mobile-controls {
     font: 600 13px/1 var(--ui-font-display);
     letter-spacing: 0.1em;
     font-variant-numeric: tabular-nums;
-    transition: border-color 0.18s var(--ui-ease), background 0.18s var(--ui-ease);
+    transition: opacity 0.5s, border-color 0.18s var(--ui-ease), background 0.18s var(--ui-ease);
 }
 
 #codex-chip[hidden] {
@@ -3610,15 +3447,15 @@ body.room-race.race-results-open #mobile-controls {
 /* Celebratory discovery unlock toast banner */
 #discovery-toast {
     position: fixed;
-    top: max(5.4rem, calc(env(safe-area-inset-top, 0px) + 4.8rem));
-    left: 50%;
-    transform: translate(-50%, -14px);
+    top: var(--under-radar);
+    left: var(--hud-left);
+    transform: translateX(-14px);
     opacity: 0;
     display: flex;
     align-items: center;
     gap: 12px;
-    width: min(440px, calc(100vw - 2rem));
-    padding: 11px 16px;
+    width: var(--under-width);
+    padding: 9px 13px 9px 10px;
     border-radius: 14px;
     background: linear-gradient(135deg, rgba(22, 26, 32, 0.94), rgba(34, 28, 22, 0.92));
     border: 1px solid rgba(224, 168, 74, 0.72);
@@ -3638,7 +3475,7 @@ body.room-race.race-results-open #mobile-controls {
 
 #discovery-toast.visible {
     opacity: 1;
-    transform: translate(-50%, 0);
+    transform: none;
 }
 
 .discovery-toast-icon {
@@ -3685,6 +3522,11 @@ body.room-race.race-results-open #mobile-controls {
     color: var(--ui-paper-2);
 }
 
+/* In the Party the powerups have its place: they make room */
+#ui-overlay:has(#discovery-toast.visible) #powerup-panel {
+    top: calc(var(--under-radar) + 84px);
+}
+
 .discovery-toast-count {
     flex: 0 0 auto;
     padding: 4px 9px;
@@ -3694,6 +3536,47 @@ body.room-race.race-results-open #mobile-controls {
     color: var(--ui-amber);
     font: 600 12px/1 var(--ui-font-display);
     font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 768px), (pointer: coarse) {
+    .discovery-toast-body {
+        font-size: 11px;
+    }
+}
+
+@media (max-width: 374px) and (orientation: portrait) {
+    .discovery-toast-body {
+        display: none;
+    }
+}
+
+/* Phones sideways: the name of the place is enough, the text is in the codex */
+@media (orientation: landscape) and (max-height: 520px) and (pointer: coarse), (orientation: landscape) and (max-height: 520px) and (max-width: 768px) {
+    #discovery-toast {
+        gap: 8px;
+        padding: 5px 9px;
+        border-radius: 12px;
+    }
+
+    .discovery-toast-icon {
+        display: none;
+    }
+
+    .discovery-toast-title {
+        font-size: 14px;
+    }
+
+    .discovery-toast-body {
+        display: none;
+    }
+
+    .discovery-toast-count {
+        padding: 3px 7px;
+    }
+
+    #ui-overlay:has(#discovery-toast.visible) #powerup-panel {
+        visibility: hidden;
+    }
 }
 
 /* Discovery Codex Modal: header, progress bar, and filter tabs stay pinned while .codex-body scrolls */
@@ -3902,22 +3785,23 @@ body.room-race.race-results-open #mobile-controls {
     color: var(--ui-paper-2);
 }
 
-/* Short landscape phones: a slim countdown, the sheets in two columns */
-@media (max-height: 480px) and (orientation: landscape) {
-    #race-countdown {
-        top: calc(max(0.65rem, env(safe-area-inset-top, 0px)) + 3.4rem);
-        flex-direction: row;
-        padding: 0.3rem 0.7rem;
+/* Phones sideways: no height for both */
+@media (orientation: landscape) and (max-height: 520px) and (pointer: coarse), (orientation: landscape) and (max-height: 520px) and (max-width: 768px) {
+    #race-countdown.go:has(~ #race-banner:not([hidden])) {
+        visibility: hidden;
     }
 
+    #race-countdown.go ~ #race-banner {
+        top: var(--message-top);
+    }
+}
+
+/* Short landscape phones: the sheets in two columns */
+@media (max-height: 480px) and (orientation: landscape) {
     #race-go {
         width: 96px;
         height: 96px;
         font-size: 0.8rem;
-    }
-
-    #race-banner {
-        top: 36%;
     }
 
     .race-sheet-body {

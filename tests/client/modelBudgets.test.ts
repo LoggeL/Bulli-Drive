@@ -86,6 +86,21 @@ function ktx2Header(file: string) {
     };
 }
 
+// Width, height and whether the pixels are stored lossless (VP8L) of a WebP
+// file (RIFF container; the size sits in the first chunk of every variant)
+function webpHeader(file: string) {
+    const data = fs.readFileSync(file);
+    expect(data.toString('latin1', 0, 4) + data.toString('latin1', 8, 12)).toBe('RIFFWEBP');
+    const chunk = data.toString('latin1', 12, 16);
+    if (chunk === 'VP8L') {
+        const bits = data.readUInt32LE(21);
+        return { width: (bits & 0x3fff) + 1, height: ((bits >>> 14) & 0x3fff) + 1, bytes: data.length };
+    }
+    if (chunk === 'VP8X') return { width: data.readUIntLE(24, 3) + 1, height: data.readUIntLE(27, 3) + 1, bytes: data.length };
+    expect(chunk).toBe('VP8 ');
+    return { width: data.readUInt16LE(26) & 0x3fff, height: data.readUInt16LE(28) & 0x3fff, bytes: data.length };
+}
+
 describe('car models (public/models)', () => {
     const ids = Object.keys(manifest.models);
 
@@ -186,20 +201,25 @@ describe('textures (public/textures)', () => {
         file: string; kind: string; width: number; height: number; bytes: number; hash: string; encoding: string;
     }][];
 
-    it('has a KTX2 file for every manifest entry and no strays', () => {
+    // The PBR and image textures are KTX2 (build.mjs), the pictures drawn by
+    // tools/textures/landscape.py WebP
+    const ktx2 = entries.filter(([, e]) => e.encoding !== 'webp');
+    const drawn = entries.filter(([, e]) => e.encoding === 'webp');
+
+    it('has a file for every manifest entry and no strays', () => {
         // Subdirectories owned by public/textures/manifest.json (biomes/ and billboards/ have their own manifests below)
         const ownDirs = new Set(entries.map(([, e]) => e.file.split('/')[0]));
         const onDisk: string[] = [];
         for (const dir of fs.readdirSync(TEXTURES_DIR, { withFileTypes: true })) {
             if (!dir.isDirectory() || !ownDirs.has(dir.name)) continue;
             for (const f of fs.readdirSync(path.join(TEXTURES_DIR, dir.name))) {
-                if (f.endsWith('.ktx2')) onDisk.push(`${dir.name}/${f}`);
+                if (/\.(ktx2|webp)$/.test(f)) onDisk.push(`${dir.name}/${f}`);
             }
         }
         expect(onDisk.sort()).toEqual(entries.map(([, e]) => e.file).sort());
     });
 
-    for (const [key, entry] of entries) {
+    for (const [key, entry] of ktx2) {
         it(`${key}: Basis KTX2 with mipmaps, ${entry.width}x${entry.height}`, () => {
             const header = ktx2Header(path.join(TEXTURES_DIR, entry.file));
             expect(header.vkFormat).toBe(0);                       // Basis Universal (transcoded)
@@ -211,6 +231,19 @@ describe('textures (public/textures)', () => {
             expect(header.supercompression).toBe(entry.encoding === 'etc1s' ? 1 : 2);
             if (entry.kind === 'normal') expect(entry.encoding).toBe('uastc');
             expect(Math.max(entry.width, entry.height)).toBeLessThanOrEqual(1024);
+        });
+    }
+
+    for (const [key, entry] of drawn) {
+        it(`${key}: WebP of ${entry.width}x${entry.height} as the manifest says`, () => {
+            const file = path.join(TEXTURES_DIR, entry.file);
+            expect(webpHeader(file)).toEqual({ width: entry.width, height: entry.height, bytes: entry.bytes });
+            // The URL carries the hash and is cached for a year
+            expect(sha256(fs.readFileSync(file)).slice(0, 16)).toBe(entry.hash);
+            // Powers of two (they tile and are mipmapped by hand), masks and
+            // normals, never colours
+            for (const side of [entry.width, entry.height]) expect([256, 512, 1024]).toContain(side);
+            expect(entry.kind).toBe('data');
         });
     }
 

@@ -87,6 +87,18 @@ describe('TickScheduler', () => {
         scheduler.stop();
     });
 
+    it('counts the ticks that took longer than their time, also when none is dropped', () => {
+        const clock = new FakeClock();
+        const lengths = [1, 16, 17, 2, 150, 1];
+        let count = 0;
+        const scheduler = new TickScheduler(() => { clock.time += lengths[count++] ?? 0; }, clock);
+        scheduler.start();
+        clock.runUntil(1000);
+        scheduler.stop();
+        expect(scheduler.metrics.slowTicks).toBe(2);
+        expect(scheduler.metrics.overruns).toBe(0);
+    });
+
     it('skips the ticks of a hang over 250 ms instead of catching up', () => {
         const clock = new FakeClock();
         let count = 0;

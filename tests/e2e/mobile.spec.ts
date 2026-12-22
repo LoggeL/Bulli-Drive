@@ -2,11 +2,14 @@ import type { CDPSession, Page } from '@playwright/test';
 import {
     test, expect, FLOW_DRAW_FPS, openGame, joinFromSplash, snapshot, netState, distance, placeOnClearRunway, v2
 } from './fixtures.js';
+import { BTN_BOOST, BTN_HANDBRAKE } from '../../src/shared/sim/constants.js';
 
 // Runs in the "mobile" project: iPhone 13 with touch. The critical path on
 // a phone: the splash screen with the touch controls and thumb-sized mode
-// options, Free Roam from the splash, real touch events on the stick and
-// the buttons (docs/phase-1a-design.md, 11.2), a bump taken at speed (the
+// options, the same menu held sideways without scrolling, Free Roam from the
+// splash, real touch events on the stick and the buttons
+// (docs/phase-1a-design.md, 11.2), steering, DRIFT and BOOST with three
+// fingers at once, a bump taken at speed (the
 // car leaves the ground and lands, 26), the RESET button held, the room
 // chip back to the Party, a short drop that resumes the same player, and a
 // lost connection that comes back as a new player after the grace time,
@@ -16,18 +19,17 @@ import {
 // auto-gas) are tested on InputManager in tests/client/input.test.ts, the
 // DOM wiring on the real markup (DRIFT, BOOST and RESET bits, a second
 // finger, the stick's Y axis) in tests/client/mobileControls.test.ts, the
-// flight itself in the sim (tests/shared/sim/ground.test.ts).
+// flight itself in the sim (tests/shared/sim/rigidBody.test.ts).
 
 type Box = { x: number; y: number; width: number; height: number };
 
 // The edge of a raised stretch of road on Bulli Bay, east-bound: the road
-// climbs 0.8 m within 4 m at x -564. Measured in the sim with GRAVITY 15
-// (all five classes, full throttle from 30 m west at 38 m/s): 73-85 ticks
-// in the air, 3.2-3.6 m over the ground, landing at 10-11 m/s on the sand
-// beyond the crossing (x -508 .. -513), clear for a second after it; about
-// 125 m further on (x -383, some 3 s after the landing) the line ends at an
-// obstacle, so a check later than that needs another stretch
-// (docs/phase-1a-design.md 26.8 and 27)
+// climbs 0.8 m within 4 m at x -564. Measured in sim v3 (all five classes,
+// full throttle from 30 m west at 38 m/s, which the edge takes down to
+// 30-33): 114-124 ticks in the air, 5.5-6.3 m over the ground, landing at
+// 10 m/s on the sand beyond the crossing (x -502 .. -495), straight on at
+// 26-29 m/s for a second after it; at x -383 the line ends at an obstacle,
+// so a check much later than that needs another stretch
 const BUMP = { x: -596, z: 300, yaw: Math.PI / 2, speed: 38 };
 
 const overlaps = (a: Box, b: Box) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
@@ -62,6 +64,13 @@ const PHONES = [
     { name: 'iPhone SE landscape', width: 568, height: 320 }
 ];
 
+// The menu held sideways, down to Chrome on Android with its bars
+const SIDEWAYS = [
+    { name: 'iPhone 13 landscape', width: 750, height: 342 },
+    { name: 'iPhone SE landscape', width: 568, height: 320 },
+    { name: 'Android landscape', width: 780, height: 290 }
+];
+
 test('touch on a phone: splash, Free Roam, stick and buttons, room chip and a lost connection', async ({ openPlayer }) => {
     const player = await openPlayer('phone');
     const { page } = player;
@@ -76,6 +85,26 @@ test('touch on a phone: splash, Free Roam, stick and buttons, room chip and a lo
         const box = (await page.locator(`.mode-option[data-room="${kind}"]`).boundingBox())!;
         expect(box.height, kind).toBeGreaterThanOrEqual(44);
     }
+
+    // ---- The phone turned: every mode and DRIVE in view, nothing to scroll ----
+    const upright = page.viewportSize()!;
+    const hidden: string[] = [];
+    for (const viewport of SIDEWAYS) {
+        await page.setViewportSize({ width: viewport.width, height: viewport.height });
+        for (const selector of ['.mode-option[data-room="party"]', '.mode-option[data-room="freeroam"]', '.mode-option[data-room="race"]', '#start-btn']) {
+            // Its corners and its middle belong to it, not to something in front
+            const seen = await page.locator(selector).evaluate(element => {
+                const box = element.getBoundingClientRect();
+                return [[0.5, 0.5], [0.15, 0.2], [0.85, 0.2], [0.15, 0.8], [0.85, 0.8]].every(([x, y]) =>
+                    element.contains(document.elementFromPoint(box.left + box.width * x, box.top + box.height * y)));
+            });
+            if (!seen) hidden.push(`${viewport.name}: ${selector}`);
+        }
+        const scroll = await page.locator('.menu-panel').evaluate(panel => panel.scrollHeight - panel.clientHeight);
+        if (scroll > 0) hidden.push(`${viewport.name}: ${scroll} px to scroll`);
+    }
+    expect(hidden).toEqual([]);
+    await page.setViewportSize(upright);
 
     // ---- Free Roam from the splash screen: no shooting, no score ----
     await joinFromSplash(player, 'E2E Phone', 'freeroam');
@@ -111,6 +140,26 @@ test('touch on a phone: splash, Free Roam, stick and buttons, room chip and a lo
     await expect.poll(async () => (await v2(page)).input.steer).toBeGreaterThan(40);
     await expect.poll(async () => (await v2(page)).yaw).toBeGreaterThan(beforeTurn.yaw + 0.05);
     await touch(cdp, 'touchEnd', []);
+
+    // Three fingers: the left thumb steers, the right one holds DRIFT and
+    // rolls on to BOOST; each input stays as long as its finger
+    const drift = await center(page, '#btn-drift'), boost = await center(page, '#btn-boost');
+    const left = { x: stick.x - 48, y: stick.y, id: 1 };
+    const pedals = async () => {
+        const { steer, buttons } = (await v2(page)).input;
+        return { left: steer > 40, buttons };
+    };
+    await touch(cdp, 'touchStart', [{ ...stick, id: 1 }]);
+    await touch(cdp, 'touchMove', [left]);
+    await touch(cdp, 'touchStart', [left, { ...drift, id: 2 }]);
+    await expect.poll(pedals).toEqual({ left: true, buttons: BTN_HANDBRAKE });
+    await touch(cdp, 'touchStart', [left, { ...drift, id: 2 }, { ...boost, id: 3 }]);
+    await expect.poll(pedals).toEqual({ left: true, buttons: BTN_HANDBRAKE | BTN_BOOST });
+    // (touchEnd lists the fingers that lift)
+    await touch(cdp, 'touchEnd', [{ ...drift, id: 2 }]);
+    await expect.poll(pedals).toEqual({ left: true, buttons: BTN_BOOST });
+    await touch(cdp, 'touchEnd', [left, { ...boost, id: 3 }]);
+    await expect.poll(pedals).toEqual({ left: false, buttons: 0 });
 
     // ---- A bump at speed: off the ground, and down again cleanly ----
     // The server puts the car 30 m before the edge at 38 m/s; auto-gas

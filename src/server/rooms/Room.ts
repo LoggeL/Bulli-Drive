@@ -13,7 +13,7 @@ import type {
     ServerMessage
 } from '../../shared/protocol.js';
 import {
-    CAR_GHOST, CAR_IDLE, CAR_LAGGY, CAR_MEGA, CAR_SHIELD, CAR_TURBO,
+    CAR_GHOST, CAR_IDLE, CAR_LAGGY, CAR_MEGA, CAR_SHIELD, CAR_TRAFFIC, CAR_TURBO,
     COMPACT_BYTES, INPUT_FROZEN, INPUT_HIDDEN, SELF_BLOCK_BYTES, SNAPSHOT_HEADER_BYTES,
     modsToBits, stateFlags, writeCompactCar, writeSelfBlock, writeSnapshotHeader,
     type InputPacket
@@ -23,10 +23,11 @@ import {
     IDLE_KICK_MS, INPUT_REPEAT_TICKS, LAGGY_MISS_RATE, LAGGY_RECOVER_TICKS, LAGGY_RTT_MS,
     LAGGY_WINDOW_TICKS, SNAPSHOT_EVERY, TICK_MS
 } from '../../shared/net/constants.js';
+import { matchWheels } from '../../shared/sim/drivetrain.js';
 import { applyContactGhostFloor, copyInput, stopInput } from '../../shared/sim/inputs.js';
-import { createVehicleInput, type CarClassId, type SimCar, type VehicleInput } from '../../shared/sim/types.js';
+import { createVehicleInput, ROAD_UNKNOWN, type CarClassId, type SimCar, type VehicleInput } from '../../shared/sim/types.js';
 import { createSimCar, placeVehicle, spawnVehicle } from '../../shared/sim/vehicle.js';
-import { createVehicleParams, isCarClassId } from '../../shared/sim/vehicleClasses.js';
+import { createVehicleParams, hullReach, isCarClassId } from '../../shared/sim/vehicleClasses.js';
 import { stepWorld } from '../../shared/sim/world.js';
 import type { SimWorld } from '../../shared/world/colliders.js';
 import type { MapData, SpawnSlot } from '../../shared/map/mapData.js';
@@ -55,6 +56,8 @@ export const SLOT_REUSE_DELAY_MS = 5000;
  * input of its car for tick T instead of the input buffer.
  */
 export interface BotController {
+    // A car of the open world's traffic (docs/sim-v3-design.md, 5)
+    traffic?: true;
     drive(member: RoomMember, car: SimCar, tick: number, out: VehicleInput): void;
 }
 
@@ -105,6 +108,7 @@ export interface RoomMember {
     shownCar: CarClassId;
     shownProfile: ProfileId;
     shownColor: number;
+    shownSurfboard: boolean;
     // Tick the car last spawned or respawned, -1 = never
     spawnTick: number;
 }
@@ -126,7 +130,9 @@ const DEBUG_PLACE_MAX_SPEED = 60;
 // Room-wide options (server/index.ts sets them from the environment)
 export const roomOptions = {
     // debugPlace is accepted only in the e2e server (E2E=1)
-    allowDebugPlace: false
+    allowDebugPlace: false,
+    // Traffic cars of a Free Roam room (config.ts TRAFFIC_CARS), 0 = none
+    trafficCars: 0
 };
 
 function carClass(session: Session): CarClassId {
@@ -234,6 +240,7 @@ export abstract class Room {
             shownCar: carClass(session),
             shownProfile: session.profile,
             shownColor: session.color,
+            shownSurfboard: session.surfboard,
             spawnTick: -1
         };
         // Inputs for ticks the room already ran are late
@@ -300,7 +307,9 @@ export abstract class Room {
             carType: carClass(session),
             profile: session.profile,
             ready: member.ready,
-            ...(member.bot ? { bot: true } : {})
+            ...(member.bot ? { bot: true } : {}),
+            ...(member.bot?.traffic ? { traffic: true } : {}),
+            ...(session.surfboard ? { surfboard: true } : {})
         };
     }
 
@@ -321,7 +330,12 @@ export abstract class Room {
     }
 
     resumeState(member: RoomMember): ResumeState {
-        return { alive: !!member.car && member.alive, spawnTick: member.spawnTick, powerups: this.powerupWindows(member) };
+        return {
+            alive: !!member.car && member.alive,
+            road: member.car?.lastRoad ?? ROAD_UNKNOWN,
+            spawnTick: member.spawnTick,
+            powerups: this.powerupWindows(member)
+        };
     }
 
     roomStateFor(member: RoomMember, resume = false): ServerMessage {
@@ -406,13 +420,14 @@ export abstract class Room {
         for (const m of this.sorted) {
             if (!m.carPending || nowMs - m.carShownAtMs < CAR_CHANGE_INTERVAL_MS || !this.carChangeAllowed(m)) continue;
             m.carPending = false;
-            const carType = carClass(m.session), profile = m.session.profile, color = m.session.color;
+            const carType = carClass(m.session), { profile, color, surfboard } = m.session;
             const carChanged = carType !== m.shownCar || profile !== m.shownProfile;
-            const paintChanged = color !== m.shownColor;
-            if (!carChanged && !paintChanged) continue;
+            const paintChanged = color !== m.shownColor, boardChanged = surfboard !== m.shownSurfboard;
+            if (!carChanged && !paintChanged && !boardChanged) continue;
             m.shownCar = carType;
             m.shownProfile = profile;
             m.shownColor = color;
+            m.shownSurfboard = surfboard;
             m.carShownAtMs = nowMs;
             // Only another class or profile needs a new sim car
             if (carChanged) m.carDirty = true;
@@ -420,7 +435,8 @@ export abstract class Room {
                 this.broadcast({
                     type: 'playerUpdated', id: m.id,
                     ...(carChanged ? { carType, profile } : {}),
-                    ...(paintChanged ? { color } : {})
+                    ...(paintChanged ? { color } : {}),
+                    ...(boardChanged ? { surfboard } : {})
                 });
             }
         }
@@ -560,11 +576,11 @@ export abstract class Room {
 
     private overlapsOtherCar(m: RoomMember): boolean {
         const a = m.car!;
-        const ra = a.params.colliderOffset + a.params.colliderRadius;
+        const ra = hullReach(a.params);
         for (const other of this.sorted) {
             const b = other.car;
             if (other === m || !b || !other.alive) continue;
-            const reach = ra + b.params.colliderOffset + b.params.colliderRadius;
+            const reach = ra + hullReach(b.params);
             const dx = a.state.x - b.state.x, dz = a.state.z - b.state.z;
             if (dx * dx + dz * dz < reach * reach) return true;
         }
@@ -623,6 +639,7 @@ export abstract class Room {
                 placeVehicle(s, this.world, place.x, place.z, place.yaw);
                 s.vx = Math.sin(place.yaw) * place.speed;
                 s.vz = Math.cos(place.yaw) * place.speed;
+                matchWheels(s, m.car.params);
                 this.onPlaced(m, T);
             }
         }
@@ -634,20 +651,22 @@ export abstract class Room {
      */
     protected spawnCar(m: RoomMember, pose: SpawnPose, T: number, grid?: number): void {
         m.carDirty = false;
-        const carType = carClass(m.session), profile = m.session.profile, color = m.session.color;
+        const carType = carClass(m.session), { profile, color, surfboard } = m.session;
         m.carPending = false;
         const carChanged = carType !== m.shownCar || profile !== m.shownProfile;
-        const paintChanged = color !== m.shownColor;
-        if (carChanged || paintChanged) {
+        const paintChanged = color !== m.shownColor, boardChanged = surfboard !== m.shownSurfboard;
+        if (carChanged || paintChanged || boardChanged) {
             // The others learn the class and paint before the car shows up in it
             m.shownCar = carType;
             m.shownProfile = profile;
             m.shownColor = color;
+            m.shownSurfboard = surfboard;
             if (m.ready) {
                 this.broadcast({
                     type: 'playerUpdated', id: m.id,
                     ...(carChanged ? { carType, profile } : {}),
-                    ...(paintChanged ? { color } : {})
+                    ...(paintChanged ? { color } : {}),
+                    ...(boardChanged ? { surfboard } : {})
                 });
             }
         }
@@ -741,7 +760,8 @@ export abstract class Room {
         return stateFlags(car.state)
             | (mods.turbo ? CAR_TURBO : 0) | (mods.mega ? CAR_MEGA : 0)
             | (mods.ghost ? CAR_GHOST : 0) | (mods.shield ? CAR_SHIELD : 0)
-            | (m.idle ? CAR_IDLE : 0) | (m.laggy ? CAR_LAGGY : 0);
+            | (m.idle ? CAR_IDLE : 0) | (m.laggy ? CAR_LAGGY : 0)
+            | (m.bot?.traffic ? CAR_TRAFFIC : 0);
     }
 
     private sendSnapshots(T: number): void {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isPaintId, paintByHex, paintById, PAINT_IDS, PAINTS, randomPaint } from '../../src/shared/paints.js';
+import { isPaintId, paintByHex, paintById, PAINT_IDS, PAINTS, randomPaint, UNLOCK_PAINT_IDS, UNLOCK_PAINTS } from '../../src/shared/paints.js';
 
 // The car paints of the menu (docs/ui.md 5): the palette the server hands
 // out and validates. Expected values are the table in docs/ui.md 5.
@@ -30,6 +30,14 @@ describe('the paint palette', () => {
         expect(paintByHex(0xC8612A)?.id).toBe('orange');
         // One step off is no palette paint (an old random colour)
         expect(paintByHex(0xC8612B)).toBeNull();
+    });
+
+    it('knows the paints of the driver level beside them, none twice', () => {
+        expect(UNLOCK_PAINTS.map(paint => paint.id)).toEqual([...UNLOCK_PAINT_IDS]);
+        expect(isPaintId('niagara')).toBe(true);
+        expect(paintById('niagara').name).toBe('Niagara Blue');
+        const all = [...PAINTS, ...UNLOCK_PAINTS];
+        expect(new Set(all.map(paint => paint.hex)).size).toBe(14);
     });
 
     it('draws every paint over the random range, never past the last one', () => {

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { ChunkedInstances, chunkOf, ChunkView, CHUNKS } from '../../src/client/world/chunkedInstances.js';
+import { ChunkedInstances, chunkOf, ChunkView, CHUNKS, SHADOW_REACH } from '../../src/client/world/chunkedInstances.js';
 
 // Instanced props culled per 250 m chunk (src/client/world/chunkedInstances.ts,
 // docs/phase-3-design.md 9)
@@ -58,6 +58,28 @@ describe('chunked instances', () => {
         expect(instances.mesh.count).toBe(4);
     });
 
+    it('draw only the instances near the camera into the shadow map, all of them into the picture', () => {
+        // In an order that has far ones before near ones, in several chunks
+        const spots: [number, number][] = [[-240, 10], [240, 10], [-20, -30], [5, 200], [SHADOW_REACH - 1, 0], [0, SHADOW_REACH + 1], [30, 30]];
+        const instances = new ChunkedInstances(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial(), spots.map(([x, z]) => at(x, z)), 300, 'test');
+        const view = new ChunkView(-20, 200);
+        view.inFrustum.fill(1);
+        view.distance.fill(0);
+        instances.update(view, 'all', 0, 0);
+        const drawn = () => Array.from({ length: instances.mesh.count }, (_, i) => {
+            const m = new THREE.Matrix4();
+            instances.mesh.getMatrixAt(i, m);
+            return [m.elements[12], m.elements[14]].join();
+        }).sort();
+        const { mesh } = instances;
+        // three.js calls these round the shadow pass of a mesh
+        const shadow = () => (mesh.onBeforeShadow as unknown as () => void)(), after = () => (mesh.onAfterShadow as unknown as () => void)();
+        shadow();
+        expect(drawn()).toEqual([[-20, -30], [30, 30], [SHADOW_REACH - 1, 0]].map(p => p.join()).sort());
+        after();
+        expect(drawn()).toEqual(spots.map(p => p.join()).sort());
+    });
+
     it('leave out the instances nearer than `from` (the far model of a near and far pair)', () => {
         // Distances from (0, 0): 14.1, 28.3, 300 m
         const specs = [at(10, 10), at(20, 20), at(300, 0)];
@@ -73,5 +95,73 @@ describe('chunked instances', () => {
         far.from = 0;
         far.update(view, 'all', 0, 0);
         expect(far.mesh.count).toBe(3);
+    });
+});
+
+describe('instances that break off', () => {
+    // The order of the specs is not that of the chunks
+    const specs = [[300, 10], [10, 10], [-600, 10], [20, 20]].map(([x, z], i) => ({ ...at(x, z), color: new THREE.Color(i, 0, 0) }));
+    const view = new ChunkView(-20, 200);
+    view.inFrustum.fill(1);
+    view.distance.fill(0);
+    const build = () => {
+        const instances = new ChunkedInstances(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial(), specs, 1000, 'test', 0, undefined, 3);
+        instances.update(view, 'all', 0, 0);
+        return instances;
+    };
+    // x of everything drawn, with the colour it is drawn in
+    const drawn = ({ mesh }: ChunkedInstances) => Array.from({ length: mesh.count }, (_, i) => `${mesh.instanceMatrix.array[i * 16 + 12]} ${mesh.instanceColor!.array[i * 3]}`).sort();
+    const move = (instances: ChunkedInstances, ...loose: [number, number][]) => {
+        instances.beginLoose();
+        for (const [part, x] of loose) instances.addLoose(part, new THREE.Matrix4().makeTranslation(x, 5, 0));
+        instances.endLoose();
+    };
+
+    it('are known by the place of their spec', () => {
+        const instances = build();
+        specs.forEach((spec, part) => expect(instances.matrixOf(part, new THREE.Matrix4())).toEqual(spec.matrix));
+    });
+
+    it('leave their place, and their pieces are drawn in their colour until they are back', () => {
+        const instances = build();
+        expect(drawn(instances)).toEqual(['-600 2', '10 1', '20 3', '300 0']);
+        instances.setAway(1, true);
+        move(instances, [1, 11], [1, 12]);
+        instances.update(view, 'all', 0, 0);
+        expect(drawn(instances)).toEqual(['-600 2', '11 1', '12 1', '20 3', '300 0']);
+        // Pieces fly on between two packings, the rest stays where it is
+        move(instances, [1, 13], [1, 14]);
+        expect(drawn(instances)).toEqual(['-600 2', '13 1', '14 1', '20 3', '300 0']);
+        move(instances);
+        instances.setAway(1, false);
+        instances.update(view, 'all', 0, 0);
+        expect(drawn(instances)).toEqual(['-600 2', '10 1', '20 3', '300 0']);
+    });
+
+    it('send only the flying pieces, once the rest is on the GPU', () => {
+        const instances = build();
+        const { mesh } = instances;
+        const { instanceMatrix } = mesh;
+        instances.setAway(0, true);
+        move(instances, [0, 301]);
+        instances.update(view, 'all', 0, 0);
+        // Packed anew and not drawn yet: all of it has to go
+        move(instances, [0, 302]);
+        expect(instanceMatrix.updateRanges).toEqual([]);
+        (mesh.onBeforeRender as unknown as () => void)();
+        const sent = instanceMatrix.version;
+        move(instances, [0, 303]);
+        expect(instanceMatrix.updateRanges).toEqual([{ start: 0, count: 16 }]);
+        expect(instanceMatrix.version).toBe(sent + 1);
+        // All of it again after the next packing
+        instances.update(view, 'other', 0, 0);
+        expect(instanceMatrix.updateRanges).toEqual([]);
+    });
+
+    it('have no more pieces than there is room for', () => {
+        const instances = build();
+        move(instances, [0, 1], [0, 2], [0, 3], [0, 4]);
+        instances.update(view, 'all', 0, 0);
+        expect(instances.mesh.count).toBe(4 + 3);
     });
 });

@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { loadTestMap } from './loadTestMap.js';
 import { PropBatch } from '../../src/client/world/furniture.js';
 import {
-    disposeMapFeatures, mapFeaturesGroup, RAMP_SKIRT_DEPTH, rampMesh, type LookedRamp
+    disposeMapFeatures, mapFeaturesGroup, RAMP_SKIRT_DEPTH, rampMesh, showMapRamps, type LookedRamp
 } from '../../src/client/race/TrackDressing.js';
 
 vi.mock('../../src/client/world/textures.js', async () => {
@@ -49,9 +49,12 @@ describe('TrackDressing mapFeaturesGroup cache keying & disposal', () => {
         expect(gBulli1.parent).toBeNull();
         expect(bulliDispose).toHaveBeenCalledTimes(1);
 
-        const alpenMesh = gAlpen.children[0] as THREE.Mesh;
-        expect(alpenMesh.isMesh).toBe(true);
-        const alpenBox = alpenMesh.geometry.boundingBox!;
+        // All of its meshes: a ramp a race can hide has its own
+        const alpenMeshes = gAlpen.children as THREE.Mesh[];
+        expect(alpenMeshes.every(m => m.isMesh)).toBe(true);
+        expect(alpenMeshes).toHaveLength(2);
+        const alpenDispose = alpenMeshes.map(m => vi.spyOn(m.geometry, 'dispose'));
+        const alpenBox = alpenMeshes.reduce((box, m) => box.union(m.geometry.boundingBox!), new THREE.Box3());
         // Every alpen-pass ramp lies inside alpenBox, and Bulli Bay ghost bounds differ completely
         for (const r of alpen.ramps) {
             expect(r.x).toBeGreaterThanOrEqual(alpenBox.min.x - r.width - r.length);
@@ -63,6 +66,7 @@ describe('TrackDressing mapFeaturesGroup cache keying & disposal', () => {
 
         // Switching through logge-forge and stunt-forge builds each map's distinct ramp geometry
         const gForge = mapFeaturesGroup(forge)!;
+        for (const dispose of alpenDispose) expect(dispose).toHaveBeenCalledTimes(1);
         expect(gForge.userData.mapKey).toBe(`${forge.mapId}:${forge.worldHash}`);
         expect((gForge.children[0] as THREE.Mesh).geometry.attributes.position.count).toBeGreaterThan(0);
 
@@ -72,6 +76,35 @@ describe('TrackDressing mapFeaturesGroup cache keying & disposal', () => {
 
         // Passing null disposes active mapFeatures and returns null
         expect(mapFeaturesGroup(null)).toBeNull();
+    }, 20_000);
+});
+
+describe('showMapRamps', () => {
+    it('hides the one ramp that stands against a race during that race only', () => {
+        // The Touge descent comes down the road the valley jump faces up
+        const alpen = loadTestMap('alpen-pass');
+        const jump = alpen.ramps.find(r => r.id === 'valley-jump')!;
+        const others = alpen.ramps.filter(r => r !== jump);
+        expect(others.length).toBeGreaterThan(0);
+        const group = mapFeaturesGroup(alpen)!;
+        // Is anything visible drawn within the ramp's footprint?
+        const drawn = (r: { x: number; z: number }) => group.children.some(child => {
+            const mesh = child as THREE.Mesh;
+            const pos = mesh.geometry.attributes.position;
+            if (!mesh.visible) return false;
+            for (let i = 0; i < pos.count; i++) if (Math.hypot(pos.getX(i) - r.x, pos.getZ(i) - r.z) < 8) return true;
+            return false;
+        });
+        expect(drawn(jump)).toBe(true);
+        showMapRamps('alpen-touge-descent');
+        expect(drawn(jump)).toBe(false);
+        for (const r of others) expect(drawn(r), r.id).toBe(true);
+        // Another race of the map, and the open world, keep it
+        showMapRamps('gipfel-climb');
+        expect(drawn(jump)).toBe(true);
+        showMapRamps('alpen-touge-descent');
+        showMapRamps(null);
+        expect(drawn(jump)).toBe(true);
     }, 20_000);
 });
 

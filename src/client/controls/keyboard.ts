@@ -1,5 +1,6 @@
 import { state } from '../state.js';
 import { inputManager, type DriveKey } from '../input/InputManager.js';
+import { cycleCamera } from '../camera/cameraInput.js';
 
 export function initKeyboard() {
     window.addEventListener('keydown', onKeyDown, false);
@@ -21,7 +22,7 @@ function spaceActivatesButton(e: KeyboardEvent): boolean {
 }
 
 // Driving keys (docs/phase-1a-design.md, 11.2): arrows as well as WASD,
-// Space handbrake, Shift boost, R held resets
+// Space handbrake, Shift boost, R held resets; V changes the camera's view
 const DRIVE_KEYS: Record<string, DriveKey> = {
     w: 'up', arrowup: 'up',
     s: 'down', arrowdown: 'down',
@@ -55,6 +56,8 @@ function onKeyDown(e: KeyboardEvent) {
         state.inputs.e = true;
     } else if (key === 'f' && !e.repeat) {
         state.inputs.f = true;
+    } else if (key === 'v' && !e.repeat) {
+        cycleCamera();
     }
 
     if (state.audioCtx && state.audioCtx.state === 'suspended') {
