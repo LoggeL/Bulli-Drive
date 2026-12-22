@@ -108,6 +108,7 @@ export interface RoomMember {
     shownCar: CarClassId;
     shownProfile: ProfileId;
     shownColor: number;
+    shownSurfboard: boolean;
     // Tick the car last spawned or respawned, -1 = never
     spawnTick: number;
 }
@@ -239,6 +240,7 @@ export abstract class Room {
             shownCar: carClass(session),
             shownProfile: session.profile,
             shownColor: session.color,
+            shownSurfboard: session.surfboard,
             spawnTick: -1
         };
         // Inputs for ticks the room already ran are late
@@ -306,7 +308,8 @@ export abstract class Room {
             profile: session.profile,
             ready: member.ready,
             ...(member.bot ? { bot: true } : {}),
-            ...(member.bot?.traffic ? { traffic: true } : {})
+            ...(member.bot?.traffic ? { traffic: true } : {}),
+            ...(session.surfboard ? { surfboard: true } : {})
         };
     }
 
@@ -412,13 +415,14 @@ export abstract class Room {
         for (const m of this.sorted) {
             if (!m.carPending || nowMs - m.carShownAtMs < CAR_CHANGE_INTERVAL_MS || !this.carChangeAllowed(m)) continue;
             m.carPending = false;
-            const carType = carClass(m.session), profile = m.session.profile, color = m.session.color;
+            const carType = carClass(m.session), { profile, color, surfboard } = m.session;
             const carChanged = carType !== m.shownCar || profile !== m.shownProfile;
-            const paintChanged = color !== m.shownColor;
-            if (!carChanged && !paintChanged) continue;
+            const paintChanged = color !== m.shownColor, boardChanged = surfboard !== m.shownSurfboard;
+            if (!carChanged && !paintChanged && !boardChanged) continue;
             m.shownCar = carType;
             m.shownProfile = profile;
             m.shownColor = color;
+            m.shownSurfboard = surfboard;
             m.carShownAtMs = nowMs;
             // Only another class or profile needs a new sim car
             if (carChanged) m.carDirty = true;
@@ -426,7 +430,8 @@ export abstract class Room {
                 this.broadcast({
                     type: 'playerUpdated', id: m.id,
                     ...(carChanged ? { carType, profile } : {}),
-                    ...(paintChanged ? { color } : {})
+                    ...(paintChanged ? { color } : {}),
+                    ...(boardChanged ? { surfboard } : {})
                 });
             }
         }
@@ -641,20 +646,22 @@ export abstract class Room {
      */
     protected spawnCar(m: RoomMember, pose: SpawnPose, T: number, grid?: number): void {
         m.carDirty = false;
-        const carType = carClass(m.session), profile = m.session.profile, color = m.session.color;
+        const carType = carClass(m.session), { profile, color, surfboard } = m.session;
         m.carPending = false;
         const carChanged = carType !== m.shownCar || profile !== m.shownProfile;
-        const paintChanged = color !== m.shownColor;
-        if (carChanged || paintChanged) {
+        const paintChanged = color !== m.shownColor, boardChanged = surfboard !== m.shownSurfboard;
+        if (carChanged || paintChanged || boardChanged) {
             // The others learn the class and paint before the car shows up in it
             m.shownCar = carType;
             m.shownProfile = profile;
             m.shownColor = color;
+            m.shownSurfboard = surfboard;
             if (m.ready) {
                 this.broadcast({
                     type: 'playerUpdated', id: m.id,
                     ...(carChanged ? { carType, profile } : {}),
-                    ...(paintChanged ? { color } : {})
+                    ...(paintChanged ? { color } : {}),
+                    ...(boardChanged ? { surfboard } : {})
                 });
             }
         }

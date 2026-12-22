@@ -205,6 +205,7 @@ export class CarModel {
     readonly wheels: THREE.Group[] = [];
     /** The GLB body, null while the car is procedural */
     gltf: GltfCarBody | null = null;
+    private _surfboard = false;
     private _ghostVisualOn: boolean = false;
     private _afkVisualOn: boolean = false;
     private _ghostMaterialStates = new Map<THREE.Material, GhostMaterialState>();
@@ -289,6 +290,12 @@ export class CarModel {
         this.gltf?.setPaint(colorCode);
         if (this._paint) carPaintColor(colorCode, this._paint.color);
         if (afk) this.applyAfk(true);
+    }
+
+    /** The board on the roof; a body that loads later gets it too. */
+    setSurfboard(on: boolean): void {
+        this._surfboard = on;
+        this.gltf?.setSurfboard(on);
     }
 
     /** Width and length of the body for the contact shadow (unscaled by Mega) */
@@ -582,6 +589,7 @@ export class CarModel {
         const body = new GltfCarBody(this.carType, this.colorCode, options);
         this.gltf = body;
         this._axles = body.axles;
+        if (this._surfboard) body.setSurfboard(true);
         this.bodyGroup.add(body.root);
         this._body = [body.root];
         this.addShield(body.size);

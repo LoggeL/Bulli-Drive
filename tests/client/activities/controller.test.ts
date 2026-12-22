@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createStepEvents, createVehicleState } from '../../../src/shared/sim/types.js';
 import type { MapData } from '../../../src/shared/map/mapData.js';
 import type { LocalVehicle } from '../../../src/client/vehicle/LocalVehicle.js';
+import { createSimCar } from '../../../src/shared/sim/vehicle.js';
 import { mapFor } from '../../../src/server/maps.js';
 import { SET, TRAP } from './fixtures.js';
 
@@ -17,6 +18,9 @@ let state: (typeof import('../../../src/client/state.js'))['state'];
 let hooks: (typeof import('../../../src/client/game/hooks.js'))['gameHooks'];
 
 const car = { state: createVehicleState(), events: createStepEvents(), params: { topSpeed: 50 } };
+
+// What the server was told about the surfboard
+const told: [string, boolean][] = [];
 
 /** Straight north from z = 60 to 140 at 40 m/s: over the trap at z = 100. */
 function drivePast(): void {
@@ -38,7 +42,8 @@ beforeEach(async () => {
     ({ activityStore: store } = await import('../../../src/client/activities/store.js'));
     ({ activitySession: session } = await import('../../../src/client/activities/session.js'));
     activities = await import('../../../src/client/activities/activities.js');
-    activities.initActivities({ current: () => null, pick: () => { /* not here */ } });
+    told.length = 0;
+    activities.initActivities({ current: () => 'sea', pick: () => { /* not here */ } }, (paint, surfboard) => told.push([paint, surfboard]));
     activities.mountActivities({ ...mapFor('bulli-bay'), activities: SET } as MapData);
 });
 
@@ -73,5 +78,59 @@ describe('the own car past a speed trap', () => {
         activities.enterActivityRoom('freeroam');
         expect(session.records.size).toBe(0);
         expect(document.querySelector<HTMLElement>('.activity-card')!.hidden).toBe(true);
+    });
+});
+
+describe('the cars around the own one', () => {
+    /** Past an oncoming car with half a metre between them; what the combo shows then. */
+    function meet(ghostTicks: number): string {
+        const own = createSimCar('me', 'bulli'), other = createSimCar('car', 'beetle');
+        Object.assign(own.state, { x: 40, vz: 20 });
+        Object.assign(other.state, { x: 43, z: 30, vz: -20, yaw: Math.PI, ghostTicks });
+        const prediction = { spawned: true, tick: 0, remotes: new Map([[3, { car: other, tick: 0 }]]) };
+        for (let i = 0; i < 90; i++) {
+            own.state.z += 20 / 60;
+            other.state.z -= 20 / 60;
+            prediction.tick++;
+            prediction.remotes.get(3)!.tick++;
+            for (const hook of hooks.afterTick) hook({ car: own, net: { prediction } } as unknown as LocalVehicle);
+        }
+        for (let i = 0; i < 200; i++) for (const hook of hooks.afterTick) hook({ car: own, net: null } as unknown as LocalVehicle);
+        return document.querySelector('.activity-combo-value')!.textContent!;
+    }
+
+    it('give a near miss, but not one the own car would drive through', () => {
+        activities.enterActivityRoom('freeroam');
+        expect(meet(60)).toBe('');
+        expect(meet(0)).toMatch(/\d/);
+    });
+});
+
+describe('the surfboard', () => {
+    const frame = () => { for (const hook of hooks.frame) hook(1 / 60); };
+
+    it('goes on the car and to the server once it is unlocked, and again in every room', () => {
+        const setSurfboard = vi.fn();
+        state.bulli = { setSurfboard, vehicle: null } as unknown as typeof state.bulli;
+        activities.enterActivityRoom('freeroam');
+        frame();
+        expect(told).toEqual([]);
+        while (!store.surfboard) store.combo(1e6);
+        frame();
+        frame();
+        expect(told).toEqual([['sea', true]]);
+        expect(setSurfboard.mock.calls.at(-1)).toEqual([true]);
+        activities.enterActivityRoom('party');
+        expect(told).toHaveLength(2);
+        store.setSurfboard(false);
+        frame();
+        activities.enterActivityRoom('freeroam');
+        expect(told).toEqual([['sea', true], ['sea', true], ['sea', false]]);
+        // Another car gets it from the start
+        store.setSurfboard(true);
+        const next = vi.fn();
+        state.bulli = { setSurfboard: next, vehicle: null } as unknown as typeof state.bulli;
+        frame();
+        expect(next.mock.calls).toEqual([[true]]);
     });
 });

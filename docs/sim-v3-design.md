@@ -59,36 +59,43 @@ Orte und Regeln liegen je Karte in `src/shared/maps/<map>/activities.json`, das 
 | `driver.ts` | Fahrer: Spur, Abstand, Kreuzung, Umfahren, Hupen, Rückkehr auf die Spur. Schreibt nur Pedale und Lenkung wie ein Spieler |
 | `junctions.ts`, `signals.ts` | Belegung der Kreuzungswege, Ampelphasen (gleiche Zahlen wie der Shader der Ampeln) |
 | `rules.ts`, `placing.ts`, `sight.ts` | Tempo und Grenzwerte, Aufsetzen auf der Spur, wer was sieht |
-| `nearMiss.ts` | Knappes Vorbeifahren: `nearMiss(gap, relativeSpeed)` liefert 0..1, `NearMissWatch` meldet jede Begegnung einmal und nach einer Berührung gar nicht |
+| `nearMiss.ts` | Knappes Vorbeifahren an Spielern und Verkehr: `nearMiss(gap, relativeSpeed)` liefert 0..1, `NearMissWatch` meldet jede Begegnung einmal und nach einer Berührung gar nicht. Punkte daraus macht die Combo (5.2) |
 
-**Spuren.** Der Graph entsteht beim Laden aus den Straßendaten (5–90 ms je Karte) und passt sich geänderten Straßen an. Gesperrt ist eine Spur mit Rampe, Hindernis, Wasser oder mehr als 30 % Steigung. Eine Spur, von der aus man nur in eine Sackgasse käme, trägt `through = false` und bekommt keinen Verkehr. Befahren werden 32,5 von 40 km (Bulli Bay), 20,7 von 23,7 km (Alpenpass), 23,9 von 32,6 km (Logge-Forge) und 3,7 von 8,8 km (Stunt-Forge, dort steht auf jeder zweiten Straße eine Rampe).
+**Spuren.** Der Graph entsteht beim Laden aus den Straßendaten (5–90 ms je Karte) und passt sich geänderten Straßen an. Gesperrt ist eine Spur mit Rampe, Hindernis, Wasser oder mehr als 30 % Steigung. Kanten mit dem Tag `noTraffic` bekommen keine Spuren. Eine Spur, von der aus man nur in eine Sackgasse käme, trägt `through = false` und bekommt keinen Verkehr. Befahren werden 41,5 km Spur auf Bulli Bay, 20,7 km auf dem Alpenpass, 23,9 km in Logge-Forge und 3,7 km in Stunt-Forge (dort steht auf jeder zweiten Straße eine Rampe).
 
-**Fahrer.** Geplant sind höchstens 0,35 g quer, auf losem Boden weniger, dazu 1,8 m/s² Gas und 2,4 m/s² Bremse. Die Lenkgrenze kommt aus den `VehicleParams`. An der Kreuzung rechnet er aus, wie lange er bis hinter jeden Punkt seines Wegs braucht, und wartet, wenn ein Spieler vorher dort ist. Steht ein Spieler im Weg, hupt er nach 3 s und fährt nach 5,5 s vorbei, wenn die Gegenspur frei ist. Wer festhängt, kippt oder im Wasser landet, wird außer Sicht neu gesetzt.
+Jede Spur hält neben dem breitesten Auto Platz zu allen Collidern: 0,2 m auf der Straße, 0,7 m in Abbiegekurven, 0,6 m beim Wenden (`HULL_ROOM`). Gemessen wird entlang der ganzen Länge des Autos, nicht nur in seiner Mitte. Steht ein Mast näher, entfällt die Kurve.
+
+**Fahrer.** Geplant sind höchstens 0,35 g quer, auf losem Boden weniger, dazu 1,8 m/s² Gas und 2,4 m/s² Bremse. Die Lenkgrenze kommt aus den `VehicleParams`. Gelenkt wird auf einen Punkt 0,6 s voraus (3–14 m), gemessen an der Fahrtrichtung und nicht an der Nase: In engen Kurven wandert die Mitte des Autos nach innen, und nach der Nase gelenkt schnitte es jede Ecke. Haltelinien beachtet der Fahrer auch auf den nächsten Spuren, denn hinter einer Kreuzung kann die nächste Ampel zehn Meter entfernt sein. An der Kreuzung rechnet er aus, wie lange er bis hinter jeden Punkt seines Wegs braucht, und wartet, wenn ein Spieler vorher dort ist. Steht ein Spieler im Weg, hupt er nach 3 s und fährt nach 5,5 s vorbei, wenn die Gegenspur frei ist. Wer festhängt, kippt oder im Wasser landet, wird außer Sicht neu gesetzt. Als festgefahren gilt nur, wer kräftig Gas gibt und trotzdem steht; Anfahren am Berg und Kriechen in der Schlange zählen nicht.
 
 **Verwaltung.** 13 Autos je Free-Roam-Raum (`TRAFFIC_CARS`; Umgebungsvariable `TRAFFIC_CARS`, `0` = aus, in E2E-Läufen aus). Höchstens 32 Autos im Raum, Spieler gehen vor. Autos erscheinen und verschwinden nur außer Sicht: weiter weg als 330 m, oder mehr als 110 m und nicht im Blickfeld (75° je Seite). Kurz nach dem Erscheinen eines Spielers gilt stattdessen ein Mindestabstand von 45 m. Weit verstreute Spieler teilen sich die Autos. Ohne Spieler gibt es keinen Verkehr, in Party und Rennen nie.
 
 **Netz und Client.** Verkehrsautos sind Mitglieder mit `BotSession` wie die Rennbots, mit `traffic: true` in `MemberInfo` und `CAR_TRAFFIC` im Snapshot. Der Client zeichnet sie wie fremde Autos, ohne Namensschild, auf dem Radar als kleinen blassen Punkt. Auf der Handy-Stufe sind nur die 5 nächsten bis 170 m sichtbar. Boost-Pads wirken auf Verkehrsautos nicht, auch nicht in der Vorhersage (`ignoreBoostPads`).
 
-**Messwerte** (Bulli Bay, 5 simulierte Minuten, 2026-12-22, Entwicklungsrechner unter Last):
+**Messwerte** (neue Physik, Bulli Bay, 5 simulierte Minuten, 2026-12-22, Entwicklungsrechner unter Last):
 
 | Raum | Tick Mittel | Tick p99 | je Client |
 | --- | --- | --- | --- |
-| 1 Spieler, ohne Verkehr | 0,007 ms | 0,04 ms | 4,8 kB/s |
-| 1 Spieler, 13 Autos | 0,044 ms | 0,13 ms | 15,6 kB/s |
-| 4 Spieler, 13 Autos | 0,05–0,09 ms | 0,14–0,30 ms | 18,0 kB/s |
-| 8 Spieler, 13 Autos | 0,083 ms | 0,29 ms | 21,2 kB/s |
+| 1 Spieler, ohne Verkehr | 0,009 ms | 0,04 ms | 4,2 kB/s |
+| 1 Spieler, 13 Autos | 0,068 ms | 0,20 ms | 14,2 kB/s |
+| 4 Spieler, 13 Autos | 0,087 ms | 0,27 ms | 16,4 kB/s |
+| 8 Spieler, 13 Autos | 0,136 ms | 0,40 ms | 19,4 kB/s |
 
-20 simulierte Minuten mit 13 Autos auf jeder der vier Karten: keine Berührung, kein Auto aufgegeben, im Mittel 35–47 km/h, längster Halt 20 s (rote Ampel). Quer gemessen wurden Spitzen bis 0,58 g, weil Lenkkorrekturen zum Plan dazukommen.
+Je Karte dreimal 20 simulierte Minuten mit 13 Autos und verschiedenen Startwerten: keine Berührung, kein Auto aufgegeben, im Mittel 38–49 km/h, längster Halt 22 s (rote Ampel), höchstens 0,52 m neben der Linie. Quer gemessen wurden Spitzen bis 0,55 g, weil Lenkkorrekturen zum Plan dazukommen.
+
+**Prüfung aller Abbieger.** `tests/shared/traffic/turns.test.ts` fährt jede Verbindung jeder Kreuzung und jedes Wenden auf allen vier Karten, Abbieger mit allen fünf Klassen, geradeaus mit der längsten. Das sind 840 Verbindungen ohne Startwerte und ohne Zufall. Der Test verlangt mindestens 0,3 m zwischen Hülle und Collider und höchstens 0,6 m Abweichung von der Linie. Gemessen: mindestens 0,49 m (Wenden am Diner) und höchstens 0,52 m. Eine neue Karte mit einem Mast in der Kurve fällt damit sofort auf.
+
+**Bremswege mit der neuen Physik.** Bei 72 km/h folgt ein Auto mit 29 m Abstand; bremst der Spieler davor mit 5–13 m/s², bleiben mindestens 5,5 m. An jeder Ampel und jedem Stoppschild steht die Stoßstange höchstens 0,3 m hinter der Linie.
 
 **Grenzen.**
 
 - Beschleunigt ein Spieler erst, wenn ein Auto schon abbiegt, kann es zur Berührung kommen.
-- Ein Auto auf der Vorfahrtsstraße rechnet beim Geradeausfahren nicht mit Spielern, die ihm die Vorfahrt nehmen. Es bremst erst, wenn sie in seinem Weg sind.
+- Ein Auto auf der Vorfahrtsstraße rechnet beim Geradeausfahren nicht mit Spielern, die ihm die Vorfahrt nehmen. Es bremst erst, wenn sie in seinem Weg sind. Kreuzt ein Spieler so ohne zu schauen, trifft es ihn in 5–10 % der Fälle (mit der alten Physik 5–9 %).
+- Schert ein Spieler 8 m vor einem Auto ein und bremst voll, fährt es mit 2–3 m/s auf.
 - Bei Rot biegt niemand rechts ab. Straßen mit Rampen haben keinen Verkehr.
 - Ein Wrack in Sicht bleibt liegen, bis niemand hinsieht, oder nach 20 s, wenn kein Spieler näher als 70 m ist.
 - Damit die Ampeln zum Server passen, verschiebt der Client beim Betreten des Raums die Shaderzeit. Wellen und Wind springen dabei einmal.
 
-**Für die neue Physik.** Der Fahrer liest `steerLock`, `steerFalloff`, `wheelbase`, `brakeDecel`, `wheelRadius`, `colliderOffset` und `colliderRadius`. Ihre Bedeutung ist gleich geblieben, nur die Werte sind andere. Geändert hat sich eine Stelle im Fahrer: Der Pedalweg beim Bremsen folgt jetzt aus `brakeDecel` (`BRAKE_GAIN`), weil die neuen Autos mit 11–13 statt 18–24 m/s² bremsen. Mit der neuen Physik geprüft auf allen vier Karten: keine Wandkontakte, keine Berührung.
+**Für die neue Physik.** Der Fahrer liest `steerLock`, `steerFalloff`, `wheelbase`, `brakeDecel`, `wheelRadius`, `colliderOffset` und `colliderRadius`. Ihre Bedeutung ist gleich geblieben, nur die Werte sind andere. Geändert hat sich eine Stelle im Fahrer: Der Pedalweg beim Bremsen folgt jetzt aus `brakeDecel` (`BRAKE_GAIN`), weil die neuen Autos mit 11–13 statt 18–24 m/s² bremsen. Alle Messwerte oben sind mit der neuen Physik entstanden.
 
 ### 5.2 Aktivitäten
 
@@ -102,18 +109,22 @@ Orte und Regeln liegen je Karte in `src/shared/maps/<map>/activities.json`, das 
 | `src/client/activities/` | Schilder, Radar, Einblendungen, Codex-Seite, Speicher |
 | `tools/activities/`, `scripts/activities-calibrate.ts` | Prüfung der Orte, Probefahrten, Schwellen |
 
-**Bestückung.** Je Aktivität drei Sterne. Ein Test prüft, dass jeder Ort auf befahrbarem, trockenem Boden liegt, erreichbar ist und dass keine Straße mehr als 300 m ohne Aktivität hat.
+**Bestückung.** Je Aktivität drei Sterne. Ein Test prüft, dass jeder Ort auf befahrbarem, trockenem Boden liegt, erreichbar ist, mindestens 12 m Abstand zu einer Kreuzung hat und dass keine Straße mehr als 300 m ohne Aktivität hat.
 
 | Karte | Blitzer | Tempozonen | Driftzonen | Sprünge | Zeitfahrten | Werbetafeln | Radkappen |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Bulli Bay | 12 | 6 | 9 | 8 | 6 | 18 | 28 |
-| Alpenpass | 8 | 4 | 7 | 2 | 5 | 11 | 13 |
+| Bulli Bay | 15 | 10 | 10 | 11 | 12 | 23 | 36 |
+| Alpenpass | 8 | 5 | 7 | 2 | 5 | 11 | 13 |
 | Stunt-Forge | 5 | 2 | 4 | 5 | 2 | 8 | 12 |
 | Logge-Forge | 10 | 6 | 6 | 12 | 5 | 16 | 22 |
 
-**Regeln.** Alles startet beim Durchfahren, ohne Taste. Blitzer und Zonen gelten in beiden Richtungen, außer mit `oneWay` (Rampe oder Boost-Pad im Weg). In der Driftzone geht die laufende Kette bei Wandkontakt verloren, das schon Gutgeschriebene bleibt. Ein Sprung zählt nur mit sauberer Landung. Die Kombo verbindet Drift, Sprung, knappes Vorbeifahren, Windschatten und Topspeed und zahlt 2,5 s nach der letzten Aktion aus, ein Unfall löscht sie.
+**Neu auf Bulli Bay.** Die Orte aus 5.3 sind bestückt: Blitzer auf der Landebahn und der County Road, Tempozonen Mission Channel, Skyline Drive und Backridge Trail, Driftzonen Skyline Grade, Rattlesnake und Quarry Haul, Sprünge an `canal-leap`, `quarry-kicker` und `dune-leap`. Zeitfahrten führen über Flugplatz-Rattlesnake, County Road-Hafen, Küste, Knoll Cut, Backridge und einmal um die ganze Karte. Tafeln und Radkappen liegen unter anderem im Steinbruch, am Leuchtturm, im Rattlesnake Canyon, zwischen den Hangars und im Kanal unter dem Sprung.
 
-**Freischaltungen.** Sechs weitere Lackfarben (Level 2, 4, 6, 8, 10, 13) und das Surfbrett auf dem Dach (Level 3, im Codex abnehmbar). Die acht bisherigen Farben bleiben frei. Das Surfbrett sieht nur der Fahrer selbst, es wird nicht übertragen.
+**Sterne.** `scripts/activities-calibrate.ts` fährt jede Aktivität mit allen fünf Klassen ohne Boost. Ein und zwei Sterne richten sich nach dem zweitlangsamsten Auto, drei nach dem besten. Mit einem anderen Auto braucht man dafür meist den Boost. Die Anteile stehen in `tools/activities/calibrate.ts`. Ein Sprung über eine Lücke nennt mit `clear` die kürzeste Weite, die hinüberreicht (`canal-leap` 28 m), darunter gibt es keinen Stern.
+
+**Regeln.** Alles startet beim Durchfahren, ohne Taste. Blitzer und Zonen gelten in beiden Richtungen, außer mit `oneWay` (Rampe oder Boost-Pad im Weg). In der Driftzone geht die laufende Kette bei Wandkontakt verloren, das schon Gutgeschriebene bleibt. Ein Sprung zählt nur mit sauberer Landung. Der Flug endet, sobald ein Rad oder die Karosserie aufsetzt, ein Überschlag am Boden verdirbt die Landung und löscht die Kombo. Knapp vorbei ist ein Abstand unter 1,2 m zwischen den Karosserien, auch bei Verkehrsautos (`src/shared/traffic/nearMiss.ts`). Die Kombo verbindet Drift, Sprung, knappes Vorbeifahren, Windschatten und Topspeed und zahlt 2,5 s nach der letzten Aktion aus, ein Unfall löscht sie.
+
+**Freischaltungen.** Sechs weitere Lackfarben (Level 2, 4, 6, 8, 10, 13) und das Surfbrett auf dem Dach (Level 3, im Codex abnehmbar). Die acht bisherigen Farben bleiben frei. Das Surfbrett sehen auch die anderen: `setPaint`, `MemberInfo` und `playerUpdated` tragen das optionale Feld `surfboard`, der Binär-Snapshot ist unverändert. Der Client meldet es in jedem Raum neu.
 
 **Raum-Rekorde.** Der Server wertet seine eigenen Autozustände aus, ein Client kann kein Ergebnis einsenden. Neue Rekorde gehen als ein Ereignis `activityRecord` an alle, wer dazukommt, erhält die Liste im `roomState` (`activityRecords`, nur wenn es welche gibt). Beides ist im Protokoll v8 additiv. Bots und Autos mit `CAR_TRAFFIC` zählen nie. Kosten: 1,5 µs je Tick bei 8 Autos.
 
@@ -123,14 +134,17 @@ Orte und Regeln liegen je Karte in `src/shared/maps/<map>/activities.json`, das 
 
 **Nach Änderungen an Physik oder Straßen.**
 
-1. `npx tsx scripts/activities-calibrate.ts` fährt jede Aktivität mit jedem Auto und zeigt Vorschläge, `--write` trägt sie ein (alle Karten rund 1 Minute).
+1. `npx tsx scripts/activities-calibrate.ts` fährt jede Aktivität mit jedem Auto und zeigt Vorschläge, `--write` trägt sie ein (alle Karten rund 3 Minuten, `--only=driftZone` nur eine Art).
 2. `npx vitest run tests/tools/activities.test.ts tests/client/activities` prüft die Orte auf der neuen Karte.
 
-Die Schwellen im Repo stammen aus der bisherigen Physik (Schwerkraft 15).
+Die Schwellen im Repo stammen aus der Vierrad-Physik (5.4).
 
 **Grenzen.**
 
-- Die Probefahrten nutzen einen einfachen Fahrer. Auf dem Eis des Alpenpasses schafft er die Driftzonen nur mit Geländewagen und Pickup, dort beruhen die Schwellen auf diesen beiden.
+- Die Probefahrten nutzen einen einfachen Fahrer, von Hand sind die Schwellen nicht nachgefahren.
+- `canal-leap`: Hinter der Landung bleiben rund 38 m bis zur Wand bei (-310, 302). Wer nicht bremst oder in die Dock Street einlenkt, prallt dagegen und verliert die Kombo.
+- `quarry-kicker`: Wer von `quarry-haul` zu schnell in die Rutsche einbiegt, rutscht mit Bulli und Pickup seitlich ab.
+- `dune-leap`: Der gerade Anlauf ist nur 55 m lang, mehr als etwa 80 km/h sind ohne Boost nicht zu erreichen.
 - Rekorde gelten, solange der Raum besteht.
 - Blitzer, Tempozone und Zeitfahrt rechnen auf Client und Server getrennt. Nach einer Korrektur der Vorhersage können Anzeige und Rekord um eine Stelle abweichen.
 
@@ -198,13 +212,6 @@ Ab dem genannten Tempo wird das Auto bei 9,81 m/s² leicht. Die Kuppen wirken in
 | Chaparral Trail | `chaparral-trail` 80, `chaparral-trail-1b` 45, 100 | (-140, -422), (-234, -499), (-276, -535) | 95 km/h |
 | Küstenstraße | `pch-cliff-4` 118 | (-582, -486) | 91 km/h |
 
-#### Vorschläge für Aktivitäten
-
-- Driftzone auf Skyline Grade, Tempozone im Mission Channel und auf dem Skyline Drive, Blitzer auf der Landebahn.
-- Sprünge an den drei neuen Rampen, Zeitfahrt auf dem Rundkurs Flugplatz-Rattlesnake.
-- Werbetafel oder Radkappe im Steinbruch, am Leuchtturm und im Rattlesnake Canyon.
-- Noch mehr als 300 m ohne Aktivität: um (196, -845) von `skyline-1` bis `skyline-3` samt oberem Rattlesnake Canyon sowie `backridge` bei (861, -251). Bis dort etwas steht, schlägt `tests/tools/activities.test.ts` für Bulli Bay fehl.
-
 #### Erweiterungen des Kartenformats
 
 Alle sind optional. Die drei anderen Karten backen byte-gleich.
@@ -222,7 +229,7 @@ Wilde Pflanzen wachsen nicht auf Beton, Asphalt und Schotter. Palmen im Gehweg s
 
 #### Hinweise für die Integration
 
-- **Optik des Bodens.** Betonzellen außerhalb der Straßen (Böschungen des Kanals) zeichnet der Client als braune Erde, Schotter (Steinbruch) sehr dunkel. Beides liegt in `src/client/world`.
+- **Optik des Bodens.** Erledigt in 5.6: Betonzellen neben der Straße zeichnet der Client als Kanalböschung, Schotter hell und staubig.
 - **Physik.** Kuppen und Sprünge sind für 9,81 m/s² geplant und mit der bisherigen Physik (15) gefahren. Nach dem Wechsel `tests/shared/sim/mapCrests.test.ts` und die Schwellen der Aktivitäten neu bestimmen.
 - **Coyote Trail.** Die schnelle Kurve bergab ist jetzt weiter (Radius 144 statt 101 m). Der Käfer kam vorher in 11 von 16 Fahrten ab, jetzt in keiner, der Bulli noch in 2 von 16.
 - **Bestenlisten.** Fünf Strecken haben eine neue `trackVersion`, ihre alten Geister gelten nicht mehr. Nur Downtown Loop ist unverändert.
@@ -315,3 +322,39 @@ Auf einem Handy ist das nicht gemessen.
 **Anzeigen.** Auf dem Handy ersetzt ein Feld mit Gang, km/h, Drehzahl und Boost die alte Boost-Leiste. Ein Drift lässt dort den Rahmen leuchten, weil direkt darunter die Karten der Aktivitäten erscheinen.
 
 **Ansehen.** `npm run build && npx tsx scripts/carview.ts --out=<ordner> --port=<port>`, mit `--only=drive*` für Anfahren, Vollbremsung, Drift, Sprung und Überschlag in der echten Sim und mit `--traffic --only=traffic*` für Fahrten im Verkehr. `--fake` speist erfundene Werte für einzelne Lagen ein und gehört nicht zum Spiel.
+
+### 5.6 Boden, Straßen, Pflanzen, Meer
+
+**Aufbau.** Alles liegt in `src/client/world` und folgt aus den Kartendaten, keine Koordinate steht fest im Code. Eine geänderte Karte braucht also keine Nacharbeit.
+
+| Datei | Aufgabe |
+| --- | --- |
+| `groundLayers.ts`, `groundMask.ts` | vier RGBA-Ebenen je Rasterpunkt, beim Aufbau berechnet: Oberflächen, Abstand zu Straßen und Wegen, freie Fläche, Feuchte, Baumkronen, Stadtboden, Wildnis, befestigte Böschungen |
+| `groundGlsl.ts` | gemeinsame Funktionen für Bodenfarbe, Grün und Bewuchs. Gelände, Gras, Büsche und Straßenrand rufen dieselben auf, deshalb passt ein Büschel zu seinem Boden |
+| `terrain.ts`, `terrainGrid.ts` | Ringe um die Kamera in 32 Sektoren, gezeichnet werden die sichtbaren |
+| `roadGlsl.ts`, `roads.ts`, `chunkedMesh.ts` | Beläge und Markierungen; ein Draw Call je Belag, der Index nennt nur die Chunks im Blick. Leitplanken und Zäune nutzen dasselbe |
+| `groundCover.ts`, `coverGlsl.ts` | Gras, Blumen, Büsche und Steine um die Kamera, im Vertex-Shader gesetzt: kein Speicher je Pflanze, kein Upload. Das eigene Auto drückt Gras nieder |
+| `treeSpecies.ts`, `treeModels.ts`, `trees.ts` | sieben Baumarten in Hainen, nah als Modell, fern als zur Laufzeit gebackenes Bild aus acht Richtungen, dazwischen Überblendung |
+| `sea.ts`, `seaGlsl.ts` | Wellen aus mehreren Richtungen, Brandung, Schaum um Pfähle |
+| `tools/textures/landscape.py` | zeichnet die sieben neuen WebP-Texturen |
+
+**Baum-Collider** kommen weiter aus `src/shared/map/plants.ts`. Position und Größe sind unverändert, nur die Art wählt der Client.
+
+**Budget auf dem Handy** (Tier low, quer, mit Schatten; vorher ist der Stand ea83e71 ohne diesen Teil, je 13 Verkehrsautos):
+
+| Ansicht | vorher | nachher |
+| --- | --- | --- |
+| Main Street | 153 Calls, 482 k Dreiecke | 114, 382 k |
+| Pier, Blick in die Stadt | 166, 559 k | 118, 427 k |
+| Main Street mit sieben weiteren Autos | 176, 497 k | 136, 397 k |
+
+Fahrten entlang der Straßen ohne Verkehr: Bulli Bay höchstens 107 Calls und 392 k Dreiecke (90 Ansichten), Logge Forge 116 und 245 k (68 Ansichten).
+
+**Bildzeit auf dem Desktop** (M5 Pro, 1600 × 900, kürzestes von 40 Bildern): Bulli Bay 3,2-4,4 ms statt 3,1-4,7 ms, Alpen Pass 3,2-4,3 statt 3,3-4,7 ms, Stunt Forge 3,1-4,1 statt 3,5-5,9 ms, Logge Forge 3,1-4,7 statt 2,8-4,2 ms. Einzelne Ansichten im Gelände kosten bis zu 0,8 ms mehr, weit überblickende sind bis zu 2,6 ms schneller. Auf einem echten Handy ist nichts gemessen.
+
+**Hinweise für die Integration**
+
+- **Zweite Kamera.** Wer die Welt aus einer anderen Kamera zeichnet (Spiegelung, Umgebungsbild, Schattenkaskaden), muss vorher `MapWorld.update(camera)` für sie aufrufen. Gelände, Straßen und Pflanzen enthalten nur, was die letzte Kamera sieht.
+- **Schatten.** Gelände und Straßen werfen keine Schatten. Bäume, Palmen, Leitplanken und Kit-Zellen legen nur nahe oder gröbere Teile in die Schattenkarte (`onBeforeShadow`). Ein eigener Schatten-Pass muss diese Aufrufe erhalten.
+- **Licht.** Die Farben sind als Albedo gewählt (Asphalt 0,08-0,15, trockenes Gras 0,2-0,3) und nicht gegen den warmen Dunst angehoben.
+- **Lücke in der Karte.** Bei `canal-leap` (x -324 bis -294, z 234 bis 238) steht in der gebackenen Oberfläche Gras und etwas Fels in der Kanalböschung. Der Client zeichnet dort Bewuchs, weil die Physik dort auf Gras rechnet. Zu beheben im Bake.

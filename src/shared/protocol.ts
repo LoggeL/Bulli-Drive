@@ -107,6 +107,8 @@ export interface MemberInfo {
     // A car of the open world's traffic (docs/sim-v3-design.md, 5): drawn
     // like a player's car, but nobody one meets by name
     traffic?: boolean;
+    // The surfboard on the roof (docs/sim-v3-design.md, 5.2), missing without one
+    surfboard?: boolean;
 }
 
 // Both sides build the map from the same sources and terrain.bhf; the hash
@@ -170,7 +172,8 @@ export const ClientMessageSchema = v.variant('type', [
     }),
     v.object({ type: v.literal('setCar'), carType: shortString(32), profile: v.picklist(ASSIST_PROFILE_IDS) }),
     // Another paint from the menu (docs/ui.md 5): shown to the room like a car change
-    v.object({ type: v.literal('setPaint'), paint: v.picklist(ALL_PAINT_IDS) }),
+    // surfboard: put on or taken off the roof; missing: as it was
+    v.object({ type: v.literal('setPaint'), paint: v.picklist(ALL_PAINT_IDS), surfboard: v.optional(v.boolean()) }),
     v.object({ type: v.literal('rename'), name: shortString(200) }),
     v.object({ type: v.literal('honk') }),
     v.object({ type: v.literal('shoot'), targetId: shortString(64) }),
@@ -356,7 +359,7 @@ export type ServerMessage =
     }
     | { type: 'playerJoined'; member: MemberInfo }
     | { type: 'playerLeft'; id: string; reason: LeaveReason }
-    | { type: 'playerUpdated'; id: string; name?: string; carType?: string; profile?: ProfileId; color?: number }
+    | { type: 'playerUpdated'; id: string; name?: string; carType?: string; profile?: ProfileId; color?: number; surfboard?: boolean }
     // Clock sync: the room tick and how far (0..1) the running tick interval is
     | { type: 'pong'; t: number; tick: number; sub: number }
     | { type: 'events'; tick: number; list: GameEvent[] }

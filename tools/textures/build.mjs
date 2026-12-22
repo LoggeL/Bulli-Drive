@@ -136,6 +136,16 @@ for (const g of SPEC.generated) {
     });
 }
 
+// Pictures made by tools/textures/landscape.py: it writes their files and entries itself
+for (const [key, entry] of Object.entries(previous.textures ?? {})) {
+    if (entry.source !== 'tools/textures/landscape.py') continue;
+    if (!fs.existsSync(path.join(OUT, entry.file))) throw new Error(`${entry.file} missing - run python3 tools/textures/landscape.py ${path.basename(key)}`);
+    manifest.textures[key] = entry;
+    manifest.generated[path.basename(key)] = previous.generated[path.basename(key)];
+    stats.kept++;
+    stats.bytes += entry.bytes;
+}
+
 // A few encodes in parallel (the WASM encoder is single threaded)
 let next = 0;
 async function worker() {

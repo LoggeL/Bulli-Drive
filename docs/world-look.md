@@ -1,6 +1,6 @@
 # Welt-Look: realistisch, ruhig-naturgetreu (Grafik-Schritt G1)
 
-**Stand:** 2026-12-22 · Sim v3. Licht, Himmel, Schatten und Nachbearbeitung stehen im nächsten Abschnitt und ersetzen, was weiter unten zu HDRI-Himmel, ACES-Grade, Nebelfarben und Schattenkarte steht. „Bulli Bay“ beschreibt die Welt (Phase 3 M4). Die Abschnitte danach sind das Protokoll des Grafik-Schritts G1 (2026-09-23, Branch `gfx/g1-realistic`) und beschreiben die alte Stadt. Palmen, Bäume, Brunnen, Straßenmöbel und die Texturen gelten weiter, Gebäude, Straßen und Gelände nicht mehr.
+**Stand:** 2026-12-22 · Sim v3. Licht, Himmel, Schatten und Nachbearbeitung stehen im nächsten Abschnitt und ersetzen, was weiter unten zu HDRI-Himmel, ACES-Grade, Nebelfarben und Schattenkarte steht. „Bulli Bay“ beschreibt die Welt (mapVersion 5). Die Abschnitte danach sind das Protokoll des Grafik-Schritts G1 (2026-09-23, Branch `gfx/g1-realistic`) und beschreiben die alte Stadt. Brunnen und Straßenmöbel gelten weiter, Gebäude, Straßen, Gelände und Bäume nicht mehr.
 
 ## Licht, Himmel und Nachbearbeitung (Sim v3)
 
@@ -52,11 +52,11 @@ Seit M4 zeichnet der Client die kuratierte Karte (Details und Abweichungen: [`do
 
 | Bereich | Umsetzung |
 |---|---|
-| Gelände | verschachtelte Ringe um die Kamera (Clipmap, `terrainGrid.ts`), auf der CPU aus `heightAt` gefüllt: jede Ecke liegt auf dem Boden der Sim (4,3 cm Abweichung bei 0,5 m Raster auf dem rauesten befahrbaren Boden, 2,5 cm auf Straßen). Oberflächen aus der gebackenen Schicht als Splat (Sand, nasser Sand, Erde, Kies, Fels, Rasen), Hügel jenseits der Kartendaten |
-| Straßen | Bänder entlang der Kanten mit den Markierungen im Shader (Mittel-, Spur-, Randlinien, Parken, Haltelinien, Zebrastreifen, Stellplätze), Kreuzungsflächen mit runden Ecken, Gehwege und Bordsteine, Plaza-Pflaster; je Belag und 500-m-Block ein Mesh |
-| Meer | eine Ebene bis zum Horizont, Tiefe aus den Höhen (R16UI), Brandung und Flachwasser, weiche Wasserlinie |
+| Gelände | verschachtelte Ringe um die Kamera (Clipmap, `terrainGrid.ts`), auf der CPU aus `heightAt` gefüllt: jede Ecke liegt auf dem Boden der Sim (4,3 cm Abweichung bei 0,5 m Raster auf dem rauesten befahrbaren Boden, 2,5 cm auf Straßen). Gezeichnet werden nur die Sektoren eines Rings, die die Kamera sieht. Farbe und Bewuchs folgen aus Oberfläche, Neigung, Feuchte und Straßenabstand (`groundLayers.ts`, `groundGlsl.ts`), Hügel jenseits der Kartendaten |
+| Straßen | Bänder entlang der Kanten mit den Markierungen im Shader (Mittel-, Spur-, Randlinien, Parken, Haltelinien, Zebrastreifen, Stellplätze), Kreuzungsflächen mit runden Ecken, Gehwege und Bordsteine, Plaza-Pflaster. Asphalt mit gezeichnetem Korn, Rissen und Flecken in zwei Maßstäben, ausgefranster Rand aus Kies, Erde und Gras. Je Belag ein Mesh und ein Draw Call, der Index nennt nur die 250-m-Chunks im Blick (`chunkedMesh.ts`) |
+| Meer | eine Ebene bis zum Horizont, Tiefe aus den Höhen (R16UI). Wellen aus mehreren Richtungen (`seaGlsl.ts`): Was kürzer ist als ein Pixel, macht den Glanz breiter statt Muster zu bilden. Brandung nach Tiefe, Schaum um Pfähle, nasser Sand |
 | Gebäude, Landmarken | das Blender-Kit (`public/models/kit`), je Zelle und LOD zusammengeführt: 250-m-Chunks mit LOD2, 125-m-Viertel mit LOD1, 62,5-m-Achtel mit LOD0. Diner, Tankstelle, Leuchtturm, Wasserturm, Rettungstürme, Lichtmasten, Hafenkräne, Pier |
-| Pflanzen, Requisiten | Palmen und Bäume mit Collidern aus `src/shared`, Streuung ohne Collider im Client (Chaparral, Büsche, Blumen, Strandhafer, Sonnenschirme, Volleyballnetze, Paletten, Briefkästen, Ranch-Zäune), alles instanziert und je Chunk gecullt |
+| Pflanzen, Requisiten | Palmen und Bäume mit Collidern aus `src/shared`; Bäume in sieben Arten als Laubbüschel-Modelle, fern als zur Laufzeit gebackene Bilder (`trees.ts`). Gras, Blumen, Büsche und Steine rund um die Kamera entstehen im Vertex-Shader (`groundCover.ts`). Übrige Streuung ohne Collider im Client (Sonnenschirme, Volleyballnetze, Paletten, Briefkästen, Ranch-Zäune), alles instanziert und je Chunk gecullt |
 | Straßenmöbel | Laternen, Ampelmasten, Hydranten, Bänke und Mülleimer in Downtown, im Park und um den Plaza-Brunnen, mit Collidern aus `src/shared/map/furniture.ts`; nah das G1-Modell, fern ein paar Boxen |
 | Sonne | Sonnenbahn der Karte (`registry.ts`), im Free Roam mit dem Tag; sie geht im Westen über dem Pazifik unter |
 | Minimap | Karte genordet, Osten rechts (E2) |
@@ -67,20 +67,20 @@ Seit M4 zeichnet der Client die kuratierte Karte (Details und Abweichungen: [`do
 
 | Ansicht | Calls (Schatten) | Dreiecke |
 |---|---|---|
-| Main Street (street) | 143 (39) | 1 009 k |
-| Fahrt (drive) | 151 (40) | 1 005 k |
-| Plaza | 91 (26) | 776 k |
-| Promenade | 101 (33) | 873 k |
-| Hafen (harbor) | 111 (30) | 611 k |
-| Arena mit 8 Autos | 104 (35) | 377 k |
-| Ridge-Kehre (ridge) | 52 (16) | 529 k |
-| Aussichtspunkt (lookout) | 102 (9) | 653 k |
-| Überblick (overview) | 107 (10) | 634 k |
-| Rennstart mit Feld (race-start) | 182 (69) | 1 123 k |
-| Mobil hoch (Tier low) | 99 (28) | 406 k |
-| Mobil quer (Tier low) | 126 (28) | 483 k |
+| Main Street (street) | 139 (35) | 826 k |
+| Fahrt (drive) | 142 (38) | 873 k |
+| Plaza | 104 (19) | 593 k |
+| Promenade | 111 (29) | 680 k |
+| Hafen (harbor) | 95 (23) | 598 k |
+| Arena mit 8 Autos | 107 (33) | 317 k |
+| Ridge-Kehre (ridge) | 73 (21) | 546 k |
+| Aussichtspunkt (lookout) | 89 (15) | 760 k |
+| Überblick (overview) | 89 (6) | 392 k |
+| Rennstart mit Feld (race-start) | 156 (60) | 872 k |
+| Mobil hoch (Tier low) | 87 (24) | 268 k |
+| Mobil quer (Tier low) | 111 (23) | 373 k |
 
-Der Render-Test (`tests/e2e-render/phone-tier.spec.ts`) prüft das Handy-Budget an drei festen Punkten und mit sieben fremden Autos.
+Der Render-Test (`tests/e2e-render/phone-tier.spec.ts`) prüft das Handy-Budget an vier festen Punkten und mit sieben fremden Autos, dazu die Farbabstände der Böden. Mehr zu Boden, Pflanzen und Meer: [`docs/sim-v3-design.md`](sim-v3-design.md) 5.6.
 
 ## Grafik-Schritt G1 (alte Stadt)
 

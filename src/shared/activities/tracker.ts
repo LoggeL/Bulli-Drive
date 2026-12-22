@@ -11,8 +11,8 @@ import { crossGate } from '../race/gates.js';
 import type { GateDef } from '../race/types.js';
 import {
     chainFactor, COLLECT_REACH, CORRIDOR_SLACK, DRIFT_CHAIN_GAP_TICKS, driftPoints, FLIGHT_MIN_TICKS,
-    LANDING_SLIP_MAX, LANDING_TICKS, LANDING_UPRIGHT, PICKUP_HEIGHT, roundResult, RUN_GRACE_TICKS, RUN_SPEED_MIN,
-    RUN_STRAY, SIGN_REACH, slipAngle, starsFor, TELEPORT_STEP, uprightness, WALL_BREAK, type Stars
+    LANDING_SLIP_MAX, LANDING_TICKS, onGround, overturned, PICKUP_HEIGHT, roundResult, RUN_GRACE_TICKS, RUN_SPEED_MIN,
+    RUN_STRAY, SIGN_REACH, slipAngle, starsFor, TELEPORT_STEP, WALL_BREAK, type Stars
 } from './rules.js';
 import type {
     ActivityDef, CollectibleDef, DriftZoneDef, MapActivities, SmashSignDef, SpeedTrapDef, SpeedZoneDef, StuntJumpDef,
@@ -222,7 +222,7 @@ export class ActivityTracker {
             this.primed = true;
             this.lastX = x;
             this.lastZ = z;
-            this.wasGrounded = state.grounded;
+            this.wasGrounded = onGround(state, events);
             return;
         }
         this.stepTraps(state);
@@ -232,7 +232,7 @@ export class ActivityTracker {
         this.stepPickups(state);
         this.lastX = x;
         this.lastZ = z;
-        this.wasGrounded = state.grounded;
+        this.wasGrounded = onGround(state, events);
     }
 
     private report(activity: ActivityDef, raw: number, clean = true): void {
@@ -394,7 +394,7 @@ export class ActivityTracker {
     private stepFlight(state: Readonly<VehicleState>, events: Readonly<StepEvents>): void {
         const hit = events.wallImpact > WALL_BREAK;
         if (this.landingTicks > 0) this.watchLanding(state, hit);
-        if (state.grounded) {
+        if (onGround(state, events)) {
             if (this.flightJump >= 0) this.land(state);
             return;
         }
@@ -436,12 +436,12 @@ export class ActivityTracker {
     }
 
     private watchLanding(state: Readonly<VehicleState>, hit: boolean): void {
-        if (hit) {
+        if (hit || overturned(state)) {
             this.finishLanding(false);
             return;
         }
         if (--this.landingTicks > 0) return;
-        this.finishLanding(uprightness(state) >= LANDING_UPRIGHT && slipAngle(state) <= LANDING_SLIP_MAX);
+        this.finishLanding(slipAngle(state) <= LANDING_SLIP_MAX);
     }
 
     private finishLanding(clean: boolean): void {

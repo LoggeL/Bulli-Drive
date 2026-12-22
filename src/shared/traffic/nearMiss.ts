@@ -1,11 +1,14 @@
 // Passing another car closely at speed (docs/sim-v3-design.md, 3): how close
-// and how fast, as one number a game rule can turn into points. Pure.
+// and how fast, as one number a game rule can turn into points (the combo
+// chain, shared/activities/combo.ts). Pure.
 
 import type { SimCar } from '../sim/types.js';
 
-// Closer than this counts (gap between the car bodies, m), and from this
-// relative speed on (m/s); at FULL_SPEED it counts in full
-export const NEAR_MISS_GAP = 1.6;
+// Closer than this counts (gap between the collision circles, m; the bodies
+// are some 0.8 m further apart), and from this relative speed on (m/s); at
+// FULL_SPEED it counts in full. Two cars in their lanes on a road of 8 m
+// pass at 1.4 m: that is traffic, not a near miss
+export const NEAR_MISS_GAP = 1.2;
 export const NEAR_MISS_SPEED = 8;
 export const NEAR_MISS_FULL_SPEED = 30;
 
@@ -18,7 +21,7 @@ export function nearMiss(gap: number, relativeSpeed: number): number {
 }
 
 /** Gap between two cars (m, collision circles; negative when they overlap). */
-export function carGap(a: SimCar, b: SimCar): number {
+export function carGap(a: Readonly<SimCar>, b: Readonly<SimCar>): number {
     const sa = a.state, sb = b.state;
     let best = Infinity;
     for (let i = -1; i <= 1; i += 2) {
@@ -34,7 +37,7 @@ export function carGap(a: SimCar, b: SimCar): number {
 }
 
 /** Speed of two cars against each other (m/s). */
-export function relativeSpeed(a: SimCar, b: SimCar): number {
+export function relativeSpeed(a: Readonly<SimCar>, b: Readonly<SimCar>): number {
     const dx = a.state.vx - b.state.vx, dz = a.state.vz - b.state.vz;
     return Math.sqrt(dx * dx + dz * dz);
 }

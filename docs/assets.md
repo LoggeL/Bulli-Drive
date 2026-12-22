@@ -42,15 +42,15 @@ Alle Dateien von [polyhaven.com](https://polyhaven.com), Lizenz [CC0 1.0](https:
 
 | Rolle | Poly-Haven-Asset | Autoren | Kachel | Im Spiel |
 |---|---|---|---|---|
-| `asphalt` | [Asphalt 02](https://polyhaven.com/a/asphalt_02) | Rob Tuytel | 3,0 m | Albedo/ARM 1024, Normal 512 |
+| `asphalt` | [Asphalt 02](https://polyhaven.com/a/asphalt_02) | Rob Tuytel | 3,0 m | nicht mehr ausgeliefert (sim v3): den Belag zeichnet `landscape.py` (Abschnitt 4) |
 | `asphalt_clean` | [Clean Asphalt](https://polyhaven.com/a/clean_asphalt) | Dimitrios Savva | 2,1 m | nicht im Spiel, nur Boden der Blender-Look-dev-Renders (`publish: []`) |
-| `sidewalk` | [Concrete Floor 03](https://polyhaven.com/a/concrete_floor_03) | Rob Tuytel, Matterfield | 2,5 m | 512 |
+| `sidewalk` | [Concrete Floor 03](https://polyhaven.com/a/concrete_floor_03) | Rob Tuytel, Matterfield | 2,5 m | Albedo und Normal 512 (Gehwege, Betonstraßen, Kanalböschungen) |
 | `stucco` | [White Stucco](https://polyhaven.com/a/white_stucco) | Amal Kumar | 2,0 m | 512 (per Vertex-Farbe getönt) |
 | `roof_tiles` | [Clay Roof Tiles 02](https://polyhaven.com/a/clay_roof_tiles_02) | Amal Kumar | 2,5 m | nicht mehr einzeln ausgeliefert (seit Phase 3 M4 nur im Kit-Atlas, Abschnitt 7) |
-| `roof_gravel` | [Tarred Gravel](https://polyhaven.com/a/tarred_gravel) | Dimitrios Savva | 2,2 m | 256 |
+| `roof_gravel` | [Tarred Gravel](https://polyhaven.com/a/tarred_gravel) | Dimitrios Savva | 2,2 m | nicht mehr einzeln ausgeliefert (nur im Kit-Atlas) |
 | `grass` | [Leafy Grass](https://polyhaven.com/a/leafy_grass) | Charlotte Baglioni | 2,0 m | Albedo 512 (Rasen der Gärten und des Parks; Normal- und ARM-Map seit Phase 3 M4 nicht mehr ausgeliefert) |
-| `grass_dry` | [Withered Grass](https://polyhaven.com/a/withered_grass) | Charlotte Baglioni | 2,0 m | 512 |
-| `sand` | [Aerial Beach 01](https://polyhaven.com/a/aerial_beach_01) | Rob Tuytel | 30 m | 256 |
+| `grass_dry` | [Withered Grass](https://polyhaven.com/a/withered_grass) | Charlotte Baglioni | 2,0 m | Albedo und Normal 512 |
+| `sand` | [Aerial Beach 01](https://polyhaven.com/a/aerial_beach_01) | Rob Tuytel | 30 m | Albedo 256 |
 | HDRI | [Victoria Sunset](https://polyhaven.com/a/victoria_sunset) | Greg Zaal | – | 1k `.hdr` (IBL, Reflexionen) |
 | HDRI | [Qwantani Sunset (Pure Sky)](https://polyhaven.com/a/qwantani_sunset_puresky) | Greg Zaal, Jarod Guest | – | 1k `.hdr` (Himmel) |
 
@@ -70,6 +70,7 @@ Die Sonnenhöhe beider HDRIs liegt bei 4–6°. Das DirectionalLight des Spiels 
 | `palm_trunk`, `palm_trunk_normal`, `palm_fronds`, `fan_fronds` | Palmen (Stamm kachelbar, Wedel freigestellt) | `palm_trunk_v2`, `palm_fronds`, `fan_fronds` |
 | `tree_cards` (+ `tree_cards.json`), `shrubs` | Baum-Karten (Eiche, Zypresse), Büsche | `tree_cards`, `shrub_card` |
 | `world_noise` | kachelbares Makro-Rauschen (prozedural erzeugt, keine KI) | – |
+| `asphalt_grain`, `road_wear`, `ground_cover`, `ground_relief`, `grass_atlas`, `leaf_atlas`, `sea_foam` (`.webp`) | Asphaltkorn, Risse und Flecken, Bewuchs und Hangrelief der Ferne, Gras und Blumen, Laubbüschel, Meerschaum. Gezeichnet von `tools/textures/landscape.py` (Python, fester Startwert), keine KI, keine fremden Quellen: eigenes Werk | – |
 | `tools/models/src/license_plate_bulli_512.png` | Nummernschild „BULLI“ | `license_plate` |
 | `tools/models/src/license_plate_{beetle,pickup,sport,jeep}_512.png` | Nummernschilder „KAEFER“, „PICKUP“, „356 B“, „THING“ | `license_plate` mit ersetztem Kennzeichen; Zuschnitt `tools/textures/generated/prep/plates.py` |
 

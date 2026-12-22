@@ -16,7 +16,7 @@ import { roadWay } from '../../tools/activities/routes.js';
 
 // How many a map of its size has to offer at least
 const MAPS: Record<MapId, { activities: number; signs: number; collectibles: number }> = {
-    'bulli-bay': { activities: 30, signs: 15, collectibles: 20 },
+    'bulli-bay': { activities: 45, signs: 20, collectibles: 30 },
     'alpen-pass': { activities: 20, signs: 8, collectibles: 10 },
     'stunt-forge': { activities: 15, signs: 6, collectibles: 10 },
     'logge-forge': { activities: 30, signs: 12, collectibles: 20 }
@@ -63,6 +63,13 @@ describe('the check of the activities', () => {
         expect(problems({ activities: [trap(-430, -20, 0)] })[0]).toContain('turned 90 degrees');
     });
 
+    it('finds a trap on a junction', () => {
+        // Main Street meets 2nd Avenue at (-390, -20)
+        const node = bay().net.nodes.find(n => n.id === 'dt-a2-s3')!;
+        expect(problems({ activities: [trap(node.x + 10, node.z, Math.PI / 2)] })[0]).toContain(`on the junction ${node.id}`);
+        expect(problems({ activities: [trap(node.x + 14, node.z, Math.PI / 2)] })).toEqual([]);
+    });
+
     it('finds a jump without its ramp and a way that meets a ramp from behind', () => {
         const jump = bay().activities.activities.find(activity => activity.id === 'jump-harbor')!;
         expect(problems({ activities: [{ ...jump, ramp: 'gone' } as ActivityDef] })[0]).toContain('there is no ramp gone');
@@ -87,19 +94,28 @@ describe('the check of the activities', () => {
 });
 
 describe('the calibration of the stars', () => {
-    it('goes by the slowest car, for drifts by the middle one', () => {
-        expect(reference('speedTrap', [180, null, 160, 200])).toBe(160);
-        expect(reference('timeRun', [40, 44, 38])).toBe(44);
-        expect(reference('driftZone', [0, null, 900, 2000, 3000])).toBe(2000);
+    it('goes by a slow and by the best car that got a result', () => {
+        expect(reference('speedTrap', [180, null, 160, 200])).toEqual({ slow: 160, best: 200 });
+        expect(reference('timeRun', [40, 44, 38])).toEqual({ slow: 44, best: 38 });
+        expect(reference('driftZone', [0, null, 900, 2000])).toEqual({ slow: 900, best: 2000 });
+        // One of five that cannot do it
+        expect(reference('stuntJump', [28, 25, 35, 31, 12])).toEqual({ slow: 25, best: 35 });
+        expect(reference('timeRun', [40, 44, 38, 90])).toEqual({ slow: 44, best: 38 });
         expect(reference('stuntJump', [null, 0])).toBeNull();
     });
 
     it('gives round thresholds, each harder than the one before', () => {
-        // 160 km/h: 88, 120 and 147.2, down to the next five
-        expect(proposeStars('speedTrap', 160)).toEqual([85, 120, 145]);
-        // 40 s: 64, 50 and 42.4, up to the next second
-        expect(proposeStars('timeRun', 40)).toEqual([64, 50, 43]);
-        expect(proposeStars('stuntJump', 1.5)).toEqual([1, 2, 3]);
+        // 84, 114.8 and 163 km/h, down to the next five
+        expect(proposeStars('speedTrap', { slow: 140, best: 163 })).toEqual([80, 110, 160]);
+        // 67.5, 54 and 41.2 s, up to the next second
+        expect(proposeStars('timeRun', { slow: 45, best: 40 })).toEqual([68, 54, 42]);
+        expect(proposeStars('stuntJump', { slow: 1.5, best: 1.5 })).toEqual([1, 2, 3]);
+        expect(proposeStars('timeRun', { slow: 2, best: 2 })).toEqual([5, 4, 3]);
+    });
+
+    it('gives no star for a jump that falls short of the other side', () => {
+        // 15 and 24 m would land in the gap of 28 m
+        expect(proposeStars('stuntJump', { slow: 30, best: 42 }, 27.5)).toEqual([28, 35, 42]);
     });
 
     it('writes a file the parser reads back unchanged', () => {
