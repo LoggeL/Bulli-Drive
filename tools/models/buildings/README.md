@@ -20,7 +20,7 @@ tools/models/buildings/
   lib/bd_kit.py     atlas UVs, mesh accumulator, walls with openings, roofs, solids, AO, export
   lib/bd_kit_render.py   Eevee look-dev scenes for the review stills
   pieces/           one module per family: downtown (groups downtown and downtown_revival),
-                    spanish, beach, industrial, pier, roadside, rocks, beachprops, landmarks,
+                    spanish, alpine, beach, industrial, pier, roadside, rocks, beachprops, landmarks,
                     arena (build(spec, lod) and render(...))
   src/              AI sheets of the atlas (shop fronts, windows and doors, two sheets of signs)
 ```
@@ -37,6 +37,17 @@ node tools/models/buildings/build-kit.mjs --only=downtown --skip-atlas
 node tools/models/buildings/build-kit.mjs --render=/tmp/kit --tag=v1   # + Eevee stills per group
 npm --prefix tools run kit:preview -- --out=/tmp/kit    # three.js stills of the packed kit
 ```
+
+One group without `tools/node_modules` and the texture sources (no gltfpack, no atlas build), with
+Blender and the repository's own packages only:
+
+```bash
+blender -b --factory-startup --python tools/models/buildings/kit.py -- --group=alpine
+node tools/models/buildings/pack-lite.mjs alpine        # -> kit_alpine.glb and its manifest entry
+```
+
+`alpine` is packed this way. `build-kit.mjs` builds it like the others; its bytes then differ, its
+geometry does not.
 
 Needs Python 3 with numpy and Pillow (atlas), Blender 5.2 LTS (`$BLENDER`, else
 `/opt/homebrew/bin/blender` ...), Node 22. A full build takes about 35 s (most of it the KTX2 encode
@@ -94,6 +105,7 @@ parameters plus resolved variant choices).
 | downtown | 7 (3-6 bays, 1-3 storeys, one corner building): 2 brick, 5 stucco | bays, floors, depth, style, corner | style `brick` (older blocks: brick, sash windows, cornice) or `stucco` (tinted stucco, moulded surrounds, cornice); shops per 1-2 bays with sign boards (4 fronts, 11 trades: bakery, hardware, books, coffee, taqueria, ice cream, cycles, realty, tackle, surf, diner; neighbours differ), awnings (4 canvas colours), a street door to the upper floors, window type, paired or single windows, roof units |
 | downtown_revival | 7 (2-5 bays, 1-3 storeys, one corner building): 3 mission, 4 deco | as downtown | style `mission` (Mission / Spanish Colonial Revival: lime-white stucco, arched windows and door, clay tile pent roof along the parapet, curved central parapet) or `deco` (Art Deco / Streamline: pastel stucco, accent-coloured pilaster fins at the bay lines rising above a stepped central parapet, three speed lines) |
 | spanish | 5 (10-16 m, 1-2 storeys, rectangle or L) | width, depth, floors, plan, garage | stucco tint, gable or hip roof, wing side, garage side, grilles, balcony |
+| alpine | 7 houses (10-15 m, 2 storeys; gable or eaves to the street, or a farm with its barn) and a church (26 m, onion dome) | form, width, depth, roof, wood, plaster, shutters | lime-white or cream plaster, upper storey in dark, honey or weathered wood, shutters green, red or brown, balcony with flower boxes, grey shingles or a layer of snow, bench, wood pile, chimney |
 | beach | 4 (8-11 m, 1-2 storeys, house or surf/fish shop) | width, depth, floors, shop | siding and roof colours, gable to the street or along it, window type, steps side, shop sign |
 | industrial | 3 (24-48 m, 7-10 m eaves) | bays, depth, eave, dock | cladding and roof colours, sign (cannery / fish co.), side door, loading dock |
 | pier | plain, lamp (lamps + bench), end | length, width, pile_depth, kind | - |
@@ -123,12 +135,13 @@ at LOD2, visible when the LOD switches); the cuts at the texture periods therefo
 why the LOD2 budget of a building is 1 000 triangles and the coarsest LOD may keep 60 % of LOD0
 (the plain halls: their LOD0 has few details to drop). Pieces whose LOD0 already fits the
 coarsest LOD's budget (small landmarks and props) are exempt from the fraction. One primitive per
-LOD, at most 440 KB per group GLB and 2.4 MB for all groups, the atlas at most 1.7 MB with at
-least 80 px/m on every tile. Scenarios: a Main Street view with 8/16/24 buildings of one downtown
+LOD, at most 440 KB per group GLB and 2.4 MB for the groups of one map (a map loads only those
+with pieces it draws, `src/client/world/kitPieces.ts`), the atlas at most 1.7 MB with at least
+80 px/m on every tile. Scenarios: a Main Street view with 8/16/24 buildings of one downtown
 group at LOD0/1/2 stays under 90 000 triangles (today 81 000 and 68 000), the harbour with 3 halls
 per LOD under 15 000 (shares of the 500k tier low frame budget).
 
-Today: 11 groups, 52 pieces, all groups 2.06 MB, the atlas 1.03 MB; the largest pieces are the
+Today: 13 groups, all together 2.8 MB, the atlas 1.03 MB; the largest pieces are the
 brick corner building (3 104 / 2 116 / 940 triangles) and the deco corner building
 (2 016 / 1 790 / 984).
 

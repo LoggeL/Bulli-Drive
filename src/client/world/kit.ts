@@ -8,9 +8,10 @@ import { patchWorldMaterial } from './materials.js';
 // The building kit of the curated map (tools/models/buildings, public/models/kit,
 // docs/phase-3-design.md A23, A24, A41): one meshopt GLB per group, three
 // LODs per piece, all pieces on one material with a shared KTX2 atlas.
-// Loaded once; every piece's LODs are turned into plain arrays in the
-// piece's own frame (origin on the ground at the street front, front along
-// +z), which the chunk builder transforms and merges (kitCells.ts, mapWorld).
+// A map loads the groups with the pieces it draws (kitPieces.ts), each once
+// per page; every piece's LODs are turned into plain arrays in the piece's
+// own frame (origin on the ground at the street front, front along +z),
+// which the chunk builder transforms and merges (kitCells.ts, mapWorld).
 
 export interface KitGeometry {
     positions: Float32Array;
@@ -29,15 +30,27 @@ export interface KitPieceData {
 }
 
 export interface KitCatalog {
+    // The pieces of all groups loaded so far
     pieces: Map<string, KitPieceData>;
     material: THREE.Material;
     // The atlas textures (for the instanced props' material)
     textures: THREE.Texture[];
 }
 
+/** The kit of the page: `load` fetches the groups holding these pieces (those already in count at once). */
+export interface KitLibrary {
+    load(pieces: Iterable<string>): Promise<KitCatalog>;
+}
+
 interface KitManifest {
-    groups: Record<string, { file: string; hash: string; bytes: number }>;
+    groups: Record<string, { file: string; hash: string; bytes: number; pieces: Record<string, unknown> }>;
     atlas: Record<string, { file: string; hash: string; bytes: number }>;
+}
+
+/** The manifest's groups holding any of the pieces, in the manifest's order. */
+export function groupsOf(manifest: { groups: Record<string, { pieces: Record<string, unknown> }> }, pieces: Iterable<string>): string[] {
+    const wanted = new Set(pieces);
+    return Object.keys(manifest.groups).filter(group => Object.keys(manifest.groups[group].pieces).some(piece => wanted.has(piece)));
 }
 
 const BASE = `${import.meta.env.BASE_URL}models/kit/`;
@@ -124,16 +137,16 @@ function kitMaterial(source: THREE.MeshStandardMaterial, tier: RenderTier): THRE
 }
 
 /**
- * Loads every group of the kit (GLTFLoader with meshopt and KTX2). The atlas
- * is referenced by every GLB; a shared KTX2 loader answers each URL once,
- * so it is fetched, transcoded and uploaded once.
+ * Opens the kit: its manifest and loaders (GLTFLoader with meshopt and
+ * KTX2). The atlas is referenced by every GLB; a shared KTX2 loader answers
+ * each URL once, so it is fetched, transcoded and uploaded once.
  */
-export async function loadKit(
+export async function openKit(
     renderer: THREE.WebGLRenderer,
     tier: RenderTier,
     // The files' downloads (GLBs and atlas), for the loading screen
     tally: FetchTally = new FetchTally()
-): Promise<KitCatalog> {
+): Promise<KitLibrary> {
     const [{ GLTFLoader }, { MeshoptDecoder }, ktx2] = await Promise.all([
         import('three/examples/jsm/loaders/GLTFLoader.js'),
         import('three/examples/jsm/libs/meshopt_decoder.module.js'),
@@ -149,8 +162,7 @@ export async function loadKit(
     // Software WebGL draws the kit with its albedo and emission only: the
     // normal and ARM maps would cost it a transcode and an upload for nothing
     const unused = tier === 'software' ? /kit_atlas_(normal|arm)\.ktx2$/ : null;
-    // What comes over the network: every group, the atlas maps this tier uses
-    for (const group of Object.values(manifest.groups)) tally.expect(group.file, group.bytes);
+    // What comes over the network: the atlas maps this tier uses, the groups as they are asked for
     for (const entry of Object.values(manifest.atlas)) if (!unused?.test(entry.file)) tally.expect(entry.file, entry.bytes);
     sharedKtx2.load = ((url: string, onLoad: (texture: THREE.Texture) => void, _progress?: unknown, onError?: (error: unknown) => void) => {
         let texture = textures.get(url);
@@ -170,52 +182,74 @@ export async function loadKit(
     const loader = new GLTFLoader();
     loader.setMeshoptDecoder(MeshoptDecoder);
     loader.setKTX2Loader(sharedKtx2);
-    const groups = Object.values(manifest.groups);
-    const scenes = await Promise.all(groups.map(group =>
-        loader.loadAsync(`${BASE}${group.file}?v=${group.hash}`, tally.listener(group.file))
-            .finally(() => tally.fetched(group.file))
-            .then(gltf => gltf.scene)));
-
     const pieces = new Map<string, KitPieceData>();
+    let catalog: KitCatalog | null = null;
+    // The groups asked for so far; a failed one may be asked for again
+    const groups = new Map<string, Promise<void>>();
+    const loadGroup = async (name: string): Promise<void> => {
+        const group = manifest.groups[name];
+        tally.expect(group.file, group.bytes);
+        const { scene } = await loader.loadAsync(`${BASE}${group.file}?v=${group.hash}`, tally.listener(group.file))
+            .finally(() => tally.fetched(group.file));
+        const source = addPieces(scene, pieces);
+        if (!source) throw new Error(`kit: no material in ${group.file}`);
+        // One material for all groups: the first one's, with the shared atlas
+        catalog ??= {
+            pieces,
+            material: kitMaterial(source, tier),
+            textures: [source.map, source.normalMap, source.aoMap, source.emissiveMap].filter((t): t is THREE.Texture => !!t)
+        };
+        // The GLB's geometry lives on in the arrays; its GPU side never existed
+        scene.traverse(object => (object as THREE.Mesh).geometry?.dispose());
+    };
+    return {
+        async load(wanted) {
+            await Promise.all(groupsOf(manifest, wanted).map(name => {
+                let group = groups.get(name);
+                if (!group) {
+                    group = loadGroup(name);
+                    groups.set(name, group);
+                    group.catch(() => groups.delete(name));
+                }
+                return group;
+            }));
+            if (!catalog) throw new Error('kit: none of the pieces is in the kit');
+            return catalog;
+        }
+    };
+}
+
+/** Reads a group's pieces into the catalogue's arrays; returns the group's material. */
+function addPieces(scene: THREE.Object3D, pieces: Map<string, KitPieceData>): THREE.MeshStandardMaterial | null {
     let source: THREE.MeshStandardMaterial | null = null;
     const inverse = new THREE.Matrix4();
-    for (const scene of scenes) {
-        scene.updateMatrixWorld(true);
-        scene.traverse(object => {
-            const extras = object.userData as { kit_piece?: string; category?: string; lod_distances?: number[] };
-            if (!extras.kit_piece) return;
-            inverse.copy(object.matrixWorld).invert();
-            const lods: KitGeometry[] = [];
-            let windows: NumberedWindow[] | undefined;
-            for (let l = 0; l < 3; l++) {
-                const lod = object.getObjectByName(`${extras.kit_piece}_lod${l}`);
-                const arrays = lod ? extractLod(lod, inverse) : null;
-                if (!arrays) continue;
-                const numbered = numberWindows(arrays, windows);
-                windows ??= numbered;
-                lods.push(arrays);
-            }
-            object.traverse(child => {
-                const mesh = child as THREE.Mesh;
-                if (!source && mesh.isMesh) source = mesh.material as THREE.MeshStandardMaterial;
-            });
-            if (lods.length) {
-                pieces.set(extras.kit_piece, {
-                    id: extras.kit_piece, category: extras.category ?? 'building', lods,
-                    lodDistances: extras.lod_distances ?? [60, 180]
-                });
-            }
+    scene.updateMatrixWorld(true);
+    scene.traverse(object => {
+        const extras = object.userData as { kit_piece?: string; category?: string; lod_distances?: number[] };
+        if (!extras.kit_piece) return;
+        inverse.copy(object.matrixWorld).invert();
+        const lods: KitGeometry[] = [];
+        let windows: NumberedWindow[] | undefined;
+        for (let l = 0; l < 3; l++) {
+            const lod = object.getObjectByName(`${extras.kit_piece}_lod${l}`);
+            const arrays = lod ? extractLod(lod, inverse) : null;
+            if (!arrays) continue;
+            const numbered = numberWindows(arrays, windows);
+            windows ??= numbered;
+            lods.push(arrays);
+        }
+        object.traverse(child => {
+            const mesh = child as THREE.Mesh;
+            if (!source && mesh.isMesh) source = mesh.material as THREE.MeshStandardMaterial;
         });
-    }
-    if (!source) throw new Error('kit: no material in the GLBs');
-    const base = source as THREE.MeshStandardMaterial;
-    // The GLBs' geometry lives on in the arrays; their GPU side never existed
-    for (const scene of scenes) scene.traverse(object => (object as THREE.Mesh).geometry?.dispose());
-    return {
-        pieces,
-        material: kitMaterial(base, tier),
-        textures: [base.map, base.normalMap, base.aoMap, base.emissiveMap].filter((t): t is THREE.Texture => !!t)
-    };
+        if (lods.length) {
+            pieces.set(extras.kit_piece, {
+                id: extras.kit_piece, category: extras.category ?? 'building', lods,
+                lodDistances: extras.lod_distances ?? [60, 180]
+            });
+        }
+    });
+    return source;
 }
 
 // ---- Placing and merging ----

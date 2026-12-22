@@ -1,5 +1,5 @@
 {
-  "_doc": "Budgets of the building kit (public/models/kit), enforced by build-kit.mjs and tests/tools/models/buildingKit.test.ts. Every piece LOD is one primitive of the shared kit_atlas material, so a chunk that merges all kit pieces costs one draw call (plus its shadow pass); the triangle limits keep a downtown view inside the tier budgets of docs/phase-3-design.md section 10 (tier low <= 500k triangles for the whole frame): see `scenarios`. LOD distances per category live in kit.json.",
+  "_doc": "Budgets of the building kit (public/models/kit), enforced by build-kit.mjs and tests/tools/models/buildingKit.test.ts. Every piece LOD is one primitive of the shared kit_atlas material, so a chunk that merges all kit pieces costs one draw call (plus its shadow pass); the triangle limits keep a downtown view inside the tier budgets of docs/phase-3-design.md section 10 (tier low <= 500k triangles for the whole frame): see `scenarios`. LOD distances per category live in kit.json. A map loads only the groups holding the pieces it draws (src/client/world/kitPieces.ts): maxBytesPerMap limits their GLBs together, for every map (checked by the test, which knows the maps).",
   "categories": {
     "building": { "lods": { "0": { "maxTriangles": 4000 }, "1": { "maxTriangles": 2500 }, "2": { "maxTriangles": 1000 } } },
     "landmark": { "lods": { "0": { "maxTriangles": 3000 }, "1": { "maxTriangles": 1500 }, "2": { "maxTriangles": 400 } } },
@@ -8,7 +8,7 @@
   "maxPrimitivesPerLod": 1,
   "lod2MaxFractionOfLod0": 0.6,
   "maxBytesPerGroup": 440000,
-  "maxBytesAllGroups": 2400000,
+  "maxBytesPerMap": 2400000,
   "atlas": { "maxBytes": 1700000, "minPixelsPerMetre": 80 },
   "requiredMaterial": "kit_atlas",
   "requiredExtensions": ["EXT_meshopt_compression", "KHR_mesh_quantization", "KHR_texture_basisu"],
