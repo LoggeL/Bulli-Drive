@@ -86,6 +86,21 @@ describe('the goal chosen', () => {
         expect(kinds).toContain('speedZone');
     });
 
+    it('is rather something else after a go without a star, and no tour of minutes', () => {
+        const next = (stars: number) => {
+            const drive = new Drive(trap('t1', 250), trap('t2', 600), zone('z', 700));
+            drive.car.z = 300;
+            drive.keeper.finished(trap('t1', 250), stars);
+            return drive.id;
+        };
+        expect(next(1)).toBe('t2');
+        expect(next(0)).toBe('z');
+        const run = (id: string, z: number, seconds: number): ActivityDef => ({
+            id, kind: 'timeRun', name: id, stars: [seconds, seconds - 10, seconds - 20], gates: [z, z + 300].map(at => ({ x: 0, z: at, yaw: 0, width: 12 }))
+        });
+        expect(new Drive(run('tour', 500, 300), run('sprint', 800, 60)).id).toBe('sprint');
+    });
+
     it('is the tracked one, wherever it is and whatever it has', () => {
         const drive = new Drive(trap('near', 300), trap('tracked', -900));
         drive.stars = { tracked: 3 };

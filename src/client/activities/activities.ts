@@ -79,7 +79,8 @@ function announceLevel({ levelUp, unlocks }: Gain): void {
 function onResult(result: ActivityResult): void {
     const { activity, value, stars } = result;
     const gain = activityStore.enter(activitySession.mapId, result);
-    goalDone(activity.id);
+    goals?.finished(activity, stars);
+    if (target?.activity.id === activity.id) target = null;
     chosen.delete(activity.id);
     // Someone who has a star here and just drives through needs no card
     if (stars > 0 || !gain.before?.stars || !passedBy(activity, value)) hud?.result(result, gain, activityStore.nextUnlock);
@@ -92,13 +93,8 @@ function onResult(result: ActivityResult): void {
 function onStarted({ activity }: ActivityAttempt): void {
     // A run begun once more on its way stays what it was
     if (goals?.goal?.id === activity.id || activitySession.tracked === activity.id) chosen.add(activity.id);
-    goalDone(activity.id);
-}
-
-// The line under the radar goes on to something else
-function goalDone(id: string): void {
-    goals?.started(id);
-    if (target?.activity.id === id) target = null;
+    goals?.started(activity.id);
+    if (target?.activity.id === activity.id) target = null;
 }
 
 // Tells why an attempt is over, if it was on screen. One driven into by

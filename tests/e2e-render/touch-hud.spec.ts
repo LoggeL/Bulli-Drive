@@ -149,6 +149,7 @@ test('the Party, open world and race touch HUD in eight viewports: nothing overl
         }
         problems.push(...thumbProblems(viewport, boxes));
         problems.push(...await driveHudProblems(page, viewport, road));
+        problems.push(...await goalLineProblems(page, viewport, road));
         // The room chip (inside #player-list) stays clear of the map and the controls
         const chip = (await page.locator('#room-chip').boundingBox())!;
         if (chip.x < 0 || chip.x + chip.width > viewport.width) problems.push(`${viewport.name}: #room-chip off screen ${round(chip)}`);
@@ -235,6 +236,42 @@ async function driveHudProblems(page: Page, viewport: { name: string; width: num
             if (overlaps(box, other.box)) problems.push(`${viewport.name}: ${selector} ${round(box)} overlaps ${other.selector} ${round(other.box)}`);
         }
     }
+    return problems;
+}
+
+/** The line with the next goal, and the card of a go without a star: both are read while driving, so nothing of them may be cut off. */
+async function goalLineProblems(page: Page, viewport: { name: string; width: number; height: number }, road: Box): Promise<string[]> {
+    const problems: string[] = [];
+    for (const selector of ['#activity-hint', '.activity-card']) {
+        const cut = await page.evaluate(shown => {
+            const hint = document.querySelector<HTMLElement>('#activity-hint')!, card = document.querySelector<HTMLElement>('.activity-card')!;
+            hint.querySelector('.activity-hint-name')!.textContent = 'Rattlesnake Canyon · 1230 m';
+            hint.querySelector('.activity-hint-task')!.textContent = 'Average 110 km/h for ★ · Velvet Green';
+            card.innerHTML = '<canvas class="activity-icon" width="72" height="72"></canvas>'
+                + '<span class="activity-card-text"><span class="activity-card-eyebrow plain">Speed trap</span><strong class="activity-card-title">Mission Street</strong>'
+                + '<span class="activity-card-note"><span>First star at 85 km/h</span><span class="activity-card-more"> · Your best 80 km/h</span></span></span>'
+                + '<span class="activity-card-side"><span class="activity-stars"><i>★</i><i>★</i><i>★</i></span><strong class="activity-card-value">144 km/h</strong></span>';
+            hint.hidden = shown !== '#activity-hint';
+            card.hidden = !hint.hidden;
+            const parts = hint.hidden ? ['.activity-card-title', '.activity-card-note'] : ['.activity-hint-name', '.activity-hint-task'];
+            return parts.filter(part => {
+                const node = document.querySelector<HTMLElement>(part)!;
+                return node.getClientRects().length === 0 || node.scrollWidth > node.clientWidth;
+            });
+        }, selector);
+        // The task may lose its last word on the narrowest screen, never what to do
+        for (const part of cut) if (part !== '.activity-hint-task' || viewport.width >= 640) problems.push(`${viewport.name}: ${part} is cut off`);
+        const box = await page.locator(selector).boundingBox();
+        if (!box) problems.push(`${viewport.name}: ${selector} not shown`);
+        else if (overlaps(box, road)) problems.push(`${viewport.name}: ${selector} ${round(box)} stands before the road ${round(road)}`);
+        for (const control of DRIVE_HUD.filter(entry => !entry.startsWith('.activity'))) {
+            const other = await page.locator(control).boundingBox();
+            if (box && other && overlaps(box, other)) problems.push(`${viewport.name}: ${selector} ${round(box)} overlaps ${control} ${round(other)}`);
+        }
+    }
+    await page.evaluate(() => {
+        for (const selector of ['#activity-hint', '.activity-card']) document.querySelector<HTMLElement>(selector)!.hidden = true;
+    });
     return problems;
 }
 

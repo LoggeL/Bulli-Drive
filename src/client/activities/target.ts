@@ -25,6 +25,11 @@ const AGAIN_COST = 90;
 const THIRD_COST = 2000;
 // By the stars won there: the third one is work
 const STARS_COST = [0, 80, 200, 0];
+// Per second a time run may take: a tour of five minutes is no next thing
+const RUN_COST = 2;
+// A kind the last go of which brought no star comes less often for a while
+const HARD_S = 180;
+const HARD_COST = 300;
 // Started or left behind a moment ago
 const LATELY_S = 60;
 const LATELY_COST = 3000;
@@ -105,6 +110,8 @@ export class GoalKeeper {
     // When an activity was last started or left, by its ID
     private readonly lately = new Map<string, number>();
     private readonly kinds: ActivityKind[] = [];
+    // When a kind last went without a star
+    private readonly hard = new Map<ActivityKind, number>();
 
     constructor(private readonly map: MapData) {
         this.entries = compileEntries(map);
@@ -125,10 +132,17 @@ export class GoalKeeper {
         this.entry = null;
     }
 
-    /** An activity began or has a result: its turn is over for a while. */
+    /** An activity began: its turn is over for a while. */
     started(id: string): void {
         this.lately.set(id, this.clock);
         if (this.goal?.id === id) this.entry = null;
+    }
+
+    /** An activity has a result. */
+    finished({ id, kind }: ActivityDef, stars: number): void {
+        this.started(id);
+        if (stars > 0) this.hard.delete(kind);
+        else this.hard.set(kind, this.clock);
     }
 
     /** `dt` seconds on; `starsOf`: the stars the player has there; `tracked`: picked in the codex; `free`: a new goal would be seen. */
@@ -231,6 +245,8 @@ export class GoalKeeper {
             const way = this.way(entry, car);
             const [x, z] = entry.lead[this.reached(entry, car) ? entry.lead.length - 1 : 0];
             const score = way + STARS_COST[stars]
+                + (activity.kind === 'timeRun' ? activity.stars[0] * RUN_COST : 0)
+                + (this.clock - (this.hard.get(activity.kind) ?? -Infinity) < HARD_S ? HARD_COST : 0)
                 + (way < near ? NEAR_COST : 0)
                 + (Math.abs(turnTo(car, x, z)) > BEHIND ? BEHIND_COST : 0)
                 + (activity.kind !== last ? 0 : last === before ? THIRD_COST : AGAIN_COST)
