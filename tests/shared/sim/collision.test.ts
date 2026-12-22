@@ -83,8 +83,8 @@ describe('v2 wall response', () => {
     it('lets every car get off a wall again with throttle and full lock when it hit it at an angle', () => {
         const world = createGroundWorld(() => 0, [{ kind: 'box', x: 0, z: 40, hw: 300, hd: 0.5, top: 4 }]);
         for (const classId of CAR_CLASS_IDS) {
-            // 45° and 25° off the wall's normal
-            for (const angle of [45, 25]) {
+            // Off the wall's normal: at 10° it is all but head-on
+            for (const angle of [45, 25, 10]) {
                 const car = spawnCar(world, 'a', classId, 0, 25, angle * DEG, 15);
                 let hit = -1, off = -1;
                 drive(car, world, 420, () => ({ throttle: 255, steer: hit < 0 ? 0 : 127 }), tick => {

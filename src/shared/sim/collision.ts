@@ -26,6 +26,10 @@ const PUSH_MAX = 0.6;
 // tail and leaves by itself: only nudged (m per substep), not shoved
 const LEAVE_PUSH = 0.005;
 const LEAVE_SPEED = 0.5;
+// Slower than this along a wall (m/s) its friction fades out, with the square
+// of the speed: else it holds a car that leans on it, and with throttle and
+// full lock the nose never comes round
+const WALL_SLIDE = 6;
 // A car this much farther from a ramp than it can drive in the tick does not
 // get onto it, even when walls and cars shove it (m)
 const RAMP_REACH = 8;
@@ -273,7 +277,8 @@ function applyWallImpulse(car: SimCar, rcx: number, rcz: number, nx: number, nz:
     if (vt > 1e-9) {
         tx /= vt; tz /= vt;
         const Kt = rig.invMass + turnByImpulse(rig, tx, 0, tz, rcx, ry, rcz);
-        const jt = -Math.min(vt / Kt, T.WALL_FRICTION * jn);
+        const slide = vt < WALL_SLIDE ? vt / WALL_SLIDE : 1;
+        const jt = -Math.min(vt / Kt, T.WALL_FRICTION * slide * slide * jn);
         jx += jt * tx; jz += jt * tz;
     }
     s.vx += jx * rig.invMass;
