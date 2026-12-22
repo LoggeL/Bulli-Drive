@@ -39,6 +39,10 @@ const FRICTION = 15;
 const LANDING = 0.35;
 // Struck again later than this (s) a piece goes under the car, not ahead of it
 const THROWN_S = 0.6;
+// Off the ground a piece hops up at this speed at most (m/s), and its ends
+// move at this speed at most against each other
+const HOP = 2.6;
+const SPIN = 8;
 // Under a car's body (m)
 const CLEARANCE = 0.24;
 // Pieces keep this far off its sides and its roof (m)
@@ -143,6 +147,8 @@ interface Piece {
     // Its foot when it stood, and how it has turned since
     x0: number; y0: number; z0: number;
     readonly turn: THREE.Quaternion;
+    // From foot to head, as `turn` has it
+    readonly axis: THREE.Vector3;
     // The axis that ends up on top, when it stood
     readonly up: THREE.Vector3;
     roll: number;
@@ -171,7 +177,7 @@ function emptyPiece(): Piece {
     return {
         item: null, style: STYLES.post, order: 0, from: 0, to: 1, rooted: false, length: 1,
         px: 0, py: 0, pz: 0, qx: 0, qy: 0, qz: 0, ux: 0, uy: 0, uz: 0, vx: 0, vy: 0, vz: 0,
-        x0: 0, y0: 0, z0: 0, turn: new THREE.Quaternion(), up: new THREE.Vector3(),
+        x0: 0, y0: 0, z0: 0, turn: new THREE.Quaternion(), axis: new THREE.Vector3(), up: new THREE.Vector3(),
         roll: 0, limit: 0, age: 0, calm: 0, rest: -1, sink: 0
     };
 }
@@ -381,6 +387,7 @@ export class Breakables {
         piece.length = _old.distanceTo(_dir);
         piece.up.setFromMatrixColumn(_m, style.up).normalize();
         piece.turn.identity();
+        piece.axis.subVectors(_dir, _old).normalize();
         piece.age = piece.calm = piece.sink = 0;
         piece.rest = -1;
         piece.limit = speed * 1.15 + 4;
@@ -480,10 +487,10 @@ export class Breakables {
     private step(piece: Piece, dt: number, cars: readonly BreakerCar[], count: number): void {
         for (let c = 0; c < count; c++) if (this.reaches(cars[c], piece)) this.pushOut(piece, cars[c]);
         const { style, rooted, length } = piece;
-        _old.set(piece.qx - piece.px, piece.qy - piece.py, piece.qz - piece.pz).normalize();
+        this.follow(piece);
 
         // How far it is turned out of its flat side decides how high it lies
-        const lying = this.untwist(piece, _old);
+        const lying = this.untwist(piece);
         const flat = Math.abs(Math.cos(lying)), edge = Math.abs(Math.sin(lying));
         const footHigh = style.flat[0] * flat + style.edge[0] * edge, headHigh = style.flat[1] * flat + style.edge[1] * edge;
 
@@ -519,21 +526,31 @@ export class Breakables {
             if (headFall < -1) { piece.vy = -headFall * BOUNCE; kept *= 1 - LANDING; }
             piece.vx *= kept; piece.vz *= kept;
         }
+        if (footDown || headDown) {
+            // A spinning post must not catapult itself off the ground
+            piece.uy = Math.min(piece.uy, HOP);
+            piece.vy = Math.min(piece.vy, HOP);
+        }
         this.limitSpeed(piece);
         piece.px = px; piece.py = py; piece.pz = pz;
         piece.qx = qx; piece.qy = qy; piece.qz = qz;
 
-        // The turn of the stick, and the roll about it: free in the air, onto its flat side on the ground
-        _dir.set(qx - px, qy - py, qz - pz).normalize();
-        piece.turn.premultiply(_q.setFromUnitVectors(_old, _dir));
+        this.follow(piece);
+        // It rolls about its axis: free in the air, onto its flat side on the ground
         const down = footDown || headDown;
         if (down) piece.roll = -lying * 9;
-        if (piece.roll) piece.turn.premultiply(_q.setFromAxisAngle(_dir, piece.roll * dt));
-        piece.turn.normalize();
+        if (piece.roll) piece.turn.premultiply(_q.setFromAxisAngle(piece.axis, piece.roll * dt)).normalize();
 
         const fastest = Math.max(piece.ux * piece.ux + piece.uy * piece.uy + piece.uz * piece.uz, piece.vx * piece.vx + piece.vy * piece.vy + piece.vz * piece.vz);
         piece.calm = headDown && (rooted || footDown) && fastest < 0.09 && edge < 0.06 ? piece.calm + dt : 0;
         if (piece.calm > 0.2) piece.rest = 0;
+    }
+
+    // Turns the piece to where its ends are now
+    private follow(piece: Piece): void {
+        _dir.set(piece.qx - piece.px, piece.qy - piece.py, piece.qz - piece.pz).normalize();
+        piece.turn.premultiply(_q.setFromUnitVectors(piece.axis, _dir)).normalize();
+        piece.axis.copy(_dir);
     }
 
     private limitSpeed(piece: Piece): void {
@@ -546,10 +563,17 @@ export class Breakables {
             const f = piece.limit / head;
             piece.vx *= f; piece.vy *= f; piece.vz *= f;
         }
+        const dx = piece.vx - piece.ux, dy = piece.vy - piece.uy, dz = piece.vz - piece.uz, spin = Math.hypot(dx, dy, dz);
+        if (spin > SPIN && !piece.rooted) {
+            const f = (1 - SPIN / spin) / 2;
+            piece.ux += dx * f; piece.uy += dy * f; piece.uz += dz * f;
+            piece.vx -= dx * f; piece.vy -= dy * f; piece.vz -= dz * f;
+        }
     }
 
     // How far the piece is rolled about its axis out of lying flat (rad); 0 while it stands upright
-    private untwist(piece: Piece, axis: THREE.Vector3): number {
+    private untwist(piece: Piece): number {
+        const { axis } = piece;
         _want.set(0, 1, 0).addScaledVector(axis, -axis.y);
         if (_want.lengthSq() < 0.05) return 0;
         _up.copy(piece.up).applyQuaternion(piece.turn);
@@ -607,8 +631,15 @@ export class Breakables {
                 piece.vx += nx * add * head; piece.vy += ny * add * head; piece.vz += nz * add * head;
             }
         }
-        if (pushed) piece.limit = Math.max(piece.limit, Math.hypot(car.vx, car.vz) * 1.15 + 4);
-        return pushed;
+        if (!pushed) return false;
+        piece.limit = Math.max(piece.limit, Math.hypot(car.vx, car.vz) * 1.15 + 4);
+        // As long as before again, here and not in step(): there it would count as speed
+        const dx = piece.qx - piece.px, dy = piece.qy - piece.py, dz = piece.qz - piece.pz;
+        const d = Math.max(1e-6, Math.sqrt(dx * dx + dy * dy + dz * dz)), off = (d - piece.length) / d;
+        const foot = piece.rooted ? 0 : off / 2, head = off - foot;
+        piece.px += dx * foot; piece.py += dy * foot; piece.pz += dz * foot;
+        piece.qx -= dx * head; piece.qy -= dy * head; piece.qz -= dz * head;
+        return true;
     }
 
     /** Puts every piece where it is now into the meshes. */
