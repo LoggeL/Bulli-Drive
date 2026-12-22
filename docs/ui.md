@@ -201,7 +201,7 @@ Das linke Panel ist 360 px breit und vertikal zentriert. Autoreihe und Werte lie
 
 **Handy hoch** (iPhone 13, Pixel 7, ab 360×640): Oben liegen Wortmarke und ⚙, darunter die Showroom-Fläche (etwa 50–55 %) mit Autoname, Pfeilen ‹ ›, Punkten und den drei Werten (seit dem Review in einer Zeile, damit das Auto die Höhe bekommt). Unten folgt ein Glas-Sheet mit acht Lack-Chips (44 px), dem Namensfeld mit Label, den Modi als Segmentsteuerung mit einer Zeile Beschreibung und einem vollbreiten DRIVE-Button (56 px) im Daumenbereich über `env(safe-area-inset-bottom)`. Im Karussell wischt man auf der Showroom-Fläche. Unter 700 px Höhe (iPhone SE hoch) werden die Werte zu einer Zeile, und die Lack-Chips wandern in eine horizontal scrollende Reihe. DRIVE bleibt ohne Scrollen sichtbar.
 
-**Handy quer** (iPhone SE quer 667×375 und kleiner): Das Auto steht links vollflächig, rechts liegt ein Panel von 320 px, das intern scrollt. DRIVE klebt am unteren Rand des Panels (`position: sticky`), Name, Lack und Modus stehen darüber. Das behebt den heutigen Befund, dass START unter der sichtbaren Fläche liegt. Die Autopfeile sitzen links und rechts am Auto. Die Safe Areas der Notch-Seiten werden eingehalten. Seit dem Review: Die Lack-Chips stehen quer in zwei Reihen à vier, damit jedes Ziel 44×44 px hat. Unter der Segmentsteuerung steht eine Zeile zum gewählten Modus wie im Hochformat. Auf dem iPhone 13 quer (750×342) passt alles ohne Scrollen, auf dem kleinsten Gerät (568×320) liegt nur diese Zeile unter DRIVE. Unter 640 px Breite ist die Wortmarke kleiner, damit sie nicht an die Werkzeuge stößt.
+**Handy quer** (bis 520 px Höhe): Das Auto steht links vollflächig, rechts liegt ein Panel von `min(380px, 47vw)`. Name mit Label, Lack, Karte, Modus und DRIVE sind ohne Scrollen zu sehen, geprüft von 568×320 bis 932×430 und bei 780×290 (iPhone mit Browserleisten). Damit das passt, steht das Label des Namens neben dem Feld, die Lack-Chips laufen in einer waagerecht scrollenden Reihe (die gewählte Farbe rückt ins Bild), und das Label „Mode“ gibt es nur für Screenreader. Die Autopfeile sitzen links und rechts am Auto. Die Safe Areas der Notch-Seiten werden eingehalten. Unter 640 px Breite ist die Wortmarke kleiner, damit sie nicht an die Werkzeuge stößt.
 
 ### 4.3 Elemente
 
@@ -450,7 +450,7 @@ Ein Review mit gedrosseltem Netz, frischen Browser-Kontexten und einer eigenen M
 | Ladebalken erreicht nie 100 %, „LOADING 99 %“ an DRIVE, lange Stufen auf 4G | Behoben: Lauf auf 100 % vor dem Ausblenden, schnelleres Aufholen, Schimmer, ruhiges DRIVE (D31), Gewichte kalibriert (3.2) |
 | Zähler stehen auf 0/N, Schritt springt, „Warming up shaders“, „Loading“ | Behoben: Bytes und Dateien nach dem Abruf (D38), 1,5 s Haltezeit, „Preparing the view“, nächster Schritt statt „Loading“ |
 | Modusbeschreibungen in Arial | Behoben: `font: inherit` für Knöpfe und Felder im Menü (ohne Spezifität) |
-| Lack-Chips quer kleiner als 44 px, Namensfeld 42 px | Behoben: zwei Reihen à vier mit 44×44-px-Zielen, Feld 44 px |
+| Lack-Chips quer kleiner als 44 px, Namensfeld 42 px | Behoben: zwei Reihen à vier mit 44×44-px-Zielen, Feld 44 px (seit sim v3 eine scrollende Reihe, siehe 4.2) |
 | Kein Server: Loader behauptet „Loading Bulli Bay“, Pille auf dem Auto, Reload erst nach 30 s | Behoben (D32) |
 | Kein-WebGL-Karte überlappt die Wortmarke, Text setzt einen Absturz voraus | Behoben: Panel aus, Karte allein; zwei Texte je Vorgeschichte |
 | Lite: Menübild fällt gegen die Key-Art ab | Behoben: Lite-Key-Arts aus dem Lite-Render (D29) |

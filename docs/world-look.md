@@ -237,7 +237,7 @@ Ein Review der Screenshots und Messungen brachte 20 Befunde. Umgesetzt (Wirkung 
 
 **Handy-Budget mit Mitspielern.** Siehe [`docs/cars.md`](cars.md): Fremde Autos kosten auf Tier low 3–4 statt rund 14 Draw Calls. Gemessen im Hochformat: 88 Calls allein, 105 mit sieben Autos (vorher rund 190).
 
-**HUD (`style.css`).** Auf Handys ist das Boost-Label fett, voll deckend und hat einen dunklen Halo. Im Hochformat ab 375 px steht die Münz-/Lebens-Pille in der oberen Reihe zwischen Minimap und Rang, der Boost-Balken darunter. Die Straße vor dem Auto bleibt frei.
+**HUD (`style.css`).** Wo die Felder sitzen, steht in [`docs/sim-v3-design.md`](sim-v3-design.md) 5.8.
 
 **Verworfen bzw. offen:**
 
