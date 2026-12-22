@@ -31,14 +31,15 @@ function groundWorld(options: GroundOptions = {}): SimWorld {
 }
 
 describe('surfaces', () => {
-    // Rolling free at 15 m/s for half a second: how much faster a car slows
-    // down than on tarmac (m/s²) is the surface's rolling resistance alone.
+    // Rolling free at 30 m/s for half a second: how much faster a car slows
+    // down than on tarmac (m/s²) is the surface's rolling resistance alone (in
+    // a low gear the engine would turn along as well).
     // The surface is given by the distance ahead of the car and to its left
     function extraDrag(surface: (ahead: number, left: number) => number, classId: 'bulli' | 'jeep' = 'bulli'): number {
         const after = (ground: (ahead: number, left: number) => number) => {
             let at = 0;
             const world = groundWorld({ surface: (x, z) => ground(z - at, x) });
-            const car = spawnCar(world, 'a', classId, 0, 0, 0, 15);
+            const car = spawnCar(world, 'a', classId, 0, 0, 0, 30);
             drive(car, world, 30, {}, () => {
                 at = car.state.z;
             });
