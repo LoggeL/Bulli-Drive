@@ -103,6 +103,11 @@ export class Bulli {
         this.model.setPaint(colorCode);
     }
 
+    /** The surfboard on the roof (activities, playerUpdated.surfboard). */
+    setSurfboard(on: boolean): void {
+        this.model.setSurfboard(on);
+    }
+
     /** AFK players are shown greyed out. */
     setAfkVisual(active: boolean): void {
         this.model.setAfkVisual(active);

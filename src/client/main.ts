@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { state } from './state.js';
+import { sendToServer } from './network/socket.js';
 import { initWebSocket } from './network/websocket.js';
 import { initKeyboard } from './controls/keyboard.js';
 import { setupMobileControls } from './controls/mobile.js';
@@ -157,7 +158,8 @@ function init(): void {
     });
     initCodex(discoveryTracker);
     setCodexProgressListener(refreshMenuMapProgress);
-    initActivities({ current: () => menuChoice().paint, pick: pickPaint });
+    initActivities({ current: () => menuChoice().paint, pick: pickPaint },
+        (paint, surfboard) => sendToServer({ type: 'setPaint', paint, surfboard }));
 
     if (SANDBOX) {
         import('./sandbox/sandbox.js')

@@ -571,7 +571,8 @@ function updateMember(data: Extract<ServerMessage, { type: 'playerUpdated' }>) {
         ...(data.name !== undefined ? { name: data.name } : {}),
         ...(data.carType !== undefined ? { carType: data.carType } : {}),
         ...(data.profile !== undefined ? { profile: data.profile } : {}),
-        ...(data.color !== undefined ? { color: data.color } : {})
+        ...(data.color !== undefined ? { color: data.color } : {}),
+        ...(data.surfboard !== undefined ? { surfboard: data.surfboard } : {})
     };
     netDriver.setMember(next);
     const remote = state.remotePlayers[data.id] as unknown as Bulli | undefined;
@@ -588,6 +589,7 @@ function updateMember(data: Extract<ServerMessage, { type: 'playerUpdated' }>) {
         // Only the paint: the same model, its paint material recoloured
         remote.setPaint(data.color);
     }
+    if (data.surfboard !== undefined) (state.remotePlayers[data.id] as unknown as Bulli | undefined)?.setSurfboard(data.surfboard);
     updateScoreboardUI();
 }
 
@@ -798,6 +800,7 @@ export function addRemotePlayer(member: MemberInfo) {
     remote.health = 100;
     // Hidden until its first snapshot places it
     remote.bodyGroup.visible = false;
+    if (member.surfboard) remote.setSurfboard(true);
     // Traffic has no name and no score: a car on the road, nobody to meet
     if (!member.traffic) remote.createNametag(member.name, false);
     // Race bots carry the tag BOT (docs/phase-2-design.md, 6.3)

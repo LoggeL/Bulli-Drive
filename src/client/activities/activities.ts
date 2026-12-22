@@ -8,13 +8,13 @@ import type { PaintId } from '../../shared/paints.js';
 import type { ActivityRecord, RoomKind } from '../../shared/protocol.js';
 import type { SimCar } from '../../shared/sim/types.js';
 import { spawnParticles } from '../effects/particles.js';
+import type { Bulli } from '../entities/Bulli.js';
 import { playCollectSound, playDiscoveryChime } from '../effects/sounds.js';
 import { gameHooks } from '../game/hooks.js';
 import { lightingTier } from '../render/lighting.js';
 import { state } from '../state.js';
 import { setRadarLayer } from '../ui/minimap.js';
 import type { LocalVehicle } from '../vehicle/LocalVehicle.js';
-import type { GltfCarBody } from '../vehicle/GltfCarBody.js';
 import { ActivityHud } from './hud.js';
 import { ActivityMarkers, type MarkerCar } from './markers.js';
 import { activityRadarLayer, radarGoal } from './radar.js';
@@ -48,8 +48,11 @@ const markerCar: MarkerCar = { x: 0, y: 0, z: 0, vx: 0, vz: 0 };
 // The cars around the own one, players and traffic
 const others: SimCar[] = [];
 
-let boardBody: GltfCarBody | null = null;
+// The surfboard: the car it was last set on, and what the server was told
+let boardCar: Bulli | null = null;
 let boardOn = false;
+let boardTold = false;
+let tellBoard: (paint: PaintId, on: boolean) => void = () => { /* before initActivities */ };
 
 const combo = new ComboTracker({
     paid: total => {
@@ -166,15 +169,23 @@ function syncMarkers(): void {
     if (run?.activity.kind === 'timeRun') Object.assign(radarGoal, { x: run.activity.gates[run.gate].x, z: run.activity.gates[run.gate].z });
 }
 
-// The board is one of the car's hidden parts; a new body (another car, its
-// model just loaded) starts without it
+// Another car starts without the board
 function syncSurfboard(): void {
-    const body = state.bulli?.model.gltf ?? null;
     const on = activityStore.surfboard;
-    if (body === boardBody && on === boardOn) return;
-    boardBody = body;
+    if (state.bulli === boardCar && on === boardOn) return;
+    boardCar = state.bulli;
     boardOn = on;
-    body?.setSurfboard(on);
+    boardCar?.setSurfboard(on);
+    if (on !== boardTold) announceSurfboard();
+}
+
+// The others see it as well. The server knows nothing of it in a new
+// session, so it is told again in every room; it drops what it knows
+function announceSurfboard(): void {
+    const paint = paintPicker.current(), on = activityStore.surfboard;
+    if (!paint || !(on || boardTold)) return;
+    boardTold = on;
+    tellBoard(paint, on);
 }
 
 function frame(dt: number): void {
@@ -242,6 +253,7 @@ export function enterActivityRoom(kind: RoomKind, records: readonly ActivityReco
     activitySession.records = new Map(records.map(record => [record.activity, record]));
     if (markers) markers.group.visible = activitySession.on;
     hud?.clear();
+    announceSurfboard();
     activitySessionChanged();
 }
 
@@ -254,10 +266,11 @@ export function onActivityRecord(playerId: string, { activity, value, stars, nam
     activitySessionChanged();
 }
 
-/** Once at the start (main.ts). `paint`: how the codex paints the car. */
-export function initActivities(paint: { current(): PaintId | null; pick(paint: PaintId): void }): void {
+/** Once at the start (main.ts). `paint`: how the codex paints the car; `surfboard` tells the server about the board. */
+export function initActivities(paint: { current(): PaintId | null; pick(paint: PaintId): void }, surfboard: typeof tellBoard): void {
     hud = new ActivityHud();
     Object.assign(paintPicker, paint);
+    tellBoard = surfboard;
     gameHooks.afterTick.push(tick);
     gameHooks.frame.push(frame);
     setRadarLayer(activityRadarLayer(() => state.bulli?.group.position ?? NO_POSITION));
