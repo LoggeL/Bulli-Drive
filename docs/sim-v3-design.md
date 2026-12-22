@@ -133,3 +133,96 @@ Die Schwellen im Repo stammen aus der bisherigen Physik (Schwerkraft 15).
 - Die Probefahrten nutzen einen einfachen Fahrer. Auf dem Eis des Alpenpasses schafft er die Driftzonen nur mit Geländewagen und Pickup, dort beruhen die Schwellen auf diesen beiden.
 - Rekorde gelten, solange der Raum besteht.
 - Blitzer, Tempozone und Zeitfahrt rechnen auf Client und Server getrennt. Nach einer Korrektur der Vorhersage können Anzeige und Rekord um eine Stelle abweichen.
+
+### 5.3 Karte Bulli Bay (mapVersion 5)
+
+**Ziel.** Zwischen den alten Straßen lag viel leeres Hügelland. Jetzt führen dort Rundkurse, Abkürzungen und Sprünge hindurch. Das Netz wächst von 19 auf 25,8 km. Alle Knoten sind ebenerdig, es gibt weiterhin keine Brücken.
+
+Koordinaten in m: +x Osten, +z Süden. Yaw 0 zeigt nach Süden, π/2 nach Osten.
+
+#### Neue Orte
+
+| Ort | Kanten | Verlauf (x, z) | Belag, Breite | Charakter |
+| --- | --- | --- | --- | --- |
+| Mission Channel | `channel-1` bis `channel-4`, `oak-creek` | (-553, 246) → (112, 268) → (274, 249) | Beton 9 m, danach Schotter 8 m | trockener Kanal am Südrand von Downtown, Vollgas, 0,83 km ohne enge Kurve |
+| Granite Quarry | `quarry-haul`, Boden um (300, 245) | (587, 240) → (459, 236) | Schotter 8 m | freie Fläche auf y 15,5, Stufen im Fels, Rutsche von der Kante (458, 244) auf y 46,5 nach Westen hinab |
+| Old Bay Airfield | `runway-1`, `runway-2`, `taxiway` | (-528, -382) → (-184, -382) | Asphalt 24 m | 344 m Landebahn, Vorfeld aus Beton um (-356, -326), zwei Hangars |
+| Skyline Grade | `skyline-1` | (532, -744) → (230, -847) | Asphalt 11 m | Serpentinen bis Radius 16 m, 12 % Gefälle, Driftstrecke mit 30-60 km/h |
+| Skyline Drive | `skyline-2`, `skyline-3` | (230, -847) → (-737, -895) | Asphalt 11 m | schnelle Bögen über dem Meer, 110-150 km/h |
+| Rattlesnake Canyon | `rattlesnake` | (25, -525) → (196, -845) | Schotter 8 m | Schlucht, 15 % Steigung, 60-90 km/h |
+| Backridge Trail | `backridge` | (890, 46) → (701, -777) | Schotter 8 m | hinter dem Grat zum Aussichtspunkt, drei Kuppen, 16 % |
+| County Road | `county-1`, `county-2`, `foundry-south` | (-627, 846) → (-20, 802) → (540, 700) | Asphalt 9 m | Landstraße von der Steilküste zur Ranch, 100-150 km/h |
+| Knoll Cut | `knoll-cut` | (650, 450) → (862, 420) | Erde 6 m | Abkürzung über den Hügel |
+| Lighthouse Track | `light-track` | (-455, 620) → (-647, 663) | Sand 7 m | versteckt am Fuß der Klippe, endet am Leuchtturm |
+
+Von weitem sichtbar sind die Hangars (-388, -291) und (-352, -291), zwei Lichtmasten am Flugplatz und der Wasserturm der Ranch (345, 765).
+
+#### Rundkurse
+
+Gefahren mit den Rennbots (mittel, je 8 Startwerte, bisherige Physik). Alle ohne Reset.
+
+| Rundkurs | Länge | Bulli | Sport | Jeep |
+| --- | --- | --- | --- | --- |
+| Küste, Downtown, Canyon Road, Ridge Road, Skyline | 4,85 km | 142 s | 130 s | 141 s |
+| Flugplatz, Chaparral, Coyote Trail, Rattlesnake, Küste | 3,16 km | 104-112 s | 95 s | 101 s |
+| County Road, Oak Canyon, Hafen | 1,76 km | 56 s | 51 s | 55 s |
+| Südküste, County Road, Wharf, Docks | 1,66 km | 59 s | 53 s | 58 s |
+| Ranch, Knoll Cut | 1,08 km | 44 s | 39 s | 41 s |
+
+`tests/shared/map/bulliBayRoads.test.ts` prüft, dass alle fünf geschlossen bleiben.
+
+#### Freie Sprünge
+
+Gerechnet als Wurfparabel mit 9,81 m/s² ohne Federung und Luftwiderstand. „Aufprall" ist die Geschwindigkeit senkrecht zum Boden.
+
+| Sprung | Rampe (x, z), Richtung | Tempo | Weite | Aufprall |
+| --- | --- | --- | --- | --- |
+| `canal-leap`, über den Kanal, Anlauf auf der 3rd Avenue | (-310, 223,5), Süden (yaw 0) | 100-130 km/h | 35-55 m | 7-8 m/s |
+| `quarry-kicker`, aus dem Steinbruch | (293, 246), Westen (yaw -π/2) | 80-130 km/h | 24-54 m | 7-9 m/s |
+| `dune-leap`, die Dünen hinab | (-664, -586), Süden (yaw 0) | 60-130 km/h | 20-78 m | 6-10 m/s |
+| `chaparral-flat`, versetzt | (-110, -656), Westen (yaw -π/2) | 60-130 km/h | 12-42 m | 4-7 m/s |
+
+`canal-leap` verlangt Tempo. Bei 60 km/h landet das Auto im Kanal, bei 80 km/h schlägt es mit rund 20 m/s in die Gegenböschung. `chaparral-flat` stand vorher bei (-146, -644). Dort endete der Flug mit echter Schwerkraft ab 110 km/h in einem Gegenhang.
+
+#### Kuppen
+
+Ab dem genannten Tempo wird das Auto bei 9,81 m/s² leicht. Die Kuppen wirken in beiden Richtungen.
+
+| Kuppe | Station | Ort (x, z) | leicht ab |
+| --- | --- | --- | --- |
+| Skyline Drive | `skyline-3` 350 | (-152, -859) | 120 km/h |
+| County Road West | `county-1` 555 | (-96, 796) | 122 km/h |
+| County Road Ost | `county-2` 195 | (173, 791) | 120 km/h |
+| Backridge Trail | `backridge` 70, 130, 372 | (889, -24), (879, -83), (852, -322) | 111 km/h (schärfste) |
+| Canyon Road Ost | `canyon-8` 48 | (847, 53) | 99 km/h |
+| Chaparral Trail | `chaparral-trail` 80, `chaparral-trail-1b` 45, 100 | (-140, -422), (-234, -499), (-276, -535) | 95 km/h |
+| Küstenstraße | `pch-cliff-4` 118 | (-582, -486) | 91 km/h |
+
+#### Vorschläge für Aktivitäten
+
+- Driftzone auf Skyline Grade, Tempozone im Mission Channel und auf dem Skyline Drive, Blitzer auf der Landebahn.
+- Sprünge an den drei neuen Rampen, Zeitfahrt auf dem Rundkurs Flugplatz-Rattlesnake.
+- Werbetafel oder Radkappe im Steinbruch, am Leuchtturm und im Rattlesnake Canyon.
+- Noch mehr als 300 m ohne Aktivität: um (196, -845) von `skyline-1` bis `skyline-3` samt oberem Rattlesnake Canyon sowie `backridge` bei (861, -251). Bis dort etwas steht, schlägt `tests/tools/activities.test.ts` für Bulli Bay fehl.
+
+#### Erweiterungen des Kartenformats
+
+Alle sind optional. Die drei anderen Karten backen byte-gleich.
+
+| Feld | Datei | Wirkung |
+| --- | --- | --- |
+| `bank` {`run`, `surface`} | Profil in `roads.json` | flache, fahrbare Böschung neben der Straße, auf Wunsch befestigt |
+| `terraces` | `base.json` | Stufen und Felsbänder in einem Polygon |
+| `relief` | `base.json` | zusätzliche Rippen und Senken in einem Polygon |
+| `rockSlope` | `base.json` | Neigung, ab der Fels erscheint |
+| Tag `noTraffic` | Kante | der Verkehr legt dort keine Spuren an |
+| Tag `noLots` | Kante | keine Gebäude an der Straße |
+
+Wilde Pflanzen wachsen nicht auf Beton, Asphalt und Schotter. Palmen im Gehweg sind davon ausgenommen.
+
+#### Hinweise für die Integration
+
+- **Optik des Bodens.** Betonzellen außerhalb der Straßen (Böschungen des Kanals) zeichnet der Client als braune Erde, Schotter (Steinbruch) sehr dunkel. Beides liegt in `src/client/world`.
+- **Physik.** Kuppen und Sprünge sind für 9,81 m/s² geplant und mit der bisherigen Physik (15) gefahren. Nach dem Wechsel `tests/shared/sim/mapCrests.test.ts` und die Schwellen der Aktivitäten neu bestimmen.
+- **Coyote Trail.** Die schnelle Kurve bergab ist jetzt weiter (Radius 144 statt 101 m). Der Käfer kam vorher in 11 von 16 Fahrten ab, jetzt in keiner, der Bulli noch in 2 von 16.
+- **Bestenlisten.** Fünf Strecken haben eine neue `trackVersion`, ihre alten Geister gelten nicht mehr. Nur Downtown Loop ist unverändert.

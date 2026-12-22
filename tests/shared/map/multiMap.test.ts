@@ -397,8 +397,10 @@ describe('biome features and flagship Logge Forge easter-egg catalog', () => {
         // Updated for BAKE_VERSION=4 polish: corridorLine retaining-wall flat clamp (+0.8 m beyond sidewalk),
         // addArea boundary surface stamping, deepened 2.0 m kit foundations (0.3 m beach_w8_f1) + LOT_MAX_RELIEF=2.2
         // restoring hillside residential density (359 -> 430 buildings, 0 floating/buried).
-        expect(bulli.worldHash).toBe('7eeec622');
-        expect(bulli.plants.filter(p => p.kind === 'palm')).toHaveLength(131);
+        // mapVersion 5: the open world's new roads and ground (docs/sim-v3-design.md, 5). Three street palms
+        // gave way to them: at the mouth of Mission Channel, over the channel and at the airfield's gate.
+        expect(bulli.worldHash).toBe('1b550b14');
+        expect(bulli.plants.filter(p => p.kind === 'palm')).toHaveLength(128);
 
         const alpen = builtMap('alpen-pass');
         expect(alpen.plants.filter(p => p.kind === 'palm')).toEqual([]);
