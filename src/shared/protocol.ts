@@ -3,7 +3,7 @@
 
 import * as v from 'valibot';
 import { MAP_IDS, type MapId } from './map/registry.js';
-import { PAINT_IDS } from './paints.js';
+import { ALL_PAINT_IDS } from './paints.js';
 import {
     ALL_TRACK_IDS, BOT_LEVELS, RACE_VOTES,
     type BotLevel, type RacePhase, type RacerStatus, type TrackId
@@ -167,7 +167,7 @@ export const ClientMessageSchema = v.variant('type', [
     }),
     v.object({ type: v.literal('setCar'), carType: shortString(32), profile: v.picklist(ASSIST_PROFILE_IDS) }),
     // Another paint from the menu (docs/ui.md 5): shown to the room like a car change
-    v.object({ type: v.literal('setPaint'), paint: v.picklist(PAINT_IDS) }),
+    v.object({ type: v.literal('setPaint'), paint: v.picklist(ALL_PAINT_IDS) }),
     v.object({ type: v.literal('rename'), name: shortString(200) }),
     v.object({ type: v.literal('honk') }),
     v.object({ type: v.literal('shoot'), targetId: shortString(64) }),
@@ -241,7 +241,17 @@ export type GameEvent =
     | { type: 'respawn'; id: string; tick: number; x: number; z: number; yaw: number; health: number }
     | { type: 'carChanged'; id: string; carType: string; profile: ProfileId; tick: number }
     | { type: 'honk'; id: string }
-    | { type: 'discovery'; playerId: string; playerName: string; discoveryId: string; mapId: MapId };
+    | { type: 'discovery'; playerId: string; playerName: string; discoveryId: string; mapId: MapId }
+    // Free Roam: a new best of the room (shared/activities)
+    | ({ type: 'activityRecord'; playerId: string } & ActivityRecord);
+
+/** The room's best result of one activity: value in km/h, points, metres or seconds. */
+export interface ActivityRecord {
+    activity: string;
+    value: number;
+    stars: number;
+    name: string;
+}
 
 // The own car of a resumed session: whether it is in the sim, the tick it
 // last spawned (respawn shield) and its powerup windows
@@ -316,6 +326,8 @@ export type ServerMessage =
         resume?: ResumeState;
         // Race and time trial rooms
         race?: RaceStateBody;
+        // Free Roam: the room's bests so far
+        activityRecords?: ActivityRecord[];
     }
     | ({ type: 'raceState' } & RaceStateBody)
     // 5 Hz while racing: the racers in race order

@@ -58,9 +58,9 @@ export function readMapSources(mapId: string): MapSources {
     for (const [key, file] of Object.entries(MAP_SOURCE_FILES) as [RequiredMapSourceKey, string][]) {
         raw[key] = JSON.parse(fs.readFileSync(sourcePath(mapId, file), 'utf8')) as unknown;
     }
-    const discoveriesFile = findFileOptional(sourceCandidates(mapId, MAP_OPTIONAL_SOURCE_FILES.discoveries));
-    if (discoveriesFile) {
-        raw.discoveries = JSON.parse(fs.readFileSync(discoveriesFile, 'utf8')) as unknown;
+    for (const [key, name] of Object.entries(MAP_OPTIONAL_SOURCE_FILES) as [keyof typeof MAP_OPTIONAL_SOURCE_FILES, string][]) {
+        const file = findFileOptional(sourceCandidates(mapId, name));
+        if (file) raw[key] = JSON.parse(fs.readFileSync(file, 'utf8')) as unknown;
     }
     return parseMapSources(raw);
 }
