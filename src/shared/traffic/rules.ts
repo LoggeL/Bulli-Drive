@@ -82,6 +82,6 @@ export const FRESH_NEAR = 45;
 export const SPAWN_RANGE = 420;
 export const KEEP_RANGE = 480;
 // Behind a player who drives away a car is moved from this distance on
-export const LEFT_BEHIND = 200;
+export const LEFT_BEHIND = 230;
 // Between two traffic cars where one appears
 export const SPAWN_SPACING = 30;

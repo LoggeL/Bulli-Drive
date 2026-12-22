@@ -101,7 +101,7 @@ const LOOP_RADII = [9, 8, 7];
 const LOOP_STARTS = [0, 4, 8, 12, 16, 20];
 // Clearance of a lane's middle from obstacles (m; more where the car turns:
 // its corners reach further out) and how high one must stand to count
-const CLEARANCE: Record<LaneKind, number> = { road: 1.35, junction: 1.6, turnaround: 2.3 };
+const CLEARANCE: Record<LaneKind, number> = { road: 1.35, junction: 2.1, turnaround: 2.3 };
 const OBSTACLE_TOP = 0.25;
 const OBSTACLE_BASE = 2.5;
 const MAX_GRADE = 0.3;
