@@ -25,7 +25,7 @@ Unverändert gelten: `CLAUDE.md` (Testregeln), der Server bleibt autoritativ, `s
 - `wFL, wFR, wRL, wRR`: Raddrehzahl in rad/s, positiv = vorwärts rollend.
 - `rpm`, `gear` (0 = Rückwärtsgang, ab 1 vorwärts), `shiftTicks` (Zugkraftunterbrechung).
 - `skid`: int 0..255, wie stark die Reifen rutschen. Steuert Qualm, Spuren und Quietschen, auch bei fremden Autos.
-- `susp`, `loadX`, `rearGrip`, `betaPrev` sind Zustände der alten Sim. **Nicht in neuem Code benutzen**; der Physik-Teil entfernt oder ersetzt sie.
+- `susp`, `loadX`, `rearGrip`, `betaPrev` der alten Sim gibt es nicht mehr (5.4).
 
 ### 2.3 Räder für Optik und Effekte
 
@@ -88,7 +88,7 @@ Orte und Regeln liegen je Karte in `src/shared/maps/<map>/activities.json`, das 
 - Ein Wrack in Sicht bleibt liegen, bis niemand hinsieht, oder nach 20 s, wenn kein Spieler näher als 70 m ist.
 - Damit die Ampeln zum Server passen, verschiebt der Client beim Betreten des Raums die Shaderzeit. Wellen und Wind springen dabei einmal.
 
-**Für die neue Physik.** Der Fahrer liest `steerLock`, `steerFalloff`, `wheelbase`, `brakeDecel`, `wheelRadius`, `colliderOffset` und `colliderRadius`. Bleiben sie mit gleicher Bedeutung erhalten, sollte er ohne Änderung laufen. Geprüft ist er nur mit der bisherigen Physik; nach dem Zusammenführen `npx vitest run tests/shared/traffic tests/server/traffic` ausführen.
+**Für die neue Physik.** Der Fahrer liest `steerLock`, `steerFalloff`, `wheelbase`, `brakeDecel`, `wheelRadius`, `colliderOffset` und `colliderRadius`. Ihre Bedeutung ist gleich geblieben, nur die Werte sind andere. Geändert hat sich eine Stelle im Fahrer: Der Pedalweg beim Bremsen folgt jetzt aus `brakeDecel` (`BRAKE_GAIN`), weil die neuen Autos mit 11–13 statt 18–24 m/s² bremsen. Mit der neuen Physik geprüft auf allen vier Karten: keine Wandkontakte, keine Berührung.
 
 ### 5.2 Aktivitäten
 
@@ -226,3 +226,64 @@ Wilde Pflanzen wachsen nicht auf Beton, Asphalt und Schotter. Palmen im Gehweg s
 - **Physik.** Kuppen und Sprünge sind für 9,81 m/s² geplant und mit der bisherigen Physik (15) gefahren. Nach dem Wechsel `tests/shared/sim/mapCrests.test.ts` und die Schwellen der Aktivitäten neu bestimmen.
 - **Coyote Trail.** Die schnelle Kurve bergab ist jetzt weiter (Radius 144 statt 101 m). Der Käfer kam vorher in 11 von 16 Fahrten ab, jetzt in keiner, der Bulli noch in 2 von 16.
 - **Bestenlisten.** Fünf Strecken haben eine neue `trackVersion`, ihre alten Geister gelten nicht mehr. Nur Downtown Loop ist unverändert.
+
+### 5.4 Physik
+
+**Modell.** Das Auto ist ein Starrkörper mit sechs Freiheitsgraden auf vier Rädern. Eigener Code in `src/shared/sim`, ohne Bibliothek, 60 Ticks mit je 4 festen Teilschritten.
+
+| Datei | Aufgabe |
+| --- | --- |
+| `vehicle.ts` | Anlegen, Aufsetzen, Zurücksetzen, Reihenfolge eines Ticks |
+| `rig.ts` | Arbeitswerte je Auto (Achsen, Trägheit, Räder). **Kein Zustand:** Alles darin folgt aus `VehicleState`, sonst wäre das Nachrechnen im Client nicht bitgleich |
+| `suspension.ts`, `ground.ts` | Strahl je Rad entlang der Hochachse, Feder, Dämpfer (Druck 0,75, Zug 1,25), Anschlagpuffer, Stabilisator, Stufen |
+| `tire.ts` | Längs- und Querschlupf mit gemeinsamem Reibkreis, Lastabhängigkeit, Raddrehzahl (implizit), Haltereibung im Stand |
+| `drivetrain.ts` | Drehmoment, vier Gänge und Rückwärtsgang, Motorbremse, Sperre, Boost als Schub |
+| `air.ts` | Luftwiderstand, Abtrieb, Lage im Sprung |
+| `hull.ts` | Karosserie am Boden, Überschlag, Aufrichten |
+| `assists.ts` | Lenkeinschlag, Gegenlenken, Schleuderschutz |
+| `gameplay.ts` | Boost-Meter, Boost-Pads, Reset |
+| `collision.ts`, `contact.ts` | Wände und Auto gegen Auto: Kreismodell wie bisher, die Impulse wirken am Kontaktpunkt auf den Starrkörper |
+
+**Fahrhilfen.** Ab 3–6 m/s lenken die Räder nur so weit ein, wie die Reifen folgen. Rutscht die Hinterachse, drehen sie in die Fahrtrichtung. Gemessen wird der Schräglauf der **Hinterachse**, nicht der Schwimmwinkel am Schwerpunkt: Der liegt in einer engen langsamen Kurve schon ohne Rutschen bei 10°. ABS und Traktionshilfe sind Schlupfgrenzen im Reifen. `touch` hilft stärker als `standard`.
+
+**In der Luft.** Ohne Eingabe bleibt der Drehimpuls erhalten. Lenken dreht die Nase, mit Handbremse rollt das Auto, Bremsen senkt die Nase. Gas richtet das Auto an der Flugbahn aus, auch seitlich, sonst landet es nach einer schräg genommenen Kante quer.
+
+**Überschlag.** Ein Auto kann umkippen und rutscht dann aus. Liegt es 1,5 s lang fast still auf der Seite oder dem Dach, richtet es sich sanft auf. Gelingt das nicht (eingeklemmt), wird es nach gut 4 s zurückgesetzt.
+
+**Messwerte** (`npx tsx scripts/sim-drive.ts`, trockener Asphalt, Profil `standard`):
+
+| | Bulli | Pritsche | 356 | Käfer | Typ 181 |
+| --- | --- | --- | --- | --- | --- |
+| 0–100 km/h | 7,6 s | 8,0 s | 5,1 s | 6,8 s | 7,3 s |
+| Topspeed (Ziel) | 49,6 (50) | 46,7 (47) | 54,8 (55) | 47,8 (48) | 48,8 (49) m/s |
+| mit Boost | 70 | 67 | 75 | 68 | 69 m/s |
+| 100–0 km/h | 34,1 m | 33,8 m | 28,9 m | 31,5 m | 33,9 m |
+| quer bei 20 / 40 m/s, Mittel | 0,99 / 1,09 g | 0,99 / 1,07 g | 1,20 / 1,32 g | 1,13 / 1,19 g | 1,03 / 1,10 g |
+| Rollen in der Kurve bei 40 m/s | 8,6° | 4,4° | 2,7° | 5,6° | 7,4° |
+| Rollen im harten Slalom | 12,5° | 6,5° | 3,5° | 7,3° | 10,3° |
+
+Der Bulli bleibt in jeder Kurve und im Slalom auf den Rädern. Rutscht er quer gegen einen Bordstein, kippt er etwa ab 10 m/s. Auf 50 % Steigung steht jedes Auto still (unter 1 cm in 10 s).
+
+**Kosten** (`npm run perf:sim`, 32 Autos je Tick, gleiche Last auf dem Rechner):
+
+| | alte Physik | sim v3 |
+| --- | --- | --- |
+| Ebene | 0,076 ms | 0,30–0,35 ms |
+| Bulli Bay, Mittel | 0,08–0,09 ms | 0,16–0,18 ms |
+| Bulli Bay, p99 | 0,17–0,21 ms | 0,47–0,50 ms |
+
+Auf einem Handy ist das nicht gemessen.
+
+**Netz.** Der Datensatz fremder Autos hat 38 statt 41 Byte (`COMPACT_BYTES`). `decodeRemoteState(car, out, params)` braucht die Parameter der Klasse und setzt die Raddrehzahlen so, dass die Räder mitrollen. Toleranzen (`MATCH`) und Bildausgleich umfassen `pitch` und `roll`. Über ±90° `pitch` springen die Euler-Winkel. Die Interpolation übernimmt dort die neue Lage, statt das Auto durch falsche Zwischenlagen zu drehen.
+
+**Tests.** `rigidBody`, `suspension`, `tires`, `drivetrain`, `driving` und `handling` prüfen gegen unabhängige Rechnungen: Wurfparabel, Energie, Radlasten, Lastverlagerung, Bremsweg, Kippgrenze. `dynamics.test.ts` ist darin aufgegangen; der Test des Drift-Kicks entfällt, weil es den Kick nicht mehr gibt. Die Goldens sind neu erzeugt.
+
+**Was andere Teile wissen müssen.**
+
+- **Modell gegen Sim-Räder.** `x, z` ist der Schwerpunkt. Die Vorderachse der Sim liegt `cgFront · wheelbase` davor, die des Modells `z · MODEL_SCALE`. Damit die gezeichneten Räder auf den Sim-Rädern stehen, muss das Modell nach vorn (Bulli +0,12 m, Käfer +0,05 m) oder nach hinten (Pritsche −0,05 m, 356 −0,02 m, Typ 181 −0,10 m).
+- **Autos von außen bewegen.** Wer `vx, vz` selbst setzt (Testhaken, Aufsetzen mit Tempo), ruft danach `matchWheels(state, params)` auf. Sonst stehen die Räder und das Auto bremst.
+- **`driftKick`** meldet keinen Impuls mehr, sondern wie viel Boost der beendete Drift gebracht hat (0..1).
+- **Entfernt:** `integrateForces`, `stepVertical`, `effectiveSuspension`, `driftKickTier`, `driftKickSpeed`, `supportHeight`.
+- **Schwerkraft 9,81 statt 15.** Sprünge gehen weiter, scharfe Kuppen heben ab etwa 90 km/h ab. `G_TIRE`, `G_SLOPE` und `DRIVE_EXP` liest die Sim nicht mehr, nur noch `race/racingLine.ts` und `map/drivability.ts`.
+
+**Offen: Rennen und Streckenprüfung.** Rennlinie, Fahrbarkeit und Kartenprüfung rechnen noch mit dem alten Modell. Rot sind deshalb `tests/shared/race`, `tests/shared/map/drivability`, `tests/shared/map/multiMap`, `tests/tools/map` (`bulliBay`, `driveTrack`, `validateMap`), `tests/server/timeTrial` und sechs Fälle in `tests/server/raceRoom`. Bei der Abstimmung fallen auch echte Kartenfehler an: sieben Kurven, die für ihre Entwurfsgeschwindigkeit nun knapp zu eng sind, und Sprünge, deren Landung bei 130 km/h weiter liegt als die 60 m, die frei gehalten werden.

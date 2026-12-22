@@ -88,7 +88,7 @@ describe('stepWorld', () => {
     it('resets a car whose state went non-finite where it was', () => {
         const world = createFlatWorld();
         // Fields a NaN in them does not carry into the position within the tick
-        for (const key of ['y', 'vy', 'susp', 'boostMeter'] as const) {
+        for (const key of ['boostMeter', 'draft'] as const) {
             const car = spawnCar(world, 'a', 'bulli', 30, 40, 1);
             car.state[key] = NaN;
             stepWorld([car], world);
@@ -106,9 +106,11 @@ describe('stepWorld', () => {
         }
     });
 
-    it('puts the car at the origin facing 0 once the NaN reached its position', () => {
+    it('puts the car at the origin once the NaN reached its position, and keeps the heading unless that is broken too', () => {
         const world = createFlatWorld();
-        const keys = ['x', 'z', 'yaw', 'vx', 'vz', 'yawRate', 'steerAngle', 'loadX', 'rearGrip', 'scale'] as const;
+        const keys = [
+            'x', 'y', 'z', 'yaw', 'pitch', 'roll', 'vx', 'vy', 'vz', 'yawRate', 'pitchRate', 'rollRate', 'steerAngle', 'scale'
+        ] as const;
         for (const key of keys) {
             const car = spawnCar(world, 'a', 'bulli', 30, 40, 1);
             car.state[key] = NaN;
@@ -117,9 +119,19 @@ describe('stepWorld', () => {
                 if (typeof value === 'number') expect(Number.isFinite(value), `${key}: ${name}`).toBe(true);
             }
             expect(car.events.reset, key).toBe(true);
-            expect([car.state.x, car.state.z, car.state.yaw], key).toEqual([0, 0, 0]);
+            const lost = key === 'x' || key === 'z';
+            if (lost) expect([car.state.x, car.state.z, car.state.yaw], key).toEqual([0, 0, 1]);
+            else expect(Math.hypot(car.state.x - 30, car.state.z - 40) < 0.1 || (car.state.x === 0 && car.state.z === 0), key).toBe(true);
+            if (key === 'yaw') expect(car.state.yaw).toBe(0);
             expect(car.state.scale, key).toBe(1);
         }
+        // A broken wheel speed heals by itself, on the road again
+        const wheel = spawnCar(world, 'a', 'bulli', 30, 40, 1, 10);
+        wheel.state.wRL = NaN;
+        stepWorld([wheel], world);
+        expect(wheel.events.reset).toBe(false);
+        expect(Number.isFinite(wheel.state.wRL)).toBe(true);
+        expect(Math.hypot(wheel.state.x - 30, wheel.state.z - 40)).toBeLessThan(0.2);
         const boost = spawnCar(world, 'a', 'bulli', 30, 40, 1);
         boost.state.boostMeter = NaN;
         stepWorld([boost], world);

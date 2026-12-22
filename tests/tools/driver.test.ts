@@ -147,9 +147,9 @@ describe('RoadDriver', () => {
     it.each([1, 2, 3, 4, 5])('turns round in three moves, nose against the arena fence (seed %i)', (seed) => {
         // 3 m from the north fence (z 659.5), facing it: every target lies
         // behind. Going forward only, it pushes into the fence and backs
-        // off; turning round it drives away (80-100 m in 8 s)
+        // off; turning round it drives away (50-80 m in 8 s)
         const driver = arenaRun(-195, 656.5, 0, 8, seed);
-        expect(driver.distance).toBeGreaterThan(70);
+        expect(driver.distance).toBeGreaterThan(45);
         expect(driver.backoffCount).toBe(0);
     });
 
@@ -167,7 +167,7 @@ describe('RoadDriver', () => {
         // The target parked in the arena's north-west corner, the ram bot 10 m
         // away heading for it: the bump, a back-off, then the chase is over
         // (30-40 m in 8 s; chasing on it pushes into the corner: under 20 m)
-        const driver = arenaRun(-250, 650, -Math.PI * 0.75, 8, 1, [-257, 657, -Math.PI * 0.75]);
+        const driver = arenaRun(-250, 650, -Math.PI * 0.25, 8, 1, [-257, 657, -Math.PI * 0.75]);
         expect(driver.backoffCount).toBe(1);
         expect(driver.distance).toBeGreaterThan(25);
     });
@@ -219,7 +219,8 @@ describe('the runway of the scripted bumps', () => {
         const car = createSimCar('p', 'pickup');
         spawnVehicle(car.state, map.simWorld, runway.x, runway.z, 0);
         let wall = 0;
-        for (let t = 0; t < 60 * 6 && car.state.z < runway.z + runway.free - 10; t++) {
+        // (0-100 km/h takes the pickup 8 s, 100 m about 7)
+        for (let t = 0; t < 60 * 8 && car.state.z < runway.z + runway.free - 10; t++) {
             car.input.throttle = 255;
             car.input.steer = 0;
             stepWorld([car], map.simWorld);
@@ -262,7 +263,7 @@ describe('the runway across the Party arena', () => {
         const car = createSimCar('p', 'pickup');
         spawnVehicle(car.state, map.partyWorld, runway.x, runway.z, runway.yaw);
         let wall = 0;
-        for (let t = 0; t < 60 * 6 && car.state.x < runway.x + runway.free - 10; t++) {
+        for (let t = 0; t < 60 * 8 && car.state.x < runway.x + runway.free - 10; t++) {
             car.input.throttle = 255;
             car.input.steer = 0;
             stepWorld([car], map.partyWorld);

@@ -14,8 +14,6 @@ export const HEIGHT_STEP = 0.01;        // y: i16
 export const SPEED_STEP = 0.01;         // vx, vy, vz: i16
 export const YAW_RATE_STEP = 0.001;     // i16
 export const STEER_STEP = 1 / 200;      // i8
-export const LOAD_STEP = 0.25;          // i8
-export const SUSP_STEP = 0.005;         // suspension: i8
 export const TILT_RATE_STEP = 0.05;     // pitch and roll rate: i8 (±6.35 rad/s)
 export const RPM_STEP = 40;             // engine speed: u8 (up to 10 200 1/min)
 export const YAW_STEPS = 65536;         // u16 over a full turn
@@ -28,8 +26,6 @@ export const quantHeight = (v: number) => clampInt(v / HEIGHT_STEP, -32768, 3276
 export const quantSpeed = (v: number) => clampInt(v / SPEED_STEP, -32768, 32767);
 export const quantYawRate = (v: number) => clampInt(v / YAW_RATE_STEP, -32768, 32767);
 export const quantSteer = (v: number) => clampInt(v / STEER_STEP, -127, 127);
-export const quantLoad = (v: number) => clampInt(v / LOAD_STEP, -127, 127);
-export const quantSusp = (v: number) => clampInt(v / SUSP_STEP, -127, 127);
 export const quantTiltRate = (v: number) => clampInt(v / TILT_RATE_STEP, -127, 127);
 export const quantRpm = (v: number) => clampInt(v / RPM_STEP, 0, 255);
 export const quantUnit = (v: number) => clampInt(v * 255, 0, 255);
