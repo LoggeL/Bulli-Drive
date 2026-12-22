@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-    comboXp, levelForXp, levelProgress, MAX_LEVEL, paintUnlocked, resultXp, surfboardUnlocked, UNLOCKS
+    comboXp, levelForXp, levelProgress, MAX_LEVEL, nextUnlock, paintUnlocked, resultXp, surfboardUnlocked, UNLOCKS
 } from '../../../src/shared/activities/progress.js';
 import { isBetter, roundResult, starsFor } from '../../../src/shared/activities/rules.js';
 import { PAINT_IDS, UNLOCK_PAINT_IDS } from '../../../src/shared/paints.js';
@@ -31,6 +31,15 @@ describe('driver level', () => {
         }
         expect([2, 3].map(surfboardUnlocked)).toEqual([false, true]);
         expect(UNLOCKS.every(unlock => unlock.level > 1 && unlock.level <= MAX_LEVEL)).toBe(true);
+    });
+
+    it('counts the new stars to the next thing it opens', () => {
+        expect(nextUnlock(0)).toMatchObject({ unlock: { paint: 'velvet' }, stars: 2 });
+        expect(nextUnlock(50)).toMatchObject({ stars: 1 });
+        expect(nextUnlock(150)).toMatchObject({ unlock: { kind: 'surfboard' }, stars: 3 });
+        // Level 5 opens nothing: on to level 6
+        expect(nextUnlock(750)).toMatchObject({ unlock: { level: 6 }, stars: 10 });
+        expect(nextUnlock(1e6)).toBeNull();
     });
 });
 

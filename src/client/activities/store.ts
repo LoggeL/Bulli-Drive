@@ -1,5 +1,5 @@
 import {
-    comboXp, levelForXp, levelProgress, resultXp, surfboardUnlocked, UNLOCKS, xpForLevel, XP_COLLECTIBLE, XP_SIGN,
+    comboXp, levelForXp, levelProgress, nextUnlock, resultXp, surfboardUnlocked, UNLOCKS, xpForLevel, XP_COLLECTIBLE, XP_SIGN,
     type Unlock
 } from '../../shared/activities/progress.js';
 import { isBetter, starsFor, type Stars } from '../../shared/activities/rules.js';
@@ -89,6 +89,11 @@ export class ActivityStore {
     /** Experience still missing for the next level. */
     get toNextLevel(): number {
         return Math.max(0, xpForLevel(this.level + 1) - this.experience);
+    }
+
+    /** The next thing a level opens and the new stars it takes, null with all of it open. */
+    get nextUnlock(): { unlock: Unlock; stars: number } | null {
+        return nextUnlock(this.experience);
     }
 
     /** The surfboard is on the roof: unlocked and not taken off. */

@@ -2,16 +2,20 @@ import type { RadarLayer } from '../ui/minimap.js';
 import { CELL, COLS, iconAtlas, kindCell } from './icons.js';
 import { activitySession, nearestStart, startOf } from './session.js';
 import { activityStore } from './store.js';
+import type { Target } from './target.js';
 
 // The activities on the driving radar: the sign of each one in reach, the
 // boards not yet smashed as small cream squares, hubcaps only when close.
-// The tracked activity and the next gate of a time run stay on the rim.
+// The next goal, the tracked activity and the next gate of a time run stay
+// on the rim.
 
 const ICON = 13;
 const HUBCAP_REACH = 70;
 
-/** `nextGate`: the gate to drive to during a time run. */
-export function activityRadarLayer(position: () => { x: number; z: number }, nextGate: () => { x: number; z: number } | null): RadarLayer {
+/** `nextGate`: the gate to drive to during a time run; `goal`: what the line under the radar points to. */
+export function activityRadarLayer(
+    position: () => { x: number; z: number }, nextGate: () => { x: number; z: number } | null, goal: () => Target | null
+): RadarLayer {
     return (ctx, project, now) => {
         const { on, mapId, data, tracked } = activitySession;
         if (!on) return;
@@ -39,13 +43,15 @@ export function activityRadarLayer(position: () => { x: number; z: number }, nex
             ctx.stroke();
         }
         const atlas = iconAtlas();
+        const next = goal();
         for (const activity of data.activities) {
-            const isTracked = tracked === activity.id;
-            const spot = isTracked ? nearestStart(activity, here.x, here.z) : startOf(activity);
+            const isTracked = tracked === activity.id, isNext = next?.activity === activity;
+            const spot = isTracked || isNext ? nearestStart(activity, here.x, here.z) : startOf(activity);
             const at = project(spot.x, spot.z);
-            if (at.offMap && !isTracked) continue;
-            const size = isTracked ? ICON + 4 : ICON;
+            if (at.offMap && !isTracked && !isNext) continue;
+            const size = isTracked || isNext ? ICON + 4 : ICON;
             if (isTracked) ring(ctx, at.x, at.y, size / 2 + 1.5 + Math.sin(now * 0.006), '#e0a84a');
+            else if (isNext) ring(ctx, at.x, at.y, size / 2 + 1, 'rgba(243, 235, 221, 0.85)');
             if (!atlas) continue;
             const cell = kindCell(activity.kind, activityStore.best(mapId, activity)?.stars ?? 0);
             ctx.save();
@@ -54,6 +60,16 @@ export function activityRadarLayer(position: () => { x: number; z: number }, nex
             ctx.clip();
             ctx.drawImage(atlas, (cell % COLS) * CELL, Math.floor(cell / COLS) * CELL, CELL, CELL, at.x - size / 2, at.y - size / 2, size, size);
             ctx.restore();
+        }
+        // Where its run-up begins, until the car is on it
+        if (next && !next.onLead) {
+            const at = project(next.x, next.z);
+            if (!at.offMap) {
+                ctx.fillStyle = 'rgba(243, 235, 221, 0.9)';
+                ctx.beginPath();
+                ctx.arc(at.x, at.y, 2.2, 0, Math.PI * 2);
+                ctx.fill();
+            }
         }
         const gate = nextGate();
         if (gate) {

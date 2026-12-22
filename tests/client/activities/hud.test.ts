@@ -42,7 +42,7 @@ afterEach(() => {
 describe('the card of a result', () => {
     it('shows value, stars, the best before and what the next star asks for, then goes', () => {
         drive(TRAP, 95, 1);
-        expect(card()).toEqual({ shown: true, eyebrow: 'Speed trap', title: 'Quay', note: 'First best · next star 120 km/h', value: '95 km/h', stars: 1, fresh: 1 });
+        expect(card()).toEqual({ shown: true, eyebrow: 'Speed trap', title: 'Quay', note: 'Next star 120 km/h', value: '95 km/h', stars: 1, fresh: 1 });
         vi.advanceTimersByTime(10_000);
         expect(card().shown).toBe(false);
         drive(TRAP, 151, 3);
@@ -52,14 +52,47 @@ describe('the card of a result', () => {
         expect(card()).toMatchObject({ note: 'Your best 151 km/h', stars: 2, fresh: 0 });
     });
 
+    it('says first why there is no star, and what the first one takes', () => {
+        const first = () => $('.activity-card-note > span').textContent;
+        drive(TRAP, 70, 0);
+        expect(first()).toBe('First star at 90 km/h');
+        // The kind is on the icon: phones sideways show the reason in its place
+        expect($('.activity-card-eyebrow').className).toContain('plain');
+        vi.advanceTimersByTime(5_000);
+        drive(RUN, 71, 0);
+        expect(first()).toBe('First star in 1:00');
+        vi.advanceTimersByTime(5_000);
+        drive(JUMP, 35, 0, false);
+        expect(first()).toBe('Rough landing');
+        vi.advanceTimersByTime(5_000);
+        drive(zone, 40, 0, true, 'left');
+        expect($('.activity-card-eyebrow').textContent).toBe('Left the zone');
+        expect($('.activity-card-eyebrow').className).not.toContain('plain');
+    });
+
+    it('names the next thing to open when it is only a few stars away', () => {
+        const result = (stars: 1 | 2 | 3, left: number) => {
+            const entry = { activity: TRAP, value: [95, 121, 151][stars - 1], stars, clean: true };
+            hud.result(entry, store.enter('bulli-bay', entry), { unlock: { level: 3, kind: 'surfboard' }, stars: left });
+            const { note } = card();
+            vi.advanceTimersByTime(5_000);
+            return note;
+        };
+        expect(result(1, 4)).toBe('Next star 120 km/h');
+        expect(result(2, 2)).toBe('2 more stars: Surfboard · next star 150 km/h');
+        // No new star, nothing nearer
+        expect(result(2, 2)).toBe('Your best 121 km/h · next star 150 km/h');
+        expect(result(3, 1)).toContain('1 more star: Surfboard');
+    });
+
     it('says why a crashed jump has no stars', () => {
         drive(JUMP, 35, 0, false);
-        expect(card()).toMatchObject({ note: 'Rough landing, no stars · next star 10 m', value: '35.0 m', stars: 0 });
+        expect(card()).toMatchObject({ note: 'Rough landing · next star 10 m', value: '35.0 m', stars: 0 });
     });
 
     it('asks for a slide where someone drove straight through a drift zone', () => {
         drive(zone, 10, 0);
-        expect(card()).toMatchObject({ title: 'Bend', value: '10 pts', note: 'Slide through the bends to score · next star 100 pts' });
+        expect(card()).toMatchObject({ title: 'Bend', value: '10 pts', note: 'Slide through the bends · next star 100 pts' });
         vi.advanceTimersByTime(5_000);
         drive(zone, 90, 0);
         expect(card().note).not.toContain('Slide');
@@ -137,9 +170,15 @@ describe('while driving', () => {
         const target = { activity: TRAP, stars: 0, distance: 143, turn: Math.PI / 2 };
         hud.target(target);
         expect($('#activity-hint').hidden).toBe(false);
-        expect($('.activity-hint-text').textContent).toBe('Quay · 140 m');
+        expect($('.activity-hint-name').textContent).toBe('Quay · 140 m');
+        expect($('.activity-hint-task').textContent).toBe('Pass at 90 km/h for ★');
         // To the left, so the arrow turns against the clock
         expect($('.activity-hint-arrow').style.transform).toBe('rotate(-90deg)');
+        // With a star it says what is missing, and what the next one opens
+        hud.target({ ...target, stars: 1 }, 112, { unlock: { level: 3, kind: 'surfboard' }, stars: 1 });
+        expect($('.activity-hint-task').textContent).toBe('8 km/h faster for ★★ · Surfboard');
+        hud.target({ ...target, stars: 3 }, 160, { unlock: { level: 3, kind: 'surfboard' }, stars: 1 });
+        expect($('.activity-hint-task').textContent).toBe('');
         drive(TRAP, 95, 1);
         hud.target(target);
         expect($('#activity-hint').hidden).toBe(true);

@@ -23,7 +23,7 @@ import { ActivityMarkers, type MarkerCar } from './markers.js';
 import { activityRadarLayer } from './radar.js';
 import { activitySession, activitySessionChanged, onActivitySession, paintPicker, trackActivity } from './session.js';
 import { activityStore, type Gain } from './store.js';
-import { nextTarget } from './target.js';
+import { GoalKeeper, type Target } from './target.js';
 
 // The open world activities on the client (docs/sim-v3-design.md, 4): runs
 // the shared rules on the own predicted car after every tick, enters what
@@ -31,10 +31,8 @@ import { nextTarget } from './target.js';
 // calls (map mounted, room entered, record announced) and the two hooks of
 // game/hooks.ts; outside Free Roam all of it is off.
 
-// How often the next goal is looked for (s)
+// How often the way to the goal is looked at (s)
 const TARGET_S = 0.4;
-// Slower than this (m/s) a car may be turning round: the goal stays the same
-const TURNING_SPEED = 6;
 
 const NO_POSITION = { x: 0, z: 0 };
 
@@ -44,8 +42,12 @@ let markers: ActivityMarkers | null = null;
 let tracker: ActivityTracker | null = null;
 let driving = false;
 let targetWait = 0;
+let goals: GoalKeeper | null = null;
 // What the line under the radar points to
-let aim: ActivityDef | null = null;
+let target: Target | null = null;
+// The attempts under way that the player makes by choice: it was the goal
+// when it began, or a time run he followed to its second gate
+const chosen = new Set<string>();
 // The room's clock at the last tick, -1: none
 let lastTick = -1;
 // The attempt on screen
@@ -77,19 +79,37 @@ function announceLevel({ levelUp, unlocks }: Gain): void {
 function onResult(result: ActivityResult): void {
     const { activity, value, stars } = result;
     const gain = activityStore.enter(activitySession.mapId, result);
+    goals?.finished(activity, stars);
+    if (target?.activity.id === activity.id) target = null;
+    chosen.delete(activity.id);
     // Someone who has a star here and just drives through needs no card
-    if (stars > 0 || !gain.before?.stars || !passedBy(activity, value)) hud?.result(result, gain);
+    if (stars > 0 || !gain.before?.stars || !passedBy(activity, value)) hud?.result(result, gain, activityStore.nextUnlock);
     if (stars === 3 && gain.better) playDiscoveryChime('coastal');
     else if (stars > 0) playCollectSound();
     if (activitySession.tracked === activity.id && stars > 0) trackActivity(null);
     announceLevel(gain);
 }
 
-// Tells why an attempt is over, if it was on screen. A run whose first gate
-// is still ahead was driven into by chance and goes as quietly as it came
+function onStarted({ activity }: ActivityAttempt): void {
+    // A run begun once more on its way stays what it was
+    if (goals?.goal?.id === activity.id || activitySession.tracked === activity.id) chosen.add(activity.id);
+    goals?.started(activity.id);
+    if (target?.activity.id === activity.id) target = null;
+}
+
+// Tells why an attempt is over, if it was on screen. One driven into by
+// chance goes as quietly as it came
 function onAborted(attempt: ActivityAttempt, reason: AbortReason): void {
-    if (attempt !== displayed || (attempt.activity.kind === 'timeRun' && attempt.gate === 1)) return;
-    hud?.ended(attempt, reason);
+    if (attempt === displayed && !isQuiet(attempt)) hud?.ended(attempt, reason);
+    chosen.delete(attempt.activity.id);
+}
+
+// Begun by chance and nothing to tell: a run, or a zone the player has a
+// star in and only drives through on his way to the goal
+function isQuiet({ activity, value, chain }: ActivityAttempt): boolean {
+    if (chosen.has(activity.id)) return false;
+    return activity.kind === 'timeRun'
+        || (starsAt(activity) > 0 && (activity.kind !== 'driftZone' || passedBy(activity, value + chain)));
 }
 
 function onPickup(kind: 'sign' | 'collectible', id: string): void {
@@ -122,7 +142,9 @@ function tick(vehicle: LocalVehicle): void {
     if (on !== driving) {
         driving = on;
         lastTick = -1;
-        aim = null;
+        goals?.clear();
+        target = null;
+        chosen.clear();
         tracker.interrupt();
         combo.clear();
         if (!on) hud?.clear();
@@ -168,10 +190,14 @@ function starsAt(activity: ActivityDef): number {
     return activityStore.best(activitySession.mapId, activity)?.stars ?? 0;
 }
 
+function bestAt(activity: ActivityDef): number | null {
+    return activityStore.best(activitySession.mapId, activity)?.value ?? null;
+}
+
 /** Where the time run under way goes on, for the radar. */
 function nextGate(): { x: number; z: number } | null {
     const run = tracker?.run;
-    return run?.activity.kind === 'timeRun' ? run.activity.gates[run.gate] : null;
+    return run?.activity.kind === 'timeRun' && !isQuiet(run) ? run.activity.gates[run.gate] : null;
 }
 
 // Another car starts without the board
@@ -194,6 +220,7 @@ function announceSurfboard(): void {
 }
 
 const isRunning = (attempt: ActivityAttempt): boolean => attempt.running;
+const isMeant = (attempt: ActivityAttempt): boolean => attempt.running && !isQuiet(attempt);
 
 function frame(dt: number): void {
     syncSurfboard();
@@ -212,17 +239,18 @@ function frame(dt: number): void {
     markers?.update(dt, eye, driving ? markerCar : null);
     if (!driving || !car || !hud) return;
 
-    // Of several at once the one with the clock
-    displayed = run ?? tracker.attempts.find(isRunning) ?? null;
-    hud.attempt(displayed, performance.now());
+    // Of several at once the one with the clock, if it was meant
+    const busy = run && isMeant(run) ? run : tracker.attempts.find(isMeant) ?? null;
+    displayed = busy ?? run ?? tracker.attempts.find(isRunning) ?? null;
+    hud.attempt(displayed, performance.now(), !busy);
     hud.comboFrame(combo, displayed?.activity.kind === 'driftZone', COMBO_GAP_TICKS);
     targetWait -= dt;
     if (targetWait <= 0) {
+        // An attempt has the player's eyes: the goal waits for its end, and
+        // the next one is chosen when it can be read
+        if (!busy) target = goals?.step(TARGET_S - targetWait, car, starsAt, activitySession.tracked, !hud.hasCard) ?? null;
         targetWait = TARGET_S;
-        const turning = aim && Math.hypot(car.vx, car.vz) < TURNING_SPEED && starsAt(aim) < 3 ? aim.id : null;
-        const target = nextTarget(activitySession.data.activities, starsAt, activitySession.tracked ?? turning, car.x, car.z, car.yaw);
-        aim = target?.activity ?? null;
-        hud.target(target);
+        hud.target(target, target && bestAt(target.activity), activityStore.nextUnlock);
     }
 }
 
@@ -238,12 +266,16 @@ export function mountActivities(next: MapData): void {
         result: onResult,
         sign: sign => onPickup('sign', sign.id),
         collectible: piece => onPickup('collectible', piece.id),
+        started: onStarted,
+        gate: ({ activity }) => chosen.add(activity.id),
         aborted: onAborted
     });
+    goals = new GoalKeeper(next);
     combo.clear();
     driving = false;
     displayed = null;
-    aim = null;
+    target = null;
+    chosen.clear();
     Object.assign(activitySession, {
         mapId: isMapId(next.mapId) ? next.mapId : DEFAULT_MAP_ID, data: activities, on: false, records: new Map(), tracked: null
     });
@@ -288,7 +320,7 @@ export function initActivities(paint: { current(): PaintId | null; pick(paint: P
     tellBoard = surfboard;
     gameHooks.afterTick.push(tick);
     gameHooks.frame.push(frame);
-    setRadarLayer(activityRadarLayer(() => state.bulli?.group.position ?? NO_POSITION, nextGate));
+    setRadarLayer(activityRadarLayer(() => state.bulli?.group.position ?? NO_POSITION, nextGate, () => (driving && !(displayed && isMeant(displayed)) ? target : null)));
     onActivitySession(syncMarkers);
     activityStore.onChange(syncMarkers);
 }

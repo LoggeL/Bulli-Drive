@@ -91,8 +91,36 @@ export function nextGoal(activity: ActivityDef, stars: number): string | null {
     return stars >= 3 ? null : goalText(activity.kind, activity.stars[stars]);
 }
 
+/** What to do for the next star: the task itself, or with a star what is still missing; null with all three. */
+export function starTask(activity: ActivityDef, stars: number, best: number | null): string | null {
+    if (stars >= 3) return null;
+    const { kind } = activity, goal = activity.stars[stars], row = '★'.repeat(stars + 1);
+    if (stars === 0 || best === null) {
+        const text = goalText(kind, goal);
+        switch (kind) {
+            case 'speedTrap': return `Pass at ${text} for ${row}`;
+            case 'speedZone': return `Average ${text} for ${row}`;
+            case 'driftZone': return `Drift ${text} for ${row}`;
+            case 'stuntJump': return `Jump ${text} for ${row}`;
+            case 'timeRun': return `Finish in ${text} for ${row}`;
+        }
+    }
+    switch (kind) {
+        case 'speedTrap':
+        case 'speedZone': return `${Math.ceil(goal - best)} km/h faster for ${row}`;
+        case 'driftZone': return `${points(Math.ceil(goal - best))} pts more for ${row}`;
+        case 'stuntJump': return `${(Math.ceil((goal - best) * 10 - 1e-6) / 10).toFixed(1)} m further for ${row}`;
+        case 'timeRun': return `${(Math.ceil((best - goal) * 10 - 1e-6) / 10).toFixed(1)} s faster for ${row}`;
+    }
+}
+
 export function distanceText(metres: number): string {
     return `${Math.round(metres / 10) * 10} m`;
+}
+
+/** An unlock in as few words as a card has room for. */
+export function unlockName(unlock: Unlock): string {
+    return unlock.kind === 'surfboard' ? 'Surfboard' : paintById(unlock.paint).name;
 }
 
 export function unlockText(unlock: Unlock): string {

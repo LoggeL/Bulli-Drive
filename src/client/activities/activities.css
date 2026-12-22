@@ -29,13 +29,17 @@
 
 /* One thing in each place: the attempt before the combo it is part of, a
    result before the banner of a discovery (which stays up longer) */
-.activity-live:not([hidden]) ~ .activity-combo {
+.activity-live:not([hidden], .quiet) ~ .activity-combo {
     display: none;
+}
+
+#activity-hud:has(.activity-combo:not([hidden])) .activity-live.quiet {
+    visibility: hidden;
 }
 
 #ui-overlay:has(.activity-card:not([hidden])) #discovery-toast,
 #ui-overlay:has(#discovery-toast.visible) #activity-hint,
-#activity-hud:has(.activity-live:not([hidden])) ~ #activity-hint {
+#activity-hud:has(.activity-live:not([hidden], .quiet)) ~ #activity-hint {
     visibility: hidden;
 }
 
@@ -137,6 +141,28 @@
     background: var(--ui-paper-2);
     transform: scaleX(0);
     transform-origin: 0 50%;
+}
+
+/* A time run driven into by chance: no more than a line until its second gate */
+.activity-live.quiet {
+    width: auto;
+    max-width: var(--status-width);
+    min-height: 0;
+    padding: 4px 10px;
+    column-gap: 9px;
+    background: rgba(18, 21, 24, 0.56);
+    border-color: transparent;
+}
+
+.quiet .activity-live-note,
+.quiet .activity-live-bar {
+    display: none;
+}
+
+.quiet .activity-live-name,
+.quiet .activity-live-value {
+    font-size: 11px;
+    color: var(--ui-paper-2);
 }
 
 /* ---- A result ---- */
@@ -314,7 +340,26 @@
 }
 
 .activity-hint-text {
+    min-width: 0;
+    display: grid;
+    gap: 1px;
     font-variant-numeric: tabular-nums;
+}
+
+.activity-hint-name,
+.activity-hint-task {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.activity-hint-task {
+    font-size: 0.92em;
+    color: #ecc98a;
+}
+
+.activity-hint-task:empty {
+    display: none;
 }
 
 .activity-hint-arrow {
@@ -360,6 +405,11 @@
     .activity-card-title {
         font-size: 15px;
     }
+
+    /* The first part says the most, a second line would reach the road */
+    .activity-card-more {
+        display: none;
+    }
 }
 
 /* Where the pill is narrow: phones sideways and below 375 px */
@@ -395,8 +445,19 @@
         gap: 2px;
     }
 
-    .activity-card-note {
+    /* One line besides the title: what matters most of the note takes the
+       place of the kind, which the icon shows. Why an attempt ended stays */
+    .activity-card-note,
+    .activity-card-eyebrow.plain {
         display: none;
+    }
+
+    .activity-card-eyebrow.plain ~ .activity-card-note {
+        display: block;
+        font-size: 10.5px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
     }
 }
 
@@ -423,6 +484,13 @@
 
     .activity-card-side {
         padding-left: 0;
+    }
+}
+
+/* The smallest of them: the reason needs the room of the icon */
+@media (orientation: landscape) and (max-height: 520px) and (max-width: 640px) {
+    .activity-card:has(.plain) > .activity-icon {
+        display: none;
     }
 }
 
