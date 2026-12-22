@@ -2,6 +2,7 @@ import type { Vec2 } from '../../shared/map/geometry.js';
 import { heightAt } from '../../shared/map/heightfield.js';
 import type { MapData } from '../../shared/map/mapData.js';
 import type { KitInstance } from './kit.js';
+import { planWalls } from './wallPlan.js';
 
 // Which pieces of the building kit a map draws, and where. The kit's GLB
 // groups are loaded by it (kit.ts): an alpine village needs no Main Street,
@@ -16,6 +17,13 @@ export const ROCK_PIECES = { boulder: 'rock_boulder_l', rock: 'rock_boulder_m' }
 
 /** Buildings, landmarks, containers and the pier: the pieces merged per cell. */
 export function kitInstancesOf(map: MapData): KitInstance[] {
+    const out = placedPieces(map);
+    // The buildings come first, in the order of the lots
+    for (const [i, walls] of planWalls(map.buildings, (x, z) => heightAt(map.hf, x, z))) out[i].walls = walls;
+    return out;
+}
+
+function placedPieces(map: MapData): KitInstance[] {
     const at = (piece: string, x: number, z: number, ux: number, uz: number): KitInstance => ({ piece, x, y: heightAt(map.hf, x, z), z, ux, uz });
     const out: KitInstance[] = [];
     for (const lot of map.buildings) out.push(at(lot.piece, lot.x, lot.z, lot.ux, lot.uz));
@@ -58,7 +66,7 @@ function pierInstances(map: MapData): KitInstance[] {
 
 /** Every kit piece the map's world draws: the merged ones, the guard rails, barriers and rocks. */
 export function kitPiecesOf(map: MapData): Set<string> {
-    const pieces = new Set(kitInstancesOf(map).map(instance => instance.piece));
+    const pieces = new Set(placedPieces(map).map(instance => instance.piece));
     for (const { rails } of [...map.net.edges.map(edge => edge.def), ...map.net.areas]) {
         for (const rail of rails ?? []) {
             if (rail.kind === 'wbeam') for (const piece of [GUARDRAIL.piece, RAIL_TERMINALS.start, RAIL_TERMINALS.finish]) pieces.add(piece);

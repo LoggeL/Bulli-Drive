@@ -57,6 +57,30 @@
       "name": "Palatina Lighthouse",
       "x": -535,
       "z": 495
+    },
+    {
+      "id": "pit-crane",
+      "kind": "crane",
+      "name": "Erzkran",
+      "x": 530,
+      "z": 602,
+      "yaw": -1.5708
+    },
+    {
+      "id": "pit-water-tower",
+      "kind": "waterTower",
+      "name": "Wasserturm der Grube",
+      "x": 350,
+      "z": 566,
+      "yaw": 1.5708
+    },
+    {
+      "id": "cape-light",
+      "kind": "lighthouse",
+      "name": "Ostkap-Leuchtturm",
+      "x": 881,
+      "z": 343,
+      "yaw": 1.5708
     }
   ],
   "spawns": {

@@ -150,6 +150,16 @@
    "sourceHash": "e35a43ed0644e550",
    "settings": "1:color:1024"
   },
+  "generated/wall_signs": {
+   "file": "generated/wall_signs.webp",
+   "kind": "data",
+   "width": 1024,
+   "height": 512,
+   "encoding": "webp",
+   "bytes": 33280,
+   "hash": "d99758021043c013",
+   "source": "tools/textures/wall_signs.py"
+  },
   "generated/world_noise": {
    "file": "generated/world_noise.ktx2",
    "kind": "data",
@@ -397,6 +407,10 @@
   "sea_foam": {
    "texture": "generated/sea_foam",
    "note": "foam as a threshold of its density, bubbles"
+  },
+  "wall_signs": {
+   "texture": "generated/wall_signs",
+   "note": "2 x 3 painted wall signs: distance to the ink's edge"
   }
  }
 }
