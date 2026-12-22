@@ -78,6 +78,14 @@ export const CREST_WINDOW = 6;
 export const CREST_LIFT_MARGIN = 0.8;
 export const CREST_FLIGHT_TIME = 0.9;
 export const CREST_MAX_TURN = 0.1;
+// A bend tighter than this (1/m) on a crest is planned with the load the
+// tyres have left there (crestBends in racingLine.ts)
+export const CREST_BEND = 1 / 150;
+// How far a bot rounds its line off (m): it steers at a point 6 m and 0.4 s
+// ahead (LineDriver), 18 m at 110 km/h
+export const CREST_BLUR = 18;
+// Share of its weight a car must lose on a crest for that to count
+export const CREST_LIGHT = 0.3;
 
 // ---- Launch ----
 
@@ -122,6 +130,6 @@ export const GHOST_POSE_EVERY = 3;
 // Personal bests per ghost key kept in memory (LRU). 64 with the two
 // tracks of phase 2; with the six of Bulli Bay 20, so every personal best of
 // 150 s runs on all of them stays within the 5 MB of the store (a hard bot
-// takes 67 to 191 s, 130 s on average)
+// takes 68 to 196 s, 131 s on average)
 // (docs/phase-2-design.md, 19; tests/server/memoryGhostStore.test.ts)
 export const GHOST_PERSONAL_MAX = 20;

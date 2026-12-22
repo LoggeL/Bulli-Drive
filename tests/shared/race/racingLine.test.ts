@@ -201,14 +201,15 @@ describe('speedProfile at crests (docs/phase-1a-design.md, 27)', () => {
     });
 
     it('takes a crest before a bend below lift-off: √(0.8 · GRAVITY / κ) = √(0.8 · 9.81 · 40) = 17.7 m/s', () => {
-        // At 50 m/s the flight (0.9 s) reaches 45 m: from s = 530, 35 m of
-        // the R 60 arc, a turn of 0.58 rad
-        const { line, heights, at } = crestLine(530);
+        // At 50 m/s the flight (0.9 s) reaches 45 m: from s = 504, 9 m of
+        // the R 60 arc, a turn of 0.15 rad. The crest ends (at 518) more
+        // than 18 m before the arc, so the bend itself is not on it
+        const { line, heights, at } = crestLine(504);
         const v = speedProfile(line, createVehicleParams('bulli'), null, heights);
         expect(v[at]).toBeCloseTo(Math.sqrt(0.8 * G * 40), 6);
         // Without the heights the crest does not count: only the braking
-        // for the bend, √(22.55² + 2 · 9.1 · 10) = 26.3 m/s or a point more
-        expect(speedProfile(line, createVehicleParams('bulli'))[at]).toBeGreaterThan(26);
+        // for the bend, √(22.55² + 2 · 9.1 · 36) = 34.1 m/s
+        expect(speedProfile(line, createVehicleParams('bulli'))[at]).toBeGreaterThan(33);
     });
 
     it('wraps a circuit: the window reaches across the lap\'s start, the flight into the next lap', () => {
@@ -226,16 +227,23 @@ describe('speedProfile at crests (docs/phase-1a-design.md, 27)', () => {
         // Around the start: the window takes the last points of the lap
         const atStart = crestCurvature(line, crest(2));
         for (const i of [n - 2, n - 1, 0, 1, 2, 3]) expect(atStart[i], `point ${i}`).toBeCloseTo(1 / 40, 9);
-        // In the corner that ends the lap: capped (the corner turns 0.17 rad
-        // within 10 m, and the flight runs on into the next lap)
-        const c = line.points[n - 5].s;
-        const v = speedProfile(line, createVehicleParams('bulli'), null, crest(c));
-        expect(v[n - 5]).toBeCloseTo(Math.sqrt(0.8 * G * 40), 6);
-        // On the lap's last point the corner has 1 m left (1/60 rad), the
-        // next lap starts straight: the flight turns about 0.03 rad, no cap;
-        // the corner's own limit of 22.55 m/s holds
-        const last = speedProfile(line, createVehicleParams('bulli'), null, crest(line.points[n - 1].s));
-        expect(last[n - 1]).toBeCloseTo(Math.sqrt(bend2(steady('bulli'), 60)), 3);
+        // On the crest in the corner that ends the lap the tyres carry the
+        // rest of the weight: v²/60 = 0.85·mu·(g·(1 + air) - v²/40), 14.9 m/s
+        const mu = 0.85 * steady('bulli');
+        const onCrest = Math.sqrt(mu * G / (1 / 60 + mu / 40 - mu * G * 0.12 / 2500));
+        expect(onCrest).toBeCloseTo(14.9, 1);
+        const at = (s: number) => {
+            const i = line.points.findIndex(p => p.s >= s);
+            return speedProfile(line, createVehicleParams('bulli'), null, crest(line.points[i].s))[i];
+        };
+        expect(at(L - 10)).toBeCloseTo(onCrest, 3);
+        // 10 m into the next lap the corner is still within the 18 m, read
+        // back over the start; 40 m in it is not, and the straight goes on
+        expect(at(10)).toBeCloseTo(onCrest, 3);
+        expect(at(40)).toBeGreaterThan(35);
+        // Before the corner, only in the flight's reach: below lift-off
+        const corner = L - 60 * Math.PI / 2;
+        expect(at(corner - 35)).toBeCloseTo(Math.sqrt(0.8 * G * 40), 6);
     });
 
     it('does not wrap a sprint: a crest at its end sees no bend from its start', () => {
@@ -269,5 +277,50 @@ describe('speedProfile at crests (docs/phase-1a-design.md, 27)', () => {
         // the 17.7 m/s of a capped crest: √(22.55² + 2 · ~5.8 · 60) = 35
         const early = crestLine(480);
         expect(speedProfile(early.line, createVehicleParams('bulli'), null, early.heights)[early.at]).toBeGreaterThan(30);
+    });
+
+    describe('in a bend that lies on the crest (docs/sim-v3-design.md, 5.8)', () => {
+        // The same road, its bend of radius R at s = 540 and beyond, and a
+        // crest of vertical radius Rc around c
+        function plan(c: number, Rc: number, R = 60, leg = 600): { v: Float64Array; at: number; end: number } {
+            const line = samplePath(roundCorners([{ x: 0, z: 0 }, { x: 0, z: leg }, { x: leg, z: leg }], false, R));
+            const heights = Float64Array.from(line.points, p => {
+                const d = Math.abs(p.s - c);
+                return d <= 10 ? -d * d / (2 * Rc) : -(d - 5) * 10 / Rc;
+            });
+            const nearest = line.points.reduce((best, p, i) => Math.abs(p.s - c) < Math.abs(line.points[best].s - c) ? i : best, 0);
+            return { v: speedProfile(line, createVehicleParams('bulli'), null, heights), at: nearest, end: line.points.findLastIndex(p => p.curvature !== 0) };
+        }
+        // v²/R = 0.85·mu·(g·(1 + air) - v²/Rc): the tyres carry what the
+        // crest leaves of the weight
+        const mu = 0.85 * steady('bulli');
+        const onCrest = (Rc: number) => Math.sqrt(mu * G / (1 / 60 + mu / Rc - mu * G * 0.12 / 2500));
+        const level = Math.sqrt(bend2(steady('bulli'), 60));   // 22.6 m/s
+
+        it('plans with the load the tyres have left', () => {
+            const { v, at } = plan(590, 100);
+            expect(onCrest(100)).toBeCloseTo(18.3, 1);
+            expect(v[at]).toBeCloseTo(onCrest(100), 3);
+        });
+
+        it('ignores a crest that takes less than 0.3 of the weight: 22.6²/500 = 1.0 of 9.81 m/s²', () => {
+            const { v, at } = plan(590, 500);
+            expect(v[at]).toBeCloseTo(level, 3);
+        });
+
+        it('counts the bend up to 18 m before the crest, where the car still turns', () => {
+            // The arc of R 60 ends at s = 634
+            const near = plan(634 + 12, 100), far = plan(634 + 40, 100);
+            expect(near.at).toBeGreaterThan(near.end);
+            expect(near.v[near.at]).toBeCloseTo(onCrest(100), 3);
+            // 40 m on: straight road, the car flies
+            expect(far.v[far.at]).toBe(50);
+        });
+
+        it('leaves a line that hardly turns alone (R 600)', () => {
+            // Its arc runs from s = 800 to 1742; 45 m of flight turn 0.075 rad
+            const { v, at } = plan(1200, 100, 600, 1400);
+            expect(v[at]).toBe(50);
+        });
     });
 });

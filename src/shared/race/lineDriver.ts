@@ -114,6 +114,8 @@ const OFFSET_ACCEL = 12;
 // Share of the plan for the middle of the road a bot drives in a bend
 // while it is beside its line
 const BESIDE_SHARE = 0.93;
+// This far off its place (m) a car has run wide
+const RUN_WIDE = 2;
 // A side once chosen is kept this long (ticks), so the bot does not weave
 const SIDE_TICKS = 60;
 // Curvature (1/m) above which a stretch counts as a corner
@@ -405,8 +407,9 @@ export class LineDriver {
             }
             if (least < most) wanted = Math.max(least - own, Math.min(most - own, wanted));
             // Beside the line the plan of the line does not hold: in a bend
-            // the middle of the road at most, and grip left for the change of lane
-            if (Math.abs(this.offset) > 1) {
+            // the middle of the road at most, and grip left for the change of
+            // lane. The same for a car that has run wide of its line
+            if (Math.abs(this.offset) > 1 || Math.abs(carLat - this.pathOffset(hit.s) - this.offset) > RUN_WIDE) {
                 const bend = this.maxCurvature(hit.s, hit.s + preview) > CORNER_CURVATURE / 2;
                 limit = Math.min(limit, this.middleMin(hit.s, hit.s + preview) * pace * (bend ? BESIDE_SHARE : 1));
             }

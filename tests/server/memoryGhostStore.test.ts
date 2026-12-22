@@ -33,7 +33,7 @@ describe('ghost keys', () => {
 
 describe('MemoryGhostStore memory', () => {
     it('stays within 5 MB with every personal best of 150 s runs on all six tracks and all their poses asked for', () => {
-        // 150 s (a hard bot in a Bulli takes 130 s on average over the six
+        // 150 s (a hard bot in a Bulli takes 131 s on average over the six
         // tracks, docs/sim-v3-design.md, 5.8): 9000 ticks of
         // input (4 B) and 3000 pose samples (13 B)
         const store = new MemoryGhostStore(() => new Uint8Array(3000 * 13));

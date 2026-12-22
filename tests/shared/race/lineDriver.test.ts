@@ -22,7 +22,7 @@ import { mapFor } from '../../../src/server/maps.js';
 // the race worlds of both tracks on Bulli Bay, a Bulli from grid slot 0.
 // Bounds from the plan of the middle of the road (racingLine.ts, profileTime,
 // for the four-wheel car, docs/sim-v3-design.md, 5.8): a flying lap of the
-// Downtown Loop 51.7 s, the Ridge Climb 89.6 s. A medium bot drives 0.92 of
+// Downtown Loop 51.7 s, the Ridge Climb 91.4 s. A medium bot drives 0.92 of
 // the planned speed, so up to 1/0.92 of that, and starts from a standstill;
 // order of the levels instead of exact times.
 
@@ -90,9 +90,10 @@ function race(track: TrackDef, level: BotLevel, seed: number, laps = 1, meter = 
 describe('LineDriver speed plan', () => {
     it('plans with the terrain of its course: a crest before a bend below lift-off (docs/phase-1a-design.md, 27)', () => {
         // 600 m north, a left bend of R 60 (from z = 540), then east; a crest
-        // of vertical radius 40 m at z = 530 on the first leg. The bot's
+        // of vertical radius 40 m at z = 504 on the first leg, its end more
+        // than 18 m before the bend. The bot's
         // profile there is √(0.8 · GRAVITY · R) = √(0.8 · 9.81 · 40) = 17.7 m/s,
-        // the braking for the bend (22.6 m/s) alone allows 26 m/s
+        // the braking for the bend (22.6 m/s) alone allows 33 m/s
         const track: TrackDef = {
             id: 'hill-sprint', name: '', kind: 'sprint', laps: 1, mapVersion: 1, trackVersion: 1,
             centerline: [{ x: 0, z: 0 }, { x: 0, z: 600 }, { x: 600, z: 600 }], lineOptions: { radius: 60, apexShift: 0 },
@@ -102,15 +103,15 @@ describe('LineDriver speed plan', () => {
         // (y = -d²/80 within 20 m of it, the grades ±0.5 beyond; the second
         // leg runs level along z = 600)
         const crest = (_x: number, z: number) => {
-            const d = z - 530;
+            const d = z - 504;
             return Math.abs(d) <= 20 ? -d * d / 80 : -(Math.abs(d) - 10) * 0.5;
         };
-        const at = line.points.findIndex(q => q.s === 530);
+        const at = line.points.findIndex(q => q.s === 504);
         const params = createSimCar('bot', 'bulli').params;
         const planned = new LineDriver(createCourse(track, line, () => 0, crest), params, 'medium', mulberry32(1)).profile[at];
         const blind = new LineDriver(createCourse(track, line, () => 0), params, 'medium', mulberry32(1)).profile[at];
         expect(planned).toBeCloseTo(Math.sqrt(0.8 * 9.81 * 40), 6);
-        expect(blind).toBeGreaterThan(26);
+        expect(blind).toBeGreaterThan(33);
     });
 });
 
@@ -432,6 +433,41 @@ describe('LineDriver', () => {
             // Beside it with the gap it plans, less the lag of the steering
             expect(nearest).toBeGreaterThan(PASS_GAP - 0.5);
         });
+    });
+
+    it('drops to the plan of the road\'s middle once it has run wide in a bend (docs/sim-v3-design.md, 5.8)', () => {
+        // A long left arc of R 60 on flat ground, 6 m of room; the line is
+        // the middle, so both plans are the same: 22.6 m/s, hard 0.98 of it = 22.1, and
+        // 0.93 of that for a car beside its line = 20.6
+        const track: TrackDef = {
+            ...HILL_SPRINT, centerline: [{ x: 0, z: 0 }, { x: 0, z: 200 }, { x: 200, z: 200 }], lineOptions: { radius: 60, apexShift: 0 },
+            gates: [{ x: 0, z: 5, yaw: 0, width: 16, visual: 'start' }, { x: 190, z: 200, yaw: Math.PI / 2, width: 16, visual: 'finish' }],
+            grid: [{ x: 0, z: 0, yaw: 0 }], hints: []
+        };
+        // Pedals at 21.3 m/s in the middle of the arc, `out` m outside the
+        // line; another car far behind, so the driver is in traffic
+        function pedals(out: number): { throttle: number; brake: number } {
+            const course = createCourse(track, buildRacingLine(track));
+            const n = course.line.points.length;
+            course.lane = { left: new Float64Array(n).fill(6), right: new Float64Array(n).fill(6), best: new Float64Array(n) };
+            const p = pointAt(course.line, 140 + 47, createProjection());
+            const car = createSimCar('bot', 'bulli');
+            // The arc turns left (+x), so its outside is the right: (-tz, tx)
+            car.state.x = p.x - out * p.tz;
+            car.state.z = p.z + out * p.tx;
+            car.state.yaw = Math.atan2(p.tx, p.tz);
+            car.state.vx = 21.3 * p.tx;
+            car.state.vz = 21.3 * p.tz;
+            const driver = new LineDriver(course, car.params, 'hard', mulberry32(3));
+            driver.startRace(0);
+            for (let t = 1; t <= 10; t++) driver.drive(car.state, car.params, t, 0, [{ x: 0, z: 1, vx: 0, vz: 0 }], car.input);
+            return car.input;
+        }
+        // Below its plan of 22.1: more throttle than the 60 of coasting
+        expect(pedals(0).throttle).toBeGreaterThan(90);
+        expect(pedals(1.5).throttle).toBeGreaterThan(90);
+        // Above 20.6: off it
+        expect(pedals(2.5).throttle).toBeLessThanOrEqual(60);
     });
 
     it('holds reset on request (a missed gate) and after 2 s far off the line', () => {

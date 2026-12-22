@@ -129,7 +129,7 @@ describe('time trial', () => {
         expect(replay.gateTicks).toEqual(run.gateTicks);
         expect(statesEqual(replay.state, atFinish)).toBe(true);
         // A hard driver on the Ridge Climb: the plan of the middle of the road
-        // takes a Bulli 89.6 s (docs/sim-v3-design.md, 5.8), the wider line
+        // takes a Bulli 91.4 s (docs/sim-v3-design.md, 5.8), the wider line
         // of the bots a little less
         expect(run.finishTicks / 60).toBeGreaterThan(80);
         expect(run.finishTicks / 60).toBeLessThan(100);
