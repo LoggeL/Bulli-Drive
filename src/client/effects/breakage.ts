@@ -109,6 +109,10 @@ function bits(event: Readonly<BreakEvent>, look: { bits: number; color: readonly
 
 // Seconds until the next sound and the next jolt: a car along a fence breaks a dozen bays a second
 let soundIn = 0, kickIn = 0;
+// Share of full loudness: each break right after another is quieter, so a
+// row of bays clatters instead of ticking like a clock; back in a second
+let fresh = 1;
+const TIRED = 0.72, REST_PER_SECOND = 0.9;
 
 function broken(event: Readonly<BreakEvent>): void {
     const camera = state.camera;
@@ -120,8 +124,9 @@ function broken(event: Readonly<BreakEvent>): void {
     if (soundIn <= 0 && distance < HEARD_WITHIN) {
         const level = look.level * (event.broken ? 0.45 + 0.55 * force : 0.25) * (event.own ? 1 : distanceLevel(distance));
         if (level > 0.01) {
-            carSounds()?.hit(look.sound, level, between(0.85, 1.2) * (event.broken ? 1 : 0.8));
-            soundIn = 0.07;
+            carSounds()?.hit(look.sound, level * fresh * between(0.6, 1), between(0.75, 1.3) * (event.broken ? 1 : 0.8));
+            fresh *= TIRED;
+            soundIn = between(0.05, 0.16);
         }
     }
     if (event.own && event.broken && event.kind !== 'bush' && kickIn <= 0) {
@@ -134,6 +139,7 @@ function broken(event: Readonly<BreakEvent>): void {
 export function updateBreakage(world: MapWorld, dt: number, camera: THREE.Camera): void {
     soundIn -= dt;
     kickIn -= dt;
+    fresh = Math.min(1, fresh + REST_PER_SECOND * dt);
     count = 0;
     const own = state.bulli, vehicle = own?.vehicle;
     if (vehicle && !state.inMenu && !state.dead && own.bodyGroup.visible) {
