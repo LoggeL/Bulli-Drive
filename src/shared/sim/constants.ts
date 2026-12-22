@@ -56,7 +56,7 @@ export const SIM_TUNING = {
     ROLL: 0.15,
     // Drivetrain: engine brake as a share of the drive in the same gear,
     // rotating mass of a wheel and of the engine (kg m²)
-    ENGINE_BRAKE: 0.2,
+    ENGINE_BRAKE: 0.25,
     WHEEL_INERTIA: 1.2,
     ENGINE_INERTIA: 0.12,
     // Limited slip differential: share of a speed difference it takes away

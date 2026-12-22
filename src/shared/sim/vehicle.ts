@@ -17,7 +17,7 @@ import { runDrivetrain } from './drivetrain.js';
 import { TICK_COUNTER_MAX, WATER_DRAG, WATER_RESET_TICKS, inWater } from './gameplay.js';
 import { ground, groundAt } from './ground.js';
 import { hullNearGround, keepAboveGround, pushHull, rightCar } from './hull.js';
-import { buildAxes, createRig, enterBody, leaveBody, loadBody, moveBody, syncAxes } from './rig.js';
+import { buildAxes, createRig, enterBody, leaveBody, loadBody, moveBody, syncAxes, type Rig } from './rig.js';
 import { surfaceGrip, surfaceRoll, surfaceYawDamp } from './surfaces.js';
 import { loadSprings, probeSuspension, pushSprings, stopSprings, touchdownSpeed } from './suspension.js';
 import { pushTires, skidOf, wheelsToRig, wheelsToState } from './tire.js';
@@ -176,6 +176,7 @@ export function beginTick(car: SimCar, world: SimWorld): void {
     rig.startX = s.x; rig.startY = s.y; rig.startZ = s.z;
     rig.startYaw = s.yaw; rig.startPitch = s.pitch; rig.startRoll = s.roll;
     rig.startSlow = atRest(s);
+    rig.startVy = s.vy; rig.startPitchRate = s.pitchRate; rig.startRollRate = s.rollRate;
     if (wet) {
         const keep = Math.exp(-WATER_DRAG * DT);
         s.vx *= keep; s.vy *= keep; s.vz *= keep;
@@ -218,6 +219,13 @@ function atRest(s: VehicleState): boolean {
     const v = T.REST_SPEED;
     return s.vx < v && s.vx > -v && s.vy < v && s.vy > -v && s.vz < v && s.vz > -v
         && s.yawRate < v && s.yawRate > -v && s.pitchRate < v && s.pitchRate > -v && s.rollRate < v && s.rollRate > -v;
+}
+
+// Not at the turning point of a swing on its springs, where it is slow too
+function settled(rig: Rig, s: VehicleState): boolean {
+    const most = T.REST_SPEED / 8;
+    const dy = s.vy - rig.startVy, dp = s.pitchRate - rig.startPitchRate, dr = s.rollRate - rig.startRollRate;
+    return dy < most && dy > -most && dp < most && dp > -most && dr < most && dr > -most;
 }
 
 /** Forces, wheels and motion of one car for SUB_DT; walls and other cars follow in world.ts. */
@@ -263,7 +271,7 @@ export function endTick(car: SimCar, world: SimWorld): void {
         if (keepAboveGround(car, world)) probeSuspension(car, world);
     }
     const still = !rig.airborne && !rig.shoved && rig.startSlow && rig.driveFront === 0 && rig.driveRear === 0
-        && s.overTicks === 0 && atRest(s);
+        && s.overTicks === 0 && atRest(s) && settled(rig, s);
     if (still) {
         s.x = rig.startX; s.y = rig.startY; s.z = rig.startZ;
         s.yaw = rig.startYaw; s.pitch = rig.startPitch; s.roll = rig.startRoll;

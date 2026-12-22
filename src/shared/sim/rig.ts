@@ -97,6 +97,7 @@ export class Rig {
     // Pose at the start of the tick, for a car that stands still
     startX = 0; startY = 0; startZ = 0; startYaw = 0; startPitch = 0; startRoll = 0;
     startSlow = false;
+    startVy = 0; startPitchRate = 0; startRollRate = 0;
     // Factor of the ground on the stability assist
     calm = 1;
     hullNear = false;

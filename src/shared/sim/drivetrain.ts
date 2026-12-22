@@ -22,6 +22,8 @@ const UP_SHUT = 0.55, UP_OPEN = 0.96;
 const DOWN_SHUT = 0.42, DOWN_OPEN = 0.74;
 // Idle speed as a share of the redline
 const IDLE = 0.17;
+// Share of the closed throttle's drag that does not depend on the speed
+const ENGINE_FRICTION = 0.3;
 // How fast the shown engine speed may change (shares of the redline per second)
 const RPM_RATE = 3.5;
 // The boost fades out over this much speed below its target (m/s)
@@ -137,7 +139,7 @@ export function runDrivetrain(car: SimCar, u: number, wet: boolean): void {
         if (reverse > 0) push = -REVERSE_PUSH * p.accel * engineTorque(x) * reverse;
         else if (forward > 0 && s.gear > 0) push = pull * engineTorque(x) * forward;
         // Closed throttle: the engine brakes, the more the faster it turns
-        if (forward === 0 && reverse === 0) drag = T.ENGINE_BRAKE * pull * Math.min(x, 1.2);
+        if (forward === 0 && reverse === 0) drag = T.ENGINE_BRAKE * pull * (ENGINE_FRICTION + (1 - ENGINE_FRICTION) * Math.min(x, 1.2));
     }
     const allWheels = p.drive === 'all' && !rig.handbrake;
     const share = allWheels ? m / 4 : m / 2;
