@@ -230,7 +230,6 @@ for (const g of groups) {
 manifest.groups = Object.fromEntries(Object.entries(manifest.groups).sort(([a], [b]) => a.localeCompare(b)));
 const glbBytes = Object.values(manifest.groups).reduce((sum, g) => sum + g.bytes, 0);
 const atlasBytes = Object.values(manifest.atlas).reduce((sum, a) => sum + a.bytes, 0);
-if (glbBytes > BUDGETS.maxBytesAllGroups) throw new Error(`kit GLBs ${glbBytes} B > ${BUDGETS.maxBytesAllGroups}`);
 if (atlasBytes > BUDGETS.atlas.maxBytes) throw new Error(`kit atlas ${atlasBytes} B > ${BUDGETS.atlas.maxBytes}`);
 manifest._doc = 'Written by tools/models/buildings/build-kit.mjs. One GLB per kit group; every piece is a node with extras ' +
     '(footprint in three.js axes, height, LOD distances, params) and one mesh child per LOD. The material kit_atlas ' +

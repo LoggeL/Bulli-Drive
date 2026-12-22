@@ -1,8 +1,8 @@
 {
   "mapId": "stunt-forge",
-  "mapVersion": 1,
+  "mapVersion": 2,
   "bakeVersion": 6,
-  "sourceHash": "720165977597c03c96c892103ba786b5",
+  "sourceHash": "595653468bac1510f0dba51598b949ef",
   "grid": {
     "cols": 601,
     "rows": 601,
@@ -17,10 +17,10 @@
   "files": {
     "terrain": {
       "path": "terrain.bhf",
-      "hash": "bb1af53c8c2d9465",
+      "hash": "3cc121c4592038f7",
       "bytes": 1106167,
-      "gzipBytes": 91416,
-      "brotliBytes": 76025,
+      "gzipBytes": 91420,
+      "brotliBytes": 76043,
       "layers": {
         "heights": 74470,
         "surface": 1485,

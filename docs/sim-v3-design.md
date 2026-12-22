@@ -156,7 +156,7 @@ Die Schwellen im Repo stammen aus der Vierrad-Physik (5.4). Nach der Änderung d
 **Grenzen.**
 
 - Die Probefahrten nutzen einen einfachen Fahrer, von Hand sind die Schwellen nicht nachgefahren.
-- `canal-leap`: Der Auslauf ist seit 5.8 frei, wer mit Stern landet und voll bremst, steht vor der ersten Wand. Wer mit 82-98 km/h zu kurz springt, kann sich an der Südböschung noch überschlagen (Zahlen in 5.8).
+- `canal-leap`: Der Auslauf ist seit 5.8 frei, wer mit Stern landet und voll bremst, steht vor der ersten Wand. Wer ab 75 km/h zu kurz springt, landet auf dem Kai am Südufer (5.8).
 - `quarry-kicker`: Wer von `quarry-haul` zu schnell in die Rutsche einbiegt, rutscht mit Bulli und Pickup seitlich ab.
 - `dune-leap`: Der gerade Anlauf ist nur 55 m lang, mehr als etwa 80 km/h sind ohne Boost nicht zu erreichen.
 - Driftzonen, erster bewusster Versuch ohne Übung (nachgebildeter Fahrer mit Handbremse): In Quarry Haul, Summit Switchback und Skyline Grade bringt nur etwa jeder zweite einen Stern, in den übrigen Zonen auf Bulli Bay drei von vier und mehr. Meist ist das Auto zu schnell für die erste Kehre.
@@ -213,7 +213,7 @@ Gerechnet als Wurfparabel mit 9,81 m/s² ohne Federung und Luftwiderstand. „Au
 | `dune-leap`, die Dünen hinab | (-664, -586), Süden (yaw 0) | 60-130 km/h | 20-78 m | 6-10 m/s |
 | `chaparral-flat`, versetzt | (-110, -656), Westen (yaw -π/2) | 60-130 km/h | 12-42 m | 4-7 m/s |
 
-`canal-leap` verlangt Tempo. Die Rampe steht 2,5 m weiter nördlich als zuerst geplant und eben mit der Avenue, Sterne gibt es ab 31, 39 und 48 m. Bei 60 km/h landet das Auto im Kanal, bei 80 km/h schlägt es mit rund 20 m/s in die Gegenböschung. `chaparral-flat` stand vorher bei (-146, -644). Dort endete der Flug mit echter Schwerkraft ab 110 km/h in einem Gegenhang.
+`canal-leap` verlangt Tempo. Die Rampe steht 2,5 m weiter nördlich als zuerst geplant und eben mit der Avenue, Sterne gibt es ab 31, 39 und 48 m. Bei 60 km/h landet das Auto im Kanal, ab 75 km/h auf dem Kai am anderen Ufer (5.8). `chaparral-flat` stand vorher bei (-146, -644). Dort endete der Flug mit echter Schwerkraft ab 110 km/h in einem Gegenhang.
 
 #### Kuppen
 
@@ -243,6 +243,8 @@ Alle sind optional. Die drei anderen Karten backen byte-gleich.
 | Tag `noLots` | Kante | keine Gebäude an der Straße |
 | `landing` | Sprung in `pois.json` | Länge der freigehaltenen Landezone in m (85-250, sonst 85) |
 | `surface: concrete` | Region in `base.json` | befestigte Fläche außerhalb der Straßen |
+| `solid` | Fläche in `roads.json` | Block auf dem Gelände, der Autos trägt und aufhält (5.8) |
+| `markings.bends: 'solid'`, `center: 'solidWhite'` | Profil in `roads.json` | weiße Mittellinie, in Kurven durchgezogen (5.11) |
 
 Wilde Pflanzen wachsen nicht auf Beton, Asphalt und Schotter. Palmen im Gehweg sind davon ausgenommen.
 
@@ -588,9 +590,22 @@ In diesen 504 Rennen kamen alle Autos ins Ziel, eins brauchte einen Reset. Der h
 | Stillstand spätestens nach, 1 Stern (m) | 93 | 108 | 104 | 98 | 84 |
 | 2 Sterne | 121 | 126 | 104 | 115 | 110 |
 | 3 Sterne | 190 | 186 | 173 | 178 | 167 |
-| Überschläge ohne Stern bei 82-98 km/h | 37 von 180 | 35 von 180 | 22 von 165 | 17 von 165 | 3 von 180 |
+| Überschläge ohne Stern bei 82-98 km/h, vor dem Kai | 37 von 180 | 35 von 180 | 22 von 165 | 17 von 165 | 3 von 180 |
 
-Mit Stern traf keine Fahrt eine Wand, 11 überschlugen sich trotzdem (Pritsche 2, Sport 4, Käfer 5). Offen sind die zu kurzen Sprünge: Die Südböschung steigt mit 45° und wirft das Auto hoch. Rund 35 andere Böschungen halfen nicht. Im Versuch blieb mit einer senkrechten Kaimauer aus Beton (x -334 bis -286, z 254,5 bis 260,5, Oberkante 7,6 m) nur noch ein Überschlag bei Bulli und einer bei der Pritsche, dafür prallt das Auto dann mit bis zu 20 m/s an die Mauer. Das Kartenformat kennt ein solches Bauwerk noch nicht.
+Mit Stern traf keine Fahrt eine Wand, 11 überschlugen sich trotzdem (Pritsche 2, Sport 4, Käfer 5).
+
+**Kai gegen zu kurze Sprünge.** Die Südböschung lenkt ein Auto mit 80-95 km/h nach oben um. Es verlässt ihre Kante mit rund 8 m/s Steigen und dreht sich in diesem zweiten Flug aufs Dach, auch bei nur 22° Neigung. 65 Böschungsprofile im Raster ließen in der schlechtesten Klasse mindestens 23 % kippen, mit einer Ausnahme: einer fast senkrechten Front mit ebener Fläche dahinter. Deshalb steht jetzt ein ebener Kai auf der Böschung (`canal-quay` in `roads.json`, x -334 bis -286, z 252,1 bis 266, Oberkante 7,8 m). Gemessen von 50 bis 103 km/h in Schritten von 1 km/h, neun Fahrten je Auto und Tempo. Fahrten, die schon seitlich von der Stahlrampe fallen, zählen nicht mit:
+
+| Umgekippt | Bulli | Pritsche | Sport | Käfer | Jeep |
+| --- | --- | --- | --- | --- | --- |
+| 80-95 km/h vorher | 58 % | 46 % | 25 % | 49 % | 27 % |
+| 80-95 km/h jetzt | 0 % | 0 % | 0 % | 0 % | 0 % |
+| 50-103 km/h vorher | 23 % | 15 % | 8 % | 17 % | 8 % |
+| 50-103 km/h jetzt | 1 % | 0 % | 4 % | 6 % | 3 % |
+
+Übrig bleibt je Klasse ein 2-4 km/h schmales Band zwischen 66 und 74 km/h, in dem die Stoßstange genau die Oberkante trifft. Die Sterne von 90 bis 170 km/h sind gleich. Nur an der 31-m-Grenze zählen einzelne Fahrten jetzt, die vorher umkippten.
+
+**`solid` an Flächen.** Eine Fläche mit `solid: true` ist ein Block auf dem Gelände: Ihre Seiten halten Autos auf, ihre Oberseite trägt sie (`areaBlock` in `mapData.ts`). Das Gelände darunter bleibt, wie es ist. Nötig sind `walls`, eine feste Höhe `y` und ein Rechteck.
 
 **Nach Änderungen an der Physik** neu laufen lassen: `tests/shared/sim/limits.test.ts`, `scripts/race-sim.ts` und `scripts/activities-calibrate.ts`.
 
@@ -655,5 +670,22 @@ Hochkant rutscht die Pille in die zweite Reihe neben dem Radar. Die Maße stehen
 **Hinweise für die Integration**
 
 - **Neues Ding anmelden:** Mesh über `ChunkedInstances` mit `spare` oder über `MergedParts` bauen, dann `breakables.add` vor `seal()` aufrufen. Es darf keinen Collider haben, sonst prallt das Auto ab, bevor etwas bricht.
-- **Noch ohne Collider und ohne Reaktion:** die Werbetafeln am Straßenrand (8 m breit, alle vier Karten) und zwei Einzelstücke, `prop_vertical_frame_916` (Alpen Pass, Logge Forge) und `lmf_red_knopf` (Logge Forge). Sie sind zu groß zum Umfahren und brauchen Collider in den Kartendaten.
+- **Werbetafeln und große Einzelstücke** haben Collider in den Kartendaten (5.11), sie brechen nicht.
 - **Leitpfosten der Rennstrecken** (`delineators`) hätten ebenfalls keinen Collider. Zurzeit nutzt sie keine Strecke.
+
+### 5.11 Alpendorf, weiße Linien, Kollision der Schilder
+
+**Alpen Pass (mapVersion 2).** An Wohnstraßen stehen Chalets und Höfe statt spanischer Häuser: sieben Modelle, dazu eine Kirche mit Zwiebelturm bei (-160, 365) als Landmarke. Liegt die Straße 35 m oder höher (`SNOW_ROOFS_FROM`), haben die Dächer Schnee. Auf der Karte stehen 139 Häuser, zwei davon neu am Pass. US-Briefkästen und kalifornischer Mohn fehlen in den Alpen.
+
+| Größte Werte | vorher | jetzt | Grenze |
+| --- | --- | --- | --- |
+| Desktop, 18 Blicke | 139 Draw Calls, 642k Dreiecke | 139, 654k | 300, 1,2 Mio. |
+| Handy, 18 Blicke | 104, 234k | 104, 246k | 150, 500k |
+
+**Modellgruppen je Karte.** Eine Karte lädt nur die Gruppen, die sie zeichnet (`kitPiecesOf` in `src/client/world/kitPieces.ts`). Das Größenlimit von 2,4 MB gilt deshalb je Karte statt für alle Gruppen zusammen: Bulli Bay 2,38 MB, Logge Forge 1,15 MB, Alpen Pass 0,86 MB, Stunt Forge 0,50 MB. Bulli Bay hat damit kaum noch Luft. Beim Wechsel der Karte lädt nur nach, was fehlt.
+
+**Straßen.** `center: 'solidWhite'` zeichnet eine durchgezogene weiße Mittellinie (Pass, Gletscherstraße). Mit `bends: 'solid'` wird eine gestrichelte Linie in Kurven unter 250 m Radius durchgezogen (Talstraßen). Die gelben Reflektoren sitzen nur noch auf gelben Linien.
+
+**Kollision.** Werbetafeln, der 9:16-Rahmen und der rote Knopf haben Collider. Bei Tafeln sind es nur die Pfosten, unter der Tafel passt ein Auto durch. Auch Bögen, Schilderbrücke, Portal, Leuchtsäulen und Symbole sind nachgemessen. `tests/tools/models/heroPropColliders.test.ts` vergleicht jedes Modell in Stoßstangenhöhe mit seinen Collidern, Abweichung unter 0,5 m. `validate.ts` meldet Pfosten, die in die Fahrbahn ragen. Das Nether-Portal auf Logge Forge stand schräg mit beiden Pfosten auf der Straße, es ist jetzt gedreht und 1,35-mal so groß.
+
+**Versionen.** Alpen Pass 2, Stunt Forge 2, Logge Forge 3. Bulli Bay bleibt bei 5, weil diese Version noch nicht veröffentlicht ist.

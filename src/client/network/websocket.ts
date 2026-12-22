@@ -20,7 +20,7 @@ import {
     applyAtmosphereForMap, applyShowroomSpotForMap, mountMapWorld, syncRaceLobbyTracks
 } from '../map/worldBridge.js';
 import { Bulli, type CarType } from '../entities/Bulli.js';
-import { setMapSceneRoom } from '../world/mapScene.js';
+import { setMapSceneRoom, warmMapKit } from '../world/mapScene.js';
 import { clearPowerupMarkers, createPowerupMarker, applyPowerupEffect, setPowerupCollectedVisual } from '../world/powerups.js';
 import { clearProjectiles } from '../world/projectiles.js';
 import { clearCoins, confirmCoinPickup, createCoinsFromServer, removeCoinById, resetCoinById } from '../world/coins.js';
@@ -147,8 +147,9 @@ export function initWebSocket() {
     state.mapId = initialMap;
     const tryLoad = (attempt: number): void => {
         loadProgress()?.start('map');
-        loadGameMap(initialMap).then(() => {
+        loadGameMap(initialMap).then(map => {
             // The files are in; building the world is the other half
+            warmMapKit(map);
             loadProgress()?.report('map', 0.5);
             connect();
         }).catch(error => {

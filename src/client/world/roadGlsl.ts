@@ -108,6 +108,7 @@ void roadMarkings() {
 	if ( centre > 0.5 && centre < 1.5 ) mask = roadLine( across, 0.12 ) * roadDash( along, 3.0, 9.0 );
 	else if ( centre > 1.5 && centre < 2.5 ) { mask = roadLine( across, 0.12 ) * roadDash( along, 3.0, 9.0 ); yellow = mask; }
 	else if ( centre > 2.5 && centre < 3.5 ) { mask = roadLine( across, 0.12 ); yellow = mask; }
+	else if ( centre > 4.5 ) mask = roadLine( across, 0.12 );
 	else if ( centre > 3.5 ) { mask = max( roadLine( across - 0.14, 0.1 ), roadLine( across + 0.14, 0.1 ) ); yellow = mask; }
 	// Lane lines: lanes forward on the right half, backward on the left
 	float lanes = across < 0.0 ? vRoadA.y : vRoadA.z;
@@ -279,8 +280,9 @@ export const ASPHALT_COLOR = /* glsl */`
 			roadRough = mix( roadRough, 0.55, iron );
 		}
 ${PAINT}
-		// Raised reflectors on the centre line, one every 14.6 m
-		if ( ribbon && vRoadA.x > 2.5 ) {
+		// Raised reflectors on a solid yellow centre line, one every 14.6 m (a
+		// snow plough would tear them off the white one)
+		if ( ribbon && vRoadA.x > 2.5 && vRoadA.x < 4.5 ) {
 			vec2 dotD = abs( vec2( vRoad.x, mod( vRoad.y, 14.6 ) - 7.3 ) );
 			float stud = 1.0 - smoothstep( 0.045, 0.06 + fwidth( vRoad.x ), max( dotD.x, dotD.y ) );
 			road = mix( road, vec3( 0.75, 0.52, 0.12 ), stud * ( 1.0 - smoothstep( 30.0, 70.0, viewD ) ) );

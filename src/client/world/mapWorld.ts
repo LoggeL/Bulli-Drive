@@ -21,6 +21,7 @@ import { FINISH, PropBatch, type Finish } from './furniture.js';
 import { HeroPropsLayer } from './heroProps.js';
 import { mergeKit, pieceGeometry, type KitCatalog, type KitInstance } from './kit.js';
 import { cellDistance, cellKey, cellLod, CELL_SIZES, drawsCoarse, occupiedCells, selectCells, type CellLevel, type CellRef } from './kitCells.js';
+import { GUARDRAIL, JERSEY, kitInstancesOf, RAIL_TERMINALS, ROCK_PIECES } from './kitPieces.js';
 import type { WorldMaterials } from './materials.js';
 import { createPalmField, type PalmField, type PalmSpot } from './palms.js';
 import { alongPolyline, polylineLength, postsAlong, railPieces } from './railings.js';
@@ -50,11 +51,6 @@ import { WORLD_QUALITY, type WorldQuality } from './worldQuality.js';
 // Look and collision agree: every prop that stands on a collider is drawn
 // at that collider's position (colliderTags.ts, tests/client/mapScene.test.ts).
 
-const GUARDRAIL = { piece: 'guardrail_segment', length: 3.81 };
-const JERSEY = { piece: 'arena_jersey', length: 3.81 };
-const PIER_SEGMENT = 10;
-// Rock pieces of the plants with a rock collider
-const ROCK_PIECES = { boulder: 'rock_boulder_l', rock: 'rock_boulder_m' } as const;
 export type RockKind = keyof typeof ROCK_PIECES;
 
 /**
@@ -233,7 +229,7 @@ export class MapWorld {
 
         this.kitGroup.name = 'kit';
         this.group.add(this.kitGroup);
-        this.kitInstances = this.buildKitInstances();
+        this.kitInstances = kitInstancesOf(map);
         this.occupied = occupiedCells(this.kitInstances, this.originX, this.originZ);
         for (const lot of map.buildings) markColliderAt('building', lot.x, lot.z);
         for (const structure of map.structures) markColliderAt(structure.kind === 'container' ? 'container' : 'landmark', structure.x, structure.z);
@@ -277,49 +273,6 @@ export class MapWorld {
     }
 
     // ---- The kit ----
-
-    // Buildings, landmarks, containers and the pier: pieces merged per cell
-    private buildKitInstances(): KitInstance[] {
-        const hf = this.map.hf;
-        const at = (piece: string, x: number, z: number, ux: number, uz: number, y = heightAt(hf, x, z)): KitInstance => ({ piece, x, y, z, ux, uz });
-        const out: KitInstance[] = [];
-        for (const lot of this.map.buildings) out.push(at(lot.piece, lot.x, lot.z, lot.ux, lot.uz));
-        for (const s of this.map.structures) out.push(at(s.piece, s.x, s.z, s.ux, s.uz));
-        out.push(...this.pierInstances());
-        return out;
-    }
-
-    // The pier's deck: kit segments from the land end out to the sea, a
-    // lamp segment every third, the end piece last
-    private pierInstances(): KitInstance[] {
-        const out: KitInstance[] = [];
-        for (const area of this.map.net.areas) {
-            if (area.surface !== 'wood' || area.y === undefined) continue;
-            const p = area.polygon;
-            // Longest side gives the direction; the short sides' midpoints the ends
-            let best = 0, bestLength = 0;
-            for (let i = 0; i < p.length; i++) {
-                const q = p[(i + 1) % p.length];
-                const l = Math.hypot(q[0] - p[i][0], q[1] - p[i][1]);
-                if (l > bestLength) { bestLength = l; best = i; }
-            }
-            if (p.length !== 4) continue;
-            const a = p[best], b = p[(best + 1) % 4], c = p[(best + 2) % 4], d = p[(best + 3) % 4];
-            let start: Vec2 = [(d[0] + a[0]) / 2, (d[1] + a[1]) / 2], end: Vec2 = [(b[0] + c[0]) / 2, (b[1] + c[1]) / 2];
-            const connect = this.map.net.nodeById.get(area.connects[0] ?? '');
-            if (connect && Math.hypot(end[0] - connect.x, end[1] - connect.z) < Math.hypot(start[0] - connect.x, start[1] - connect.z)) [start, end] = [end, start];
-            const length = Math.hypot(end[0] - start[0], end[1] - start[1]);
-            const dx = (end[0] - start[0]) / length, dz = (end[1] - start[1]) / length;
-            // Whole segments over the deck's length (the last may reach a metre past it)
-            const count = Math.round(length / PIER_SEGMENT);
-            for (let k = 0; k < count; k++) {
-                const piece = k === count - 1 ? 'pier_end' : k % 3 === 1 ? 'pier_segment_lamp' : 'pier_segment';
-                // Local +x along the pier: the local z axis is (-dz, dx)
-                out.push({ piece, x: start[0] + dx * PIER_SEGMENT * k, y: area.y, z: start[1] + dz * PIER_SEGMENT * k, ux: -dz, uz: dx });
-            }
-        }
-        return out;
-    }
 
     hasKit(): boolean {
         return this.kit !== null;
@@ -536,7 +489,7 @@ export class MapWorld {
         for (const kind of ['wbeam', 'concrete'] as const) {
             this.addKitPair(`rails-${kind}`, kind === 'wbeam' ? GUARDRAIL.piece : JERSEY.piece, [0, 1], specs[kind], railsNear, rails);
         }
-        for (const [kind, piece] of [['start', 'guardrail_end_start'], ['finish', 'guardrail_end_finish']] as const) {
+        for (const [kind, piece] of Object.entries(RAIL_TERMINALS) as ['start' | 'finish', string][]) {
             this.addKitPair(`rails-${kind}`, piece, [0, 1], terminals[kind], railsNear, rails);
         }
         // Rocks: the kit's boulders, turned and sized per plant

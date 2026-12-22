@@ -24,7 +24,7 @@ import { ShowroomCamera } from './camera/ShowroomCamera.js';
 import { netDriver } from './net/netDriver.js';
 import { groundHeight } from './world/ground.js';
 import { updatePalms } from './world/palms.js';
-import { lowerMapDetail, startKitPreload, updateMapScene } from './world/mapScene.js';
+import { lowerMapDetail, startKitPreload, updateMapScene, warmMapKit } from './world/mapScene.js';
 import { loadGameMap } from './map/gameMap.js';
 import { registerShowroomCamera, updateWorldDynamic } from './map/worldBridge.js';
 import { updateMinimap } from './ui/minimap.js';
@@ -156,8 +156,8 @@ function init(): void {
         },
         onPaint: paint => repaintLocalCar(paint, showroom),
         onMap: mapId => {
-            // Warm the chosen map's JSON + terrain in the background for instant DRIVE switching
-            void loadGameMap(mapId).catch(() => undefined);
+            // Warm the chosen map's JSON, terrain and buildings in the background for instant DRIVE switching
+            void loadGameMap(mapId).then(warmMapKit).catch(() => undefined);
         },
         onStart: choice => startFromMenu(choice, showroom)
     });

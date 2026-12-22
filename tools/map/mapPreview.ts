@@ -110,7 +110,7 @@ function draw(data: PreviewData, size: number): Promise<string> {
     const LANDMARK_GLYPH: Record<string, string> = {
         plaza: 'P', fountain: 'F', pier: 'Pi', restaurant: 'R', lookout: 'L', diner: 'D', gasStation: 'G',
         partyArena: 'A', cannery: 'C', lighthouse: 'Lh', waterTower: 'W', lifeguardTower: 'T', barn: 'B',
-        harbor: 'H', crane: 'K', lightMast: 'M', beach: 'S', surfShop: 'Su', park: 'Pk'
+        harbor: 'H', crane: 'K', lightMast: 'M', beach: 'S', surfShop: 'Su', park: 'Pk', church: 'Ch'
     };
     return new Promise(resolve => {
         const canvas = document.createElement('canvas');

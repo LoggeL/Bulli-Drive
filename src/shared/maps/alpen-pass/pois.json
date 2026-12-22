@@ -21,6 +21,14 @@
       "area": "ramsen-plaza"
     },
     {
+      "id": "ramsen-kirche",
+      "kind": "church",
+      "name": "Kirche Ramsen-Tal",
+      "x": -160,
+      "z": 365,
+      "yaw": 3.1416
+    },
+    {
       "id": "eissee-oval",
       "kind": "beach",
       "name": "Eissee Drift Oval",

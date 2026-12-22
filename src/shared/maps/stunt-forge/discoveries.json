@@ -80,8 +80,9 @@
       "yaw": 1.5708,
       "scale": 1,
       "collider": {
-        "kind": "circle",
-        "r": 3,
+        "kind": "obox",
+        "hw": 3.9,
+        "hd": 1.6,
         "top": "infinity"
       },
       "clearRadius": 14

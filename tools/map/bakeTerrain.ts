@@ -634,10 +634,15 @@ export function bakeTerrain(input: BakeInput): BakeResult {
     // 3. Corridors, areas, and flat pads under landmarks, heroProps, billboards & ramps
     const shaper = new TerrainShaper(spec, natural);
     for (const chain of chains) shaper.addLine(corridorLine(net, chain, edgeHeights));
-    net.areas.forEach((area, i) => shaper.addArea({
-        polygon: area.polygon, y: areaHeights[i], margin: FLAT_MARGIN,
-        walls: area.walls ?? false, surface: SURFACE[area.surface]
-    }));
+    // A solid area is a block on the ground as it is: raised to its top, the
+    // 2 m grid would fold at its walls
+    net.areas.forEach((area, i) => {
+        if (area.solid) return;
+        shaper.addArea({
+            polygon: area.polygon, y: areaHeights[i], margin: FLAT_MARGIN,
+            walls: area.walls ?? false, surface: SURFACE[area.surface]
+        });
+    });
     if (input.pois || input.discoveries) {
         bakeStructurePads(shaper, net, input.pois, input.discoveries);
     }
@@ -660,13 +665,15 @@ export function bakeTerrain(input: BakeInput): BakeResult {
         }
         return false;
     };
+    const blocks = net.areas.filter(area => area.solid);
     for (let j = 0; j < spec.rows; j++) {
         for (let i = 0; i < spec.cols; i++) {
             const k = j * spec.cols + i;
             let id = shaper.surface[k];
+            const x = spec.originX + i * spec.cellSize, z = spec.originZ + j * spec.cellSize;
             if (id < 0 && !twisted(i, j)) id = shaper.bankSurface(k);
+            for (const area of blocks) if (pointInPolygon(area.polygon, x, z)) id = SURFACE[area.surface];
             if (id < 0) {
-                const x = spec.originX + i * spec.cellSize, z = spec.originZ + j * spec.cellSize;
                 const h = heights[k];
                 const i0 = Math.max(0, i - 1), i1 = Math.min(spec.cols - 1, i + 1);
                 const j0 = Math.max(0, j - 1), j1 = Math.min(spec.rows - 1, j + 1);

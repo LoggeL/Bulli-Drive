@@ -301,6 +301,7 @@
     {"id":"plaza","polygon":[[-372,-114],[-372,-38],[-328,-38],[-328,-114]],"surface":"concrete","curb":true,"markings":"plazaPavers","connects":[]},
     {"id":"beach-parking","polygon":[[-652,-104],[-652,-46],[-600,-46],[-600,-104]],"surface":"asphalt","curb":false,"markings":"parking","connects":["beach-lot","beach-lot-north"],"y":3.2,"rails":[{"from":0,"to":2,"kind":"wood"}]},
     {"id":"quay","polygon":[[-496,445],[-496,565],[-464.3,565],[-464.8,550],[-465.7,530],[-466.1,500],[-469.8,470],[-474,445]],"y":1.42,"surface":"concrete","curb":false,"walls":true,"connects":[],"rails":[{"from":7,"to":2,"kind":"bollard","offset":0.6}]},
+    {"id":"canal-quay","polygon":[[-334,252.1],[-286,252.1],[-286,266],[-334,266]],"y":7.8,"surface":"concrete","curb":false,"walls":true,"solid":true,"connects":[],"tags":["noRail"]},
     {"id":"cannery-lot","polygon":[[-260,520],[-260,660],[-80,660],[-80,520]],"y":3,"surface":"concrete","curb":false,"markings":"parking","connects":["arena-gate"]},
     {"id":"lookout-parking","polygon":[[636.66,-799.13],[636.66,-765.13],[636.66,-755.13],[700.66,-755.13],[700.66,-768],[700.66,-786],[700.66,-799.13]],"surface":"asphalt","curb":true,"markings":"parking","connects":["lookout","lookout-east"],"y":130,"rails":[{"from":1,"to":4,"kind":"wood"},{"from":5,"to":0,"kind":"wood"}]},
     {"id":"gas-station","polygon":[[605,-12],[605,36],[675,36],[675,-12]],"surface":"concrete","curb":true,"markings":"none","connects":["gas-lot"]},

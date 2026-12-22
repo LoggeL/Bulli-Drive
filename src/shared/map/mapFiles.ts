@@ -58,7 +58,7 @@ export const ZonesFileSchema = v.strictObject({
 export const LANDMARK_KINDS = [
     'plaza', 'fountain', 'pier', 'restaurant', 'lookout', 'diner', 'gasStation', 'partyArena',
     'cannery', 'lighthouse', 'waterTower', 'lifeguardTower', 'barn', 'harbor', 'crane',
-    'lightMast', 'beach', 'surfShop', 'park'
+    'lightMast', 'beach', 'surfShop', 'park', 'church'
 ] as const;
 
 const Pose = v.strictObject({ x: Finite, z: Finite, yaw: Finite });

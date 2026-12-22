@@ -73,6 +73,18 @@ export const LOT_RULES: Readonly<Partial<Record<number, LotRule>>> = {
     }
 };
 
+// Residential roads in the Alps: chalets with shingled roofs in the valley,
+// from this height of the road on (m) with snow on them (the ground turns
+// white between 26 and 44 m, terrain.ts). Their eaves reach 1.45 m out.
+export const SNOW_ROOFS_FROM = 35;
+export const ALPINE_LOTS: { valley: LotRule; snow: LotRule } = {
+    valley: {
+        pieces: ['alpine_w10_f2_a', 'alpine_w12_f2_a', 'alpine_w10_f2_b', 'alpine_w12_f2_b', 'alpine_w15_f2_farm'],
+        setback: 6, gapMin: 5, gapMax: 14
+    },
+    snow: { pieces: ['alpine_w10_f2_snow', 'alpine_w12_f2_snow'], setback: 6, gapMin: 5, gapMax: 14 }
+};
+
 // A lot keeps this far from every road's corridor (m)
 export const LOT_CORRIDOR_MARGIN = 0.25;
 // Largest height difference of the ground under a lot (11.2), maximum
@@ -89,7 +101,7 @@ export function pieceFoundation(piece: KitPieceId): number {
     if (piece === 'beach_w8_f1') return 0.3;
     if (piece.startsWith('beach_')) return 2.0;
     if (piece.startsWith('downtown_') || piece.startsWith('revival_')) return 2.0;
-    if (piece.startsWith('spanish_') || piece.startsWith('industrial_')) return 2.0;
+    if (piece.startsWith('spanish_') || piece.startsWith('industrial_') || piece.startsWith('alpine_')) return 2.0;
     if (piece === 'landmark_lighthouse') return 2.5;
     if (piece === 'landmark_water_tower') return 1.5;
     if (piece === 'landmark_diner') return 0.6;
@@ -148,11 +160,12 @@ export interface LotContext {
     biome?: MapBiome;
 }
 
-/** Lot rule for a zone in a given biome (no coastal beach/industrial shacks in alpine or quarry). */
-export function lotRuleForZone(zone: number, biome?: MapBiome): LotRule | undefined {
+/** Lot rule for a zone in a given biome (no coastal beach/industrial shacks in alpine or quarry, chalets in the Alps), `ground` the height of the road (m). */
+export function lotRuleForZone(zone: number, biome?: MapBiome, ground = 0): LotRule | undefined {
     if ((biome === 'alpine' || biome === 'quarry') && (zone === ZONE.beach || zone === ZONE.industrial)) {
         return undefined;
     }
+    if (biome === 'alpine' && zone === ZONE.residential) return ground >= SNOW_ROOFS_FROM ? ALPINE_LOTS.snow : ALPINE_LOTS.valley;
     return LOT_RULES[zone];
 }
 
@@ -209,6 +222,12 @@ function zoneBehind(row: SideRow, s: number): number {
     const [pnx, pnz] = leftNormal(probe.tx, probe.tz);
     const reach = edge.halfWidth + sidewalk + ZONE_PROBE;
     return zoneAt(row.ctx.hf, probe.x + pnx * sign * reach, probe.z + pnz * sign * reach);
+}
+
+// The lot rule there, by the zone and the height of the road
+function ruleBehind(row: SideRow, s: number, zone: number): LotRule | undefined {
+    const p = pointAt(row.edge.samples, Math.min(row.edge.length, Math.max(0, s)));
+    return lotRuleForZone(zone, row.ctx.biome, heightAt(row.ctx.hf, p.x, p.z));
 }
 
 // The lot of `piece` from station s to s + its width, if it may stand there
@@ -294,7 +313,7 @@ function sideLots(ctx: LotContext, edge: RoadEdgeData, side: 'left' | 'right', i
     // road ends at a junction (or dead end), as close to it as it fits
     let limit = edge.length;
     const endZone = zoneBehind(row, edge.length - 4);
-    const endRule = lotRuleForZone(endZone, ctx.biome);
+    const endRule = ruleBehind(row, edge.length - 4, endZone);
     if (endRule?.corners && rowEnd(ctx.net, edge.to)) {
         const h = hashMix(edgeHash, 0x7fffffff);
         const hashed = endRule.corners[h % endRule.corners.length];
@@ -318,8 +337,8 @@ function sideLots(ctx: LotContext, edge: RoadEdgeData, side: 'left' | 'right', i
         const h = hashMix(edgeHash, attempt);
         attempt++;
         // The zone behind the road at the lot's start
-        const zone = zoneBehind(row, Math.min(edge.length, s + 4));
-        const rule = lotRuleForZone(zone, ctx.biome);
+        const zone = zoneBehind(row, s + 4);
+        const rule = ruleBehind(row, s + 4, zone);
         if (!rule) {
             s += LOT_RETRY_STEP;
             rowStart = dropped = true;

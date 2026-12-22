@@ -5,7 +5,7 @@ import {
 } from '../../../src/shared/map/roadNetwork.js';
 import { SURFACE } from '../../../src/shared/map/types.js';
 import { parseZonesFile } from '../../../src/shared/map/mapFiles.js';
-import { parseRoadNetwork, validateRoadNetwork } from '../../../src/shared/map/roadSchema.js';
+import { parseRoadNetwork, validateRoadNetwork, type RoadArea } from '../../../src/shared/map/roadSchema.js';
 import { edge, network, node, PROFILE } from './fixtures.js';
 
 // roads.json schema and checks, and the corridor queries on hand-built
@@ -50,6 +50,23 @@ describe('roads.json schema', () => {
         ok.edges[0].bumps = [{ s: 20, length: 8, height: -3 }];
         ok.edges[0].elevation = [{ s: 10, y: 1, length: 12 }];
         expect(parseRoadNetwork(ok).ok).toBe(true);
+    });
+
+    it('takes a solid area only as a level rectangle on walls', () => {
+        const errors = (fields: Partial<RoadArea>) => validateRoadNetwork({
+            ...valid,
+            // Turned: sides of (30, 40) and (-8, 6), 50 m by 10 m
+            areas: [{ id: 'quay', polygon: [[0, 0], [30, 40], [22, 46], [-8, 6]], y: 3, surface: 'concrete', curb: false, walls: true, solid: true, connects: [], ...fields }]
+        });
+        const refused = ['area quay: solid needs walls, a fixed y and a rectangle'];
+        expect(errors({})).toEqual([]);
+        expect(errors({ walls: false })).toEqual(refused);
+        expect(errors({ y: undefined })).toEqual(refused);
+        // A parallelogram, a rectangle with one corner pulled out, a triangle
+        expect(errors({ polygon: [[0, 0], [30, 40], [30, 50], [0, 10]] })).toEqual(refused);
+        expect(errors({ polygon: [[0, 0], [30, 40], [22, 47], [-8, 6]] })).toEqual(refused);
+        expect(errors({ polygon: [[0, 0], [30, 40], [-8, 6]] })).toEqual(refused);
+        expect(errors({ solid: false, walls: false })).toEqual([]);
     });
 
     it('finds broken references, node kinds and ranges', () => {

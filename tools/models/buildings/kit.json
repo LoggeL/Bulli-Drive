@@ -221,6 +221,98 @@
         }
       ]
     },
+    "alpine": {
+      "module": "alpine",
+      "category": "building",
+      "pieces": [
+        {
+          "id": "alpine_w10_f2_a",
+          "form": "chalet",
+          "width": 10,
+          "depth": 12,
+          "seed": 3,
+          "roof": "shingle",
+          "wood": "dark",
+          "plaster": "white",
+          "shutters": "green"
+        },
+        {
+          "id": "alpine_w10_f2_b",
+          "form": "chalet",
+          "width": 10,
+          "depth": 12,
+          "seed": 8,
+          "roof": "shingle",
+          "wood": "honey",
+          "plaster": "cream",
+          "shutters": "red"
+        },
+        {
+          "id": "alpine_w12_f2_a",
+          "form": "house",
+          "width": 12,
+          "depth": 10,
+          "seed": 14,
+          "roof": "shingle",
+          "wood": "dark",
+          "plaster": "cream",
+          "shutters": "wood"
+        },
+        {
+          "id": "alpine_w12_f2_b",
+          "form": "house",
+          "width": 12,
+          "depth": 10,
+          "seed": 21,
+          "roof": "shingle",
+          "wood": "honey",
+          "upper": "plaster",
+          "plaster": "white",
+          "shutters": "green"
+        },
+        {
+          "id": "alpine_w15_f2_farm",
+          "form": "farm",
+          "width": 15,
+          "depth": 11,
+          "seed": 27,
+          "roof": "shingle",
+          "wood": "weathered",
+          "plaster": "white",
+          "shutters": "red"
+        },
+        {
+          "id": "alpine_w10_f2_snow",
+          "form": "chalet",
+          "width": 10,
+          "depth": 12,
+          "seed": 3,
+          "roof": "snow",
+          "wood": "dark",
+          "plaster": "white",
+          "shutters": "green"
+        },
+        {
+          "id": "alpine_w12_f2_snow",
+          "form": "house",
+          "width": 12,
+          "depth": 10,
+          "seed": 14,
+          "roof": "snow",
+          "wood": "dark",
+          "plaster": "cream",
+          "shutters": "red"
+        },
+        {
+          "id": "alpine_church",
+          "form": "church",
+          "width": 9,
+          "depth": 21,
+          "seed": 1,
+          "category": "landmark"
+        }
+      ]
+    },
     "beach": {
       "module": "beach",
       "category": "building",

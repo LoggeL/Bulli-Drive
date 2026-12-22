@@ -4,7 +4,7 @@ import { LOT_MAX_RELIEF, LOT_RULES, LOT_SNAP, NO_LOTS_TAG, pieceFoundation, plac
 import { pointInPolygon, polylineDistance, type Vec2 } from '../../../src/shared/map/geometry.js';
 import { heightAt, surfaceAt, zoneAt } from '../../../src/shared/map/heightfield.js';
 import {
-    arenaFence, boundaryFence, CONTAINER_TOP, createMapData, FENCE_PIECE, FOUNTAIN_RADIUS, FOUNTAIN_TOP, heightfieldHash,
+    areaBlock, arenaFence, boundaryFence, CONTAINER_TOP, createMapData, FENCE_PIECE, FOUNTAIN_RADIUS, FOUNTAIN_TOP, heightfieldHash,
     JUMP_LANDING, JUMP_RUNUP, JUMP_SIDE, LANDMARK_PIECES, roadResetPose, roadUnder, zoneFence
 } from '../../../src/shared/map/mapData.js';
 import { atRockFoot, BOULDER_MAX_GRADE, groundGrade, MOLE_FLANK, placePlants, PLANT_COLLIDERS, PLANT_MAX_GRADE, plantFits, TALUS_MIN_HEIGHT } from '../../../src/shared/map/plants.js';
@@ -400,6 +400,14 @@ describe('arenaFence', () => {
     });
 });
 
+describe('areaBlock', () => {
+    it('fills a solid area from the ground up to its height', () => {
+        // Corners a, b, c, d: a-b 50 m along (0.6, 0.8), a-d 10 m along (-0.8, 0.6), middle (11, 23)
+        const block = areaBlock({ polygon: [[0, 0], [30, 40], [22, 46], [-8, 6]], y: 3 }, (x, z) => (x === 11 && z === 23 ? 1.25 : NaN));
+        expect(block).toEqual({ kind: 'obox', x: 11, z: 23, hw: 25, hd: 5, ux: -0.8, uz: 0.6, top: 1.75 });
+    });
+});
+
 describe('zoneFence', () => {
     it('runs round the rectangle and leaves out the stretches inside a wall, to the metre', () => {
         const none = new BoxIndex();
@@ -657,6 +665,20 @@ describe('systemic placement rules: building relief/seat/biome, multi-gate arena
         expect(placeBuildings({ net, hf: indHf, areas: [], reserved: [], biome: 'coastal' }).length).toBeGreaterThan(0);
         expect(placeBuildings({ net, hf: indHf, areas: [], reserved: [], biome: 'alpine' })).toEqual([]);
         expect(placeBuildings({ net, hf: indHf, areas: [], reserved: [], biome: 'quarry' })).toEqual([]);
+    });
+
+    it('lines residential roads in the Alps with chalets, under snow from 35 m up', () => {
+        // The road climbs along +x from 10 m to 60 m: 35 m at x = 0
+        const net = buildRoadNetwork(network([node('a', -200, 0), node('b', 200, 0)], [edge('ab', 'a', 'b')]));
+        const hf = makeHeightfield(x => 35 + x / 8, () => ZONE.residential);
+        const pieces = (biome: 'alpine' | 'coastal', keep: (lot: BuildingLot) => boolean) =>
+            new Set(placeBuildings({ net, hf, areas: [], reserved: [], biome }).filter(keep).map(lot => lot.piece));
+        // The rule reads the road's height 4 m into the lot, a lot's centre lies up to 7.5 m from its start
+        expect([...pieces('alpine', lot => lot.x > 12)].sort()).toEqual(['alpine_w10_f2_snow', 'alpine_w12_f2_snow']);
+        const valley = [...pieces('alpine', lot => lot.x < -12)];
+        expect(valley.length).toBeGreaterThan(2);
+        for (const piece of valley) expect(piece).toMatch(/^alpine_w\d+_f2_(a|b|farm)$/);
+        for (const piece of pieces('coastal', () => true)) expect(piece).toMatch(/^spanish_/);
     });
 
     it('cuts open gates in arenaFence at every area.connects road node and closes them all in Party mode', () => {

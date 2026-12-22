@@ -187,6 +187,52 @@
           740
         ]
       ]
+    },
+    {
+      "id": "gipfeldorf-west",
+      "zone": "residential",
+      "name": "Gipfeldorf",
+      "polygon": [
+        [
+          -86,
+          -606
+        ],
+        [
+          -46,
+          -606
+        ],
+        [
+          -46,
+          -586
+        ],
+        [
+          -86,
+          -586
+        ]
+      ]
+    },
+    {
+      "id": "gipfeldorf-ost",
+      "zone": "residential",
+      "name": "Gipfeldorf",
+      "polygon": [
+        [
+          46,
+          -606
+        ],
+        [
+          86,
+          -606
+        ],
+        [
+          86,
+          -586
+        ],
+        [
+          46,
+          -586
+        ]
+      ]
     }
   ]
 }

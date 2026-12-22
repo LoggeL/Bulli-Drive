@@ -27,7 +27,7 @@ export const ROAD_LAYERS: readonly RoadLayer[] = ['asphalt', 'concrete', 'dirt',
 
 // Centre line codes of roadA.x (-1: no line markings at all)
 export const CENTRE_CODE: Record<RoadProfile['markings']['center'], number> = {
-    none: 0, dashedWhite: 1, dashedYellow: 2, solidYellow: 3, doubleYellow: 4
+    none: 0, dashedWhite: 1, dashedYellow: 2, solidYellow: 3, doubleYellow: 4, solidWhite: 5
 };
 // Flags of roadA.w
 export const ROAD_FLAG = { edges: 1, parallelParking: 2, angledParking: 4, parkingLot: 8, wear: 16, kerbLeft: 256, kerbRight: 512 } as const;
@@ -698,6 +698,48 @@ function addAreaWalls(
     }
 }
 
+// markings.bends: a bend tighter than this radius gets a solid line (m), its
+// turn measured over this far before and behind, and no stretch of either
+// line is shorter than this
+export const BEND_RADIUS = 250;
+const BEND_WINDOW = 10;
+const BEND_MIN_RUN = 24;
+
+function inBend(edge: RoadEdgeData, s: number): boolean {
+    const from = Math.max(0, s - BEND_WINDOW), to = Math.min(edge.length, s + BEND_WINDOW);
+    const a = pointAt(edge.samples, from), b = pointAt(edge.samples, to);
+    return Math.abs(Math.atan2(a.tx * b.tz - a.tz * b.tx, a.tx * b.tx + a.tz * b.tz)) * BEND_RADIUS > to - from;
+}
+
+/**
+ * A ribbon's stations cut where its centre line changes between dashed and
+ * solid (both pieces keep the station at the cut); one piece on a road
+ * whose profile does not ask for it.
+ */
+export function centreRuns(edge: RoadEdgeData, stations: readonly number[]): { stations: number[]; solid: boolean }[] {
+    if (edge.profile.markings.bends !== 'solid') return [{ stations: [...stations], solid: false }];
+    const runs: { stations: number[]; solid: boolean }[] = [];
+    for (let k = 1; k < stations.length; k++) {
+        const solid = inBend(edge, (stations[k - 1] + stations[k]) / 2);
+        const last = runs[runs.length - 1];
+        if (last && last.solid === solid) last.stations.push(stations[k]);
+        else runs.push({ stations: [stations[k - 1], stations[k]], solid });
+    }
+    // A stretch too short to read joins its neighbours, short gaps between
+    // two bends before short bends
+    for (const solid of [false, true]) {
+        for (let k = 0; runs.length > 1 && k < runs.length; k++) {
+            const run = runs[k];
+            if (run.solid !== solid || run.stations[run.stations.length - 1] - run.stations[0] >= BEND_MIN_RUN) continue;
+            const from = Math.max(0, k - 1), to = Math.min(runs.length - 1, k + 1);
+            const joined = runs.slice(from, to + 1).flatMap((r, i) => (i ? r.stations.slice(1) : r.stations));
+            runs.splice(from, to - from + 1, { stations: joined, solid: !solid });
+            k = from;
+        }
+    }
+    return runs;
+}
+
 function addAreaCurb(out: MeshArrays, polygon: readonly Vec2[], height: HeightFn): void {
     const top = 0.15;
     let cx = 0, cz = 0;
@@ -734,7 +776,10 @@ export function buildRoadGeometry(net: RoadNetwork, height: HeightFn): Record<Ro
         const { a, b } = edgeAttributes(net, edge, start, end);
         for (const run of runs) {
             const stations = edgeStations(edge, run.from, run.to, height);
-            addRibbon(layers[layer], edge, stations, height, -edge.halfWidth, edge.halfWidth, () => ROAD_LIFT, a, b, true);
+            for (const piece of centreRuns(edge, stations)) {
+                const marks = piece.solid ? [CENTRE_CODE.solidWhite, ...a.slice(1)] : a;
+                addRibbon(layers[layer], edge, piece.stations, height, -edge.halfWidth, edge.halfWidth, () => ROAD_LIFT, marks, b, true);
+            }
             addSidewalk(layers.walk, edge, stations, height, 1);
             addSidewalk(layers.walk, edge, stations, height, -1);
         }

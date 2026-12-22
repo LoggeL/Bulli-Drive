@@ -17,7 +17,7 @@ import {
 } from '../world/colliders.js';
 import { canonicalStringify, fnv1a } from '../world/mapData.js';
 import {
-    billboardReservedBox, boostPadReservedBox, heroPropColliders, heroPropReservedBoxes,
+    billboardColliders, billboardReservedBox, boostPadReservedBox, heroPropColliders, heroPropReservedBoxes,
     type BillboardDef, type BoostPadDef, type DiscoveryDef, type HeroPropDef
 } from './discoverySchema.js';
 import { placeBuildings, type BuildingLot } from './buildings.js';
@@ -144,7 +144,8 @@ export const LANDMARK_PIECES: Partial<Record<Landmark['kind'], KitPieceId>> = {
     cannery: 'industrial_b8_d36_cannery',
     barn: 'industrial_b4_d24',
     restaurant: 'beach_w8_f1',
-    surfShop: 'beach_w9_f1_shop'
+    surfShop: 'beach_w9_f1_shop',
+    church: 'alpine_church'
 };
 // The plaza fountain: a basin one can jump onto (as in the old city)
 export const FOUNTAIN_RADIUS = 5;
@@ -408,6 +409,18 @@ export function jumpZone(ramp: RampDef & { landing?: number }): OBox {
     };
 }
 
+/** The block of an area with `solid`: its rectangle up to its height, `ground` the terrain at its middle. */
+export function areaBlock(area: Pick<RoadArea, 'polygon' | 'y'>, ground: (x: number, z: number) => number): ColliderInput {
+    const [a, b, c, d] = area.polygon;
+    const x = (a[0] + c[0]) / 2, z = (a[1] + c[1]) / 2;
+    const dx = d[0] - a[0], dz = d[1] - a[1], depth = Math.sqrt(dx * dx + dz * dz);
+    const wx = b[0] - a[0], wz = b[1] - a[1];
+    return {
+        kind: 'obox', x, z, hw: Math.sqrt(wx * wx + wz * wz) / 2, hd: depth / 2,
+        ux: dx / depth, uz: dz / depth, top: toMillimetre(area.y! - ground(x, z))
+    };
+}
+
 function spawnZone(x: number, z: number): OBox {
     return { x, z, hw: SPAWN_KEEP, hd: SPAWN_KEEP, ux: 0, uz: 1 };
 }
@@ -530,7 +543,8 @@ export function createMapData(sources: MapSources, hf: Heightfield): MapData {
     // The colliders, in a fixed order (it decides the order of the
     // collision response): rails, the border, the arena fence, landmarks
     // and containers, the ramps' edge walls, buildings, plants, street
-    // furniture, and any hero-prop monument colliders
+    // furniture, any hero-prop monument colliders, the billboards' legs and
+    // the solid areas
     const colliders: ColliderInput[] = [...networkRailColliders(net), ...boundaryFence(map.boundary, hf)];
     for (const line of arena.lines) {
         for (let i = 1; i < line.length; i++) segmentChain(line[i - 1], line[i], 8, Infinity, colliders as SegmentCollider[]);
@@ -554,6 +568,8 @@ export function createMapData(sources: MapSources, hf: Heightfield): MapData {
     for (const prop of heroProps) {
         colliders.push(...heroPropColliders(prop));
     }
+    colliders.push(...billboardColliders(heroProps, billboards));
+    for (const area of net.areas) if (area.solid) colliders.push(areaBlock(area, ground));
 
     const spec = hf.spec;
     const extent = (spec.cols - 1) * spec.cellSize;

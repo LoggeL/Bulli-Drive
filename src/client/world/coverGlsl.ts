@@ -162,7 +162,8 @@ export const GRASS_VERTEX = /* glsl */`
 		float d = distance( p, uEye.xz );
 		float root = mix( mix( 0.5, 1.3, position.y ), 1.0, smoothstep( uCover.z * 0.35, uCover.z * 0.95, d ) );
 		vCoverTone = vec4( tone * root * ( 1.0 - 0.2 * land.r ), position.y );
-		vCoverLeaf = kind == 4.0 ? vec3( 0.68, 0.205, 0.02 ) : ( kind == 5.0 ? vec3( 0.17, 0.13, 0.35 ) : ( kind == 6.0 ? vec3( 0.58, 0.44, 0.05 ) : tone * vec3( 1.25, 1.15, 1.0 ) ) );
+		// California poppies; ox-eye daisies in the mountains
+		vCoverLeaf = kind == 4.0 ? mix( vec3( 0.68, 0.205, 0.02 ), vec3( 0.6, 0.59, 0.54 ), uUseElevSnow ) : ( kind == 5.0 ? vec3( 0.17, 0.13, 0.35 ) : ( kind == 6.0 ? vec3( 0.58, 0.44, 0.05 ) : tone * vec3( 1.25, 1.15, 1.0 ) ) );
 		vec2 atlasCell = vec2( mod( kind, 4.0 ), floor( kind / 4.0 ) );
 		vCoverUv = vec3( ( atlasCell + vec2( clamp( uv.x, 0.012, 0.988 ), clamp( uv.y, 0.02, 0.985 ) ) ) / vec2( 4.0, 2.0 ), smoothstep( 0.25, 0.8, d / uCover.z ) );
 		vec3 coverNormal = normalize( s.normal + vec3( push.x, 0.0, push.y ) * 0.25 );

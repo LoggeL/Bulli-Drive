@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
+import type { DiscoveriesFile } from '../../../src/shared/map/discoverySchema.js';
 import { quantizeHeight, zoneCols, zoneRows, type GridSpec, type Heightfield } from '../../../src/shared/map/heightfield.js';
 import type { MapFile, PoisFile, TrackRoute, ZonesFile } from '../../../src/shared/map/mapFiles.js';
 import { buildRoadNetwork, type RoadNetwork } from '../../../src/shared/map/roadNetwork.js';
 import type { RoadArea, RoadNetworkFile } from '../../../src/shared/map/roadSchema.js';
 import {
-    boxDistance, checkAreaRails, checkBoundary, checkConnectivity, checkCrossings, checkCurves, checkGrades, checkPois,
+    boxDistance, checkAreaRails, checkBoundary, checkConnectivity, checkCrossings, checkCurves, checkGrades, checkPois, checkPropsOffRoads,
     checkRails, checkRamp, checkTerrainMesh, checkTrack, checkZones, rampFlight, rampLip, routeFlow, segmentSegmentDistance,
     terrainMeshStats, validateMap, type Finding
 } from '../../../tools/map/validateMap.js';
@@ -424,6 +425,41 @@ describe('checkTerrainMesh', () => {
         // Water and rock cells do not count
         expect(checkTerrainMesh(saddle(1, 9))).toEqual([]);
         expect(checkTerrainMesh(saddle(1, 8))).toEqual([]);
+    });
+
+    it('passes over the cells under a solid area, not those under an open one', () => {
+        // The saddle on asphalt everywhere, all of it under one area
+        const over = (solid: boolean) => buildRoadNetwork(network([node('a', 0, 0), node('b', 40, 0)], [edge('ab', 'a', 'b')], {
+            areas: [{ id: 'deck', polygon: [[-5000, -5000], [5000, -5000], [5000, 5000], [-5000, 5000]], y: 12, surface: 'concrete', curb: false, walls: true, solid, connects: [] }]
+        }));
+        expect(checkTerrainMesh(saddle(1, 0), over(true))).toEqual([]);
+        expect(checkTerrainMesh(saddle(1, 0), over(false))).toHaveLength(2);
+    });
+});
+
+describe('checkPropsOffRoads', () => {
+    // A straight road along x, 10 m wide (PROFILE)
+    const net = buildRoadNetwork(network([node('a', -50, 0), node('b', 50, 0)], [edge('ab', 'a', 'b')]));
+    const file = (part: Partial<DiscoveriesFile>): DiscoveriesFile =>
+        ({ format: 'bulli-discoveries', version: 1, mapId: 'test', discoveries: [], heroProps: [], billboards: [], boostPads: [], ...part });
+    const leg = (dx: number) => ({ kind: 'obox' as const, dx, dz: 0, hw: 1, hd: 1, top: 'infinity' as const });
+
+    it('lets an arch span the road and names the one whose legs stand on it', () => {
+        // Legs across the road (yaw 90 degrees: local x along -z), inner faces 5.2 and 4.4 m from its middle
+        const arch = (dx: number) => file({ heroProps: [{ id: 'arch', model: 'lmf_forge_arch', x: 0, z: 0, yaw: Math.PI / 2, colliders: [leg(-dx), leg(dx)] }] });
+        expect(net.edges[0].halfWidth).toBe(5);
+        expect(checkPropsOffRoads(net, arch(6.2))).toEqual([]);
+        expect(messages(checkPropsOffRoads(net, arch(5.4)))).toEqual(['heroProp arch stands 0.6 m into the drivable width of ab']);
+    });
+
+    it('measures round props and the posts of a billboard', () => {
+        const round = (z: number) => file({ heroProps: [{ id: 'pillar', model: 'lmf_forge_arch', x: 0, z, yaw: 0, collider: { kind: 'circle', r: 2, top: 'infinity' } }] });
+        expect(checkPropsOffRoads(net, round(7.1))).toEqual([]);
+        expect(messages(checkPropsOffRoads(net, round(6)))).toEqual(['heroProp pillar stands 1.0 m into the drivable width of ab']);
+        // Facing the road (+z): the posts' feet reach 0.8 m past the board's middle
+        const sign = (z: number) => file({ billboards: [{ id: 'sign', kind: 'roadside', texture: 'sign_ppk_bulli', x: 0, z, yaw: 0, width: 8, height: 4 }] });
+        expect(checkPropsOffRoads(net, sign(-5.9))).toEqual([]);
+        expect(messages(checkPropsOffRoads(net, sign(-4.8)))).toEqual(['billboard sign stands 1.0 m into the drivable width of ab']);
     });
 });
 
