@@ -40,7 +40,7 @@ export const VEHICLE_CLASSES: Record<CarClassId, ClassParams> = {
         offroadGrip: 0.90, offroadDrag: 0.8,
         steerLock: 34 * DEG, steerFalloff: 14,
         suspFreq: 1.35, suspDamping: 0.38, suspTravel: 0.2, antiRollFront: 0.5, antiRollRear: 0.2,
-        driftFill: 1.0,
+        catchSpeed: 28, driftFill: 1.0,
         colliderRadius: 1.3, colliderOffset: 1.16, bodyShift: 0.12
     }),
     // Heavy workhorse: slow to turn, hard to upset, pushes the most
@@ -55,7 +55,7 @@ export const VEHICLE_CLASSES: Record<CarClassId, ClassParams> = {
         offroadGrip: 0.92, offroadDrag: 0.6,
         steerLock: 32 * DEG, steerFalloff: 14,
         suspFreq: 1.7, suspDamping: 0.42, suspTravel: 0.19, antiRollFront: 0.5, antiRollRear: 0.2,
-        driftFill: 0.9,
+        catchSpeed: 28, driftFill: 0.9,
         colliderRadius: 1.4, colliderOffset: 1.06, bodyShift: -0.05
     }),
     // Porsche 356: low, stiff and exact, drifts deep
@@ -70,10 +70,11 @@ export const VEHICLE_CLASSES: Record<CarClassId, ClassParams> = {
         offroadGrip: 0.85, offroadDrag: 1.0,
         steerLock: 33 * DEG, steerFalloff: 16,
         suspFreq: 2.1, suspDamping: 0.5, suspTravel: 0.14, antiRollFront: 0.6, antiRollRear: 0.3,
-        driftFill: 1.0,
+        catchSpeed: 28, driftFill: 1.0,
         colliderRadius: 1.2, colliderOffset: 1.12, bodyShift: -0.03
     }),
-    // Light and lively, with a playful tail
+    // Light and lively, with a playful tail: it swings back so far that the
+    // help to catch it has to come in at a lower speed
     beetle: carClass({
         mass: 900, bodyLength: 4.49, bodyWidth: 1.69, bodyHeight: 1.65,
         cgFront: 0.57, cgHeight: 0.5, yawRadius: 1.15,
@@ -85,7 +86,7 @@ export const VEHICLE_CLASSES: Record<CarClassId, ClassParams> = {
         offroadGrip: 0.90, offroadDrag: 0.8,
         steerLock: 36 * DEG, steerFalloff: 14,
         suspFreq: 1.65, suspDamping: 0.42, suspTravel: 0.18, antiRollFront: 0.4, antiRollRear: 0.25,
-        driftFill: 1.15,
+        catchSpeed: 22, driftFill: 1.15,
         colliderRadius: 1.1, colliderOffset: 1.13, bodyShift: 0.05
     }),
     // All-wheel drive Typ 181: long springs, at home off the road
@@ -100,7 +101,7 @@ export const VEHICLE_CLASSES: Record<CarClassId, ClassParams> = {
         offroadGrip: 1.00, offroadDrag: 0.2,
         steerLock: 34 * DEG, steerFalloff: 14,
         suspFreq: 1.4, suspDamping: 0.42, suspTravel: 0.3, antiRollFront: 0.35, antiRollRear: 0.2,
-        driftFill: 0.9,
+        catchSpeed: 28, driftFill: 0.9,
         colliderRadius: 1.4, colliderOffset: 0.82, bodyShift: -0.14
     })
 };

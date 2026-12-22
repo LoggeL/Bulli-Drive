@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { stabilityYaw } from '../../../src/shared/sim/assists.js';
 import { BTN_HANDBRAKE, DT, SIM_TUNING as T } from '../../../src/shared/sim/constants.js';
 import { createFlatWorld, createGroundWorld } from '../../../src/shared/sim/scenarios.js';
 import { SIM_SURFACE_ICE } from '../../../src/shared/sim/surfaces.js';
@@ -181,24 +182,37 @@ describe('cornering with full keys', () => {
 });
 
 describe('catching a slide', () => {
-    // A driver with keys: sees the car 0.23 s late, steers against a slide
-    // beyond 14° and lets go once it is seen to be over
-    function flick(classId: CarClassId, speed: number, profile: AssistProfile): number {
-        const car = start(classId, speed, profile);
+    // A driver with keys: sees the car `reaction` ticks late, steers against a
+    // slide beyond `from` degrees and lets go once it is seen to be over.
+    // Seconds from the end of the opening (ticks) until the slip angle stays
+    // below 5°
+    function settle(car: SimCar, reaction: number, from: number, opening: number, open: (tick: number) => Partial<VehicleInput>): number {
         const seen: number[] = [];
         let against = false, calm = 0, tick = 0;
-        for (; tick < 80 + 480 && calm < 30; tick++) {
+        for (; tick < opening + 480 && calm < 30; tick++) {
             const beta = slipAngle(car.state) / DEG;
             seen.push(beta);
-            const late = seen[Math.max(0, tick - 14)];
-            if (Math.abs(late) > 14) against = true;
+            const late = seen[Math.max(0, tick - reaction)];
+            if (Math.abs(late) > from) against = true;
             else if (Math.abs(late) < 6) against = false;
-            const steer = tick < 40 ? FULL : tick < 80 ? -FULL : against ? Math.sign(late) * FULL : 0;
-            drive(car, world, 1, { throttle: 255, steer });
-            calm = tick >= 80 && Math.abs(beta) < 5 ? calm + 1 : 0;
+            drive(car, world, 1, tick < opening ? open(tick) : { throttle: Math.abs(late) > 40 ? 0 : 255, steer: against ? Math.sign(late) * FULL : 0 });
+            calm = tick >= opening && Math.abs(beta) < 5 ? calm + 1 : 0;
         }
-        // Seconds from the end of the flick until it stays below 5°
-        return (tick - calm - 80) / 60;
+        return (tick - calm - opening) / 60;
+    }
+    const flick = (classId: CarClassId, speed: number, profile: AssistProfile) =>
+        settle(start(classId, speed, profile), 14, 14, 80, tick => ({ throttle: 255, steer: tick < 40 ? FULL : -FULL }));
+
+    // Yaw acceleration that full opposite lock adds in a slide of `beta`
+    // degrees to the left whose angle shrinks by `back` rad/s
+    function help(classId: CarClassId, speed: number, beta: number, back = 1): number {
+        const { rig, params } = start(classId, speed);
+        Object.assign(rig, { vf: speed * Math.cos(beta * DEG), vl: speed * Math.sin(beta * DEG), wu: back, handbrake: false });
+        const yaw = (steer: number) => {
+            rig.steer = steer;
+            return stabilityYaw(rig, params, 0, 1);
+        };
+        return yaw(1) - yaw(0);
     }
 
     it('is over at once after a right-left at 115 km/h, also with opposite lock held too long', () => {
@@ -211,10 +225,37 @@ describe('catching a slide', () => {
         }
     });
 
+    it('ends for the Beetle after the handbrake at 85-112 km/h, too, even for a slow driver: it swings back the farthest', () => {
+        for (const profile of PROFILES) {
+            for (const speed of [23.5, 26, 28, 31]) {
+                for (const pull of [18, 24, 30, 36]) {
+                    const seconds = settle(start('beetle', speed, profile), 18, 10, 5 + pull,
+                        tick => ({ throttle: 255, steer: FULL, buttons: tick < 5 ? 0 : BTN_HANDBRAKE }));
+                    expect(seconds, `${profile} at ${speed} m/s, pulled for ${pull} ticks`).toBeLessThan(3.6);
+                }
+            }
+        }
+    });
+
+    it('helps from four sevenths of the catch speed of the class on, fully at it and no more beyond', () => {
+        for (const [classId, full] of [['beetle', 22], ['sport', 28]] as const) {
+            expect(help(classId, full * 4 / 7 - 0.1, 20), classId).toBe(0);
+            expect(help(classId, full * 4 / 7 + 1, 20), classId).toBeLessThan(0);
+            expect(help(classId, full, 20), classId).toBeCloseTo(-T.CATCH_DAMP, 6);
+            expect(help(classId, full + 5, 20), classId).toBeCloseTo(-T.CATCH_DAMP, 6);
+        }
+    });
+
+    it('goes on helping while the car passes straight with the lock still on, for that is the swing', () => {
+        expect(help('bulli', 30, 0)).toBeLessThan(-0.5 * T.CATCH_DAMP);
+        // Nothing to catch: the same angle and lock, but the slide is not swinging back
+        expect(help('bulli', 30, 0, 0)).toBe(0);
+    });
+
     it('leaves a drift in a bend to the driver: with opposite lock at 15 m/s it swings back as fast as without the help', () => {
-        const back = (help: number) => {
+        const back = (damping: number) => {
             const own = T.CATCH_DAMP;
-            T.CATCH_DAMP = help;
+            T.CATCH_DAMP = damping;
             const car = start('sport', 15);
             drive(car, world, 40, { throttle: 255, steer: FULL, buttons: BTN_HANDBRAKE });
             const from = slipAngle(car.state);

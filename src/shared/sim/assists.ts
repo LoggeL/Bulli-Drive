@@ -31,9 +31,10 @@ const STABILITY_FULL = 10;
 const REVERSE_LATERAL = 6;
 // Speed range (m/s) over which the yaw damping fades in
 const DAMP_FROM = 22, DAMP_FULL = 60;
-// Speeds (m/s) over which, and slip angles to come over which, the damping
-// against a swing to the other side fades in while the driver steers against it
-const CATCH_SPEED_FROM = 16, CATCH_SPEED_FULL = 28;
+// The damping against a swing to the other side, while the driver steers
+// against it, fades in from this share of the class's catchSpeed on, and
+// over these slip angles as the driver still sees them
+const CATCH_SPEED_FROM = 4 / 7;
 const CATCH_FROM = 5 * DEG, CATCH_FULL = 12 * DEG;
 // Share of the spin guard left while the handbrake is pulled
 const GUARD_HANDBRAKE = 0.35;
@@ -121,14 +122,17 @@ export function stabilityYaw(rig: Rig, p: VehicleParams, lateral: number, surfac
     const rate = lateral / v - r;
     let damp = size > T.BETA_DAMP_FROM && !rig.handbrake ? T.K_BD : 0;
     if (v > DAMP_FROM) damp += T.YAW_DAMP_HIGH * (v < DAMP_FULL ? (v - DAMP_FROM) / (DAMP_FULL - DAMP_FROM) : 1);
-    if (v > CATCH_SPEED_FROM && !rig.handbrake) {
+    const catchFrom = CATCH_SPEED_FROM * p.catchSpeed;
+    if (v > catchFrom && !rig.handbrake) {
         // Drifts of the tight bends stay the driver's own; on a fast road the
-        // slide swings over faster than anyone lets go of the wheel
-        let grow = v < CATCH_SPEED_FULL ? (v - CATCH_SPEED_FROM) / (CATCH_SPEED_FULL - CATCH_SPEED_FROM) : 1;
+        // slide swings over faster than anyone lets go of the wheel: they
+        // steer against the slide of CATCH_LATE seconds ago, so that one
+        // counts, also when the car is just passing straight
+        let grow = v < p.catchSpeed ? (v - catchFrom) / (p.catchSpeed - catchFrom) : 1;
         grow *= grow;
-        const ahead = beta - T.CATCH_LEAD * grow * rate;
-        const against = ahead > 0 ? rig.steer : -rig.steer;
-        if (against > 0) damp += T.CATCH_DAMP * grow * against * clamp((Math.abs(ahead) - CATCH_FROM) / (CATCH_FULL - CATCH_FROM), 0, 1);
+        const seen = beta - T.CATCH_LATE * grow * rate;
+        const against = seen > 0 ? rig.steer : -rig.steer;
+        if (against > 0) damp += T.CATCH_DAMP * grow * against * clamp((Math.abs(seen) - CATCH_FROM) / (CATCH_FULL - CATCH_FROM), 0, 1);
     }
     yaw += damp * rate;
     return yaw * on * surface;
