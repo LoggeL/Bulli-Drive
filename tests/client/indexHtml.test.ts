@@ -199,6 +199,7 @@ describe('the loading screen', () => {
             ['?lite=10', {}],
             ['', { 'bulli-graphics': 'lite' }],
             ['', { 'bulli-graphics': 'high', 'bulli-safe-mode-until-v2': String(now + 60_000) }],
+            ['', { 'bulli-graphics': 'medium', 'bulli-safe-mode-until-v2': String(now + 60_000) }],
             ['', { 'bulli-safe-mode-until-v2': String(now + 60_000) }],
             ['', { 'bulli-safe-mode-until-v2': String(now - 60_000) }],
             ['', { 'bulli-graphics': 'auto', 'bulli-safe-mode-until-v2': 'soon' }]

@@ -358,3 +358,34 @@ Fahrten entlang der Straßen ohne Verkehr: Bulli Bay höchstens 107 Calls und 39
 - **Schatten.** Gelände und Straßen werfen keine Schatten. Bäume, Palmen, Leitplanken und Kit-Zellen legen nur nahe oder gröbere Teile in die Schattenkarte (`onBeforeShadow`). Ein eigener Schatten-Pass muss diese Aufrufe erhalten.
 - **Licht.** Die Farben sind als Albedo gewählt (Asphalt 0,08-0,15, trockenes Gras 0,2-0,3) und nicht gegen den warmen Dunst angehoben.
 - **Lücke in der Karte.** Bei `canal-leap` (x -324 bis -294, z 234 bis 238) steht in der gebackenen Oberfläche Gras und etwas Fels in der Kanalböschung. Der Client zeichnet dort Bewuchs, weil die Physik dort auf Gras rechnet. Zu beheben im Bake.
+
+### 5.7 Licht, Himmel, Nachbearbeitung
+
+Beschrieben in [`docs/world-look.md`](world-look.md) („Licht, Himmel und Nachbearbeitung“), hier Aufbau und Hinweise.
+
+**Prinzip.** Uhrzeit und Luft der Karte sind die einzigen Eingaben. Daraus folgen Sonne, Himmel, Umgebungslicht, Dunst, Belichtung und Lampen, es gibt keine Farbwerte je Karte.
+
+| Datei | Aufgabe |
+| --- | --- |
+| `src/shared/map/daylight.ts` | Uhr aus dem Server-Tick, Sonnenbahn |
+| `render/atmosphere.ts`, `daylight.ts` | Himmel als Tabelle, Belichtung, Dämmerung, blaue Stunde, Mond |
+| `render/sky.ts`, `skyShader.ts`, `environment.ts` | Himmelskuppel mit Wolken, Umgebungsbild in vorberechneten Stufen |
+| `render/look.ts` | gemeinsame Uniforms, Dunst, Tonkurve |
+| `render/shadows.ts` | nahe und ferne Schattenkarte in einer Textur |
+| `render/nightLights.ts`, `kitGlass.ts` | Laternen, Scheinwerfer, Fenster, Schaufenster |
+| `render/post/` | Umgebungsverdeckung, Bloom, Bewegungsunschärfe, Tonkurve; nur Desktop |
+| `assets/carMaterials.ts` | Lack, Chrom, Glas, Lampen der Autos |
+
+**Uhr.** Im Free Roam dauert ein Tag 24 Minuten und ist für alle gleich, weil er am Tick des Raums hängt. Rennen, Party und Menü haben die feste Stunde der Karte.
+
+**Stufen.** Desktop mit allem, Handy ohne Nachbearbeitung und ohne ferne Schattenkarte, Software ohne Lampen und Wolken. „Graphics“ im Einstellungsmenü: Auto, High, Medium (Handy-Stufe), Low ([`docs/ui.md`](ui.md) 7).
+
+**Hinweise für die Integration**
+
+- **Uniforms.** `WORLD_UNIFORMS` ist erweitert, nichts ist umbenannt: `uLamps`, `uNight`, `uShade`, `uSkyLight`, `uSkyShare`, `uGlowDir`, `uFogSpread`. Material, das nicht über `patchWorldMaterial` läuft, bekommt `uSkyShare` nicht und wird in der Dämmerung dunkler als sein Nachbar.
+- **Reihenfolge.** `installGrade`, `patchNightLights` und die Schatten ändern Shader-Bausteine von three. Sie müssen laufen, bevor das erste Material kompiliert wird (`setupLighting`).
+- **Ferne Schatten.** `KeyShadows` findet die Stadt an den Meshnamen `kit-` und `kit-0:`. Es ist der Schatten-Pass von three, `onBeforeShadow` und `onAfterShadow` laufen in beiden Karten. Bäume werfen Schatten bis `SHADOW_REACH` (145 m).
+- **Zweite Kamera.** Dieser Teil zeichnet die Welt aus keiner zweiten Kamera, das Umgebungsbild entsteht allein aus dem Himmel.
+- **Leuchtende Farben.** Emission nur so hell wie nötig: Die Tonkurve bleicht reine, helle Farben, aus Rot wird erst Orange, dann Rosa. Additive Effekte mischen im HDR-Ziel lineares Licht (`#ifdef TONE_MAPPING`, `activePost()`).
+- **Nachtfarben.** Bei Mondlicht verlieren dunkle Flächen Farbe. `BULLI_NIGHT_COLOR` (0 bis 1) sagt, wie viel ein Material behält; Autos behalten drei Viertel.
+

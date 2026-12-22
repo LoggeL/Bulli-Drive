@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { models } from '../assets/gameModels.js';
 import { carPaintColor, cloneCarMaterial, lampUniformsOf, type LampUniforms } from '../assets/carMaterials.js';
+import { DRAW_ORDER } from '../render/drawOrder.js';
 import type { WheelMotion } from './carPose.js';
 
 // The body of a car from the packed GLB models (tools/models, loaded by
@@ -56,9 +57,6 @@ export interface GltfCarBodyOptions {
     castShadow?: boolean;
 }
 const LOD_HYSTERESIS = 2;
-// Share of the shader's brake light (assets/carMaterials.ts): at all of it the
-// tone mapping turns the red lens orange
-const BRAKE_LEVEL = 0.4;
 const WHEEL_NAMES = ['wheel_fl', 'wheel_fr', 'wheel_rl', 'wheel_rr'] as const;
 
 /** Where the wheels of a body stand (m, FL FR RL RR): x to the left, z ahead of the model's origin. */
@@ -159,6 +157,8 @@ export class GltfCarBody {
                 if (!mesh.isMesh) return;
                 mesh.material = Array.isArray(mesh.material) ? mesh.material.map(cloneOf) : cloneOf(mesh.material);
                 if (options.castShadow === false) mesh.castShadow = false;
+                // The tyres stand in the contact shadow, not under it
+                if (!(mesh.material as THREE.Material).transparent) mesh.renderOrder = DRAW_ORDER.car;
             });
             const pivots = WHEEL_NAMES.map(name => root.getObjectByName(name) ?? new THREE.Object3D());
             root.visible = false;
@@ -250,7 +250,7 @@ export class GltfCarBody {
         _origin.setFromMatrixPosition(frame.matrixWorld);
         const w = -_left.dot(_origin);
         for (const lamps of this.lampSets) {
-            lamps.lamps.value.set(brake * BRAKE_LEVEL, blinkLeft, blinkRight);
+            lamps.lamps.value.set(brake, blinkLeft, blinkRight);
             lamps.carLeft.value.set(_left.x, _left.y, _left.z, w);
         }
     }

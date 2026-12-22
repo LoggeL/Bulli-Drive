@@ -1,6 +1,54 @@
 # Welt-Look: realistisch, ruhig-naturgetreu (Grafik-Schritt G1)
 
-**Stand:** 2026-12-22 · sim v3 (Bulli Bay mapVersion 5). Der Abschnitt „Bulli Bay“ beschreibt die heutige Welt; die Abschnitte danach sind das Protokoll des Grafik-Schritts G1 (2026-09-23, Branch `gfx/g1-realistic`) und beschreiben die alte Stadt. Licht, Nebel, Grade, Himmel, Palmen, Bäume, Brunnen, Straßenmöbel und die Texturen gelten weiter, Gebäude, Straßen und Gelände nicht mehr.
+**Stand:** 2026-12-22 · Sim v3. Licht, Himmel, Schatten und Nachbearbeitung stehen im nächsten Abschnitt und ersetzen, was weiter unten zu HDRI-Himmel, ACES-Grade, Nebelfarben und Schattenkarte steht. „Bulli Bay“ beschreibt die Welt (mapVersion 5). Die Abschnitte danach sind das Protokoll des Grafik-Schritts G1 (2026-09-23, Branch `gfx/g1-realistic`) und beschreiben die alte Stadt. Brunnen und Straßenmöbel gelten weiter, Gebäude, Straßen, Gelände und Bäume nicht mehr.
+
+## Licht, Himmel und Nachbearbeitung (Sim v3)
+
+Das Bild soll wirken wie ein gutes Foto an der kalifornischen Küste: warme Sonne, kühle und lesbare Schatten, blauer Himmel, neutraler Weißabgleich. Alles Licht folgt aus einer Uhrzeit und der Luft der Karte. Es gibt keine HDRIs und keine LUT mehr, die Dateien in `public/textures/hdri` lädt niemand.
+
+**Vom Sonnenstand zum Bild**
+
+| Schritt | Datei | Inhalt |
+|---|---|---|
+| Uhr | `src/shared/map/daylight.ts` | Free Roam: ein Tag in 24 Minuten aus dem Server-Tick, etwa dreieinhalb Minuten davon dunkel. Rennen, Party und Menü: feste Stunde der Karte. Sonnenuhr, 6 ist Aufgang und 18 Untergang |
+| Luft | `render/atmosphere.ts` | Rayleigh, Dunst und Ozon als Einfachstreuung auf der CPU: Farbe von Sonne, Himmel und Horizont |
+| Belichtung | `render/daylight.ts` | `DAYLIGHT`: Verhältnis Sonne zu Himmel, Blende über dem Sonnenstand, Weißabgleich, Mondlicht, Einschaltpunkt der Lampen |
+| Himmel | `render/sky.ts`, `skyShader.ts` | Verlauf, Sonnenscheibe, Sterne und Haufenwolken, durch die ein Strahl läuft, dazu Schleierwolken |
+| Umgebung | `render/environment.ts` | PMREM aus demselben Himmel. Zwischen vorberechneten Stufen wird überblendet, eine neue Stufe entsteht über mehrere Bilder |
+| Dunst | `render/look.ts` | Zur Ferne geht zuerst Blau, zuletzt Rot verloren (`hazeSpectrum`), der Dunst ist deshalb bläulich. Um die Sonne herum ist er heller |
+| Tonkurve | `render/look.ts` | AgX mit etwas Kontrast (1,2), angehobenen Lichtern und etwas Sättigung (1,14), Belichtung 1,4 |
+
+**Stellschrauben.** Eine Karte setzt in `src/shared/map/registry.ts` Ursachen und keine Farben: Sonnenbahn, Stunde, Dunst und seine Tönung, Ozon, Sichtweite (`hazeLength`), Wolken, Bodenhelligkeit. Bulli Bay ist ein klarer Nachmittag im Frühling, Portes du Bulli ein Morgen in dünner Luft, der Steinbruch staubig, Logge's Discovery World ein langer Sommerabend.
+
+**AgX statt ACES.** ACES macht helles Orange und Rot grell und schiebt Himmelsblau Richtung Cyan. Der Neutral-Operator lässt Farben stehen, schneidet Lichter aber hart ab. AgX rollt Lichter weich aus, staucht sie aber: Sand, Beton und trockenes Gras kamen fast gleich hell heraus und Wolken grau. `LOOK.highlights` zieht das obere Ende wieder auseinander. Außerdem bleicht AgX reine, helle Farben: aus Signalrot wird Orange, dann Rosa. Rote Linsen bleiben deshalb unter etwa 1,2 Emission und haben einen kleinen negativen Anteil Grün und Blau, den die Kurve wieder ausgleicht (`LENS` in `assets/carMaterials.ts`, `effects/lampGlow.ts`). `tests/client/toneCurve.ts` rechnet eine lineare Farbe in den Bildschirmwert um.
+
+**Schatten** (`render/shadows.ts`). Eine Karte mit 2048 px um das Auto (±34 m, 3,3 cm je Texel) und eine für die Ferne (±160 m). Beide liegen in einer Textur, sonst reichen die 16 Textur-Plätze nicht. Beide rasten auf ganze Texel ein, deshalb flimmert beim Fahren nichts. Bäume werfen Schatten bis 145 m (`SHADOW_REACH`). Die Fernkarte entsteht über drei Bilder in einer zweiten Hälfte und wird dann getauscht. Handys haben nur die Karte um das Auto (1024 px, ±42 m). Unter jedem Auto liegt dazu ein Kontaktschatten; er wird nach dem Boden und vor den Autos gezeichnet (`render/drawOrder.ts`), damit er die Reifen nicht mit abdunkelt.
+
+**Nacht** (`render/nightLights.ts`). Laternen, Scheinwerfer, Fenster und Schaufenster gehen in der Dämmerung an. Echtes Licht geben nur die nächsten 8 Laternen und 4 Autos (Handy 3 und 1), gerechnet im Licht-Block der Standard-Materialien. Alle übrigen Laternen sind Schein und Lichtfleck in einem einzigen Draw Call. Der Übergang hängt an der Entfernung, es springt nichts. Was nur der Mond beleuchtet, verliert Farbe, sonst leuchtet das Meer nachts türkis; im Lampenlicht bleiben Farben, und Autos behalten ihre fast ganz.
+
+**Glas und Lack.** Fenster und Schaufenster spiegeln nach Fresnel und zeigen je nach Blickwinkel den Raum dahinter (`render/kitGlass.ts`). Autolack hat Klarlack und spiegelt den Himmel, unter dem Horizont die Umgebung statt eines schwarzen Bodens.
+
+**Nachbearbeitung** (`render/post/`, nur Desktop). Die Szene landet in einem HalfFloat-Ziel mit MSAA (4 Samples, 2 auf dichten Bildschirmen). Danach: GTAO in halber Auflösung mit tiefenabhängigem Weichzeichner, Bloom nur für das, was heller ist als weiße Wand in der Sonne, Bewegungsunschärfe ab 36 km/h (das eigene Auto bleibt scharf), leichte Vignette, Tonkurve, Dither. Es sind eigene Pässe, kein `EffectComposer`. Wird die GPU zu langsam, fällt zuerst die Umgebungsverdeckung weg (`reducePost`).
+
+Wichtig für neue Effekte: Ins HDR-Ziel wird **lineares** Licht gemischt, auf die Leinwand Anzeigewerte. Additive Sprites wirken im HDR-Ziel sonst viel größer. Im Shader unterscheidet `#ifdef TONE_MAPPING` die beiden Wege, auf der CPU `activePost()`.
+
+**Zum Prüfen.** `?time=18.5` hält die Uhr an, `?post=0` schaltet die Nachbearbeitung aus, `?tier=`, `?lite=1`. `scripts/screenshots.ts` und `scripts/carview.ts` haben `--time=<Stunde>` (Vorgabe 15).
+
+**Messwerte** (M5 Pro, 1600 × 900, ohne Bildratengrenze, viel andere Last auf dem Rechner, 2026-12-22):
+
+| Ansicht | Bildzeit 15 Uhr (Mittel / p95) | 22 Uhr | Calls | Dreiecke |
+|---|---|---|---|---|
+| Main Street (street) | 3,9 / 7,9 ms | 3,7 / 7,0 ms | 147 | 791 k |
+| Fahrt (drive) | 3,8 / 7,3 ms | 3,8 / 7,2 ms | 148 | 828 k |
+| Auto (car) | 5,6 / 6,6 ms | 5,4 / 6,0 ms | 145 | 802 k |
+| Ranch (ranch) | 3,9 / 6,7 ms | 6,6 / 13,4 ms | 87 | 602 k |
+| Ridge-Kehre (ridge) | 2,9 / 4,7 ms | 4,2 / 7,9 ms | 86 | 557 k |
+
+Die teuersten Ansichten von `scripts/screenshots.ts` um 15, 18 und 22 Uhr: Desktop 196 Calls (race-portal) und 891 k Dreiecke (drive), Handy 108 Calls und 367 k Dreiecke (quer).
+
+Mit laufender Uhr und Bildsynchronisation gab es in 2 × 30 s kein Bild über 20 ms, mit einem ganzen Tag in 55 Sekunden eines (20,1 ms).
+
+Beim Messen muss das Auto nahe der Messkamera stehen. Weit weg davon wählt die Welt Bäume und Gras zweimal je Bild aus, einmal für jede Kamera, das kostet rund 5 ms (Aussichtspunkt 9,2 statt 3,9 ms). Im Spiel gibt es nur eine Kamera.
 
 ## Bulli Bay (Phase 3, M4)
 
@@ -14,7 +62,7 @@ Seit M4 zeichnet der Client die kuratierte Karte (Details und Abweichungen: [`do
 | Gebäude, Landmarken | das Blender-Kit (`public/models/kit`), je Zelle und LOD zusammengeführt: 250-m-Chunks mit LOD2, 125-m-Viertel mit LOD1, 62,5-m-Achtel mit LOD0. Diner, Tankstelle, Leuchtturm, Wasserturm, Rettungstürme, Lichtmasten, Hafenkräne, Pier |
 | Pflanzen, Requisiten | Palmen und Bäume mit Collidern aus `src/shared`; Bäume in sieben Arten als Laubbüschel-Modelle, fern als zur Laufzeit gebackene Bilder (`trees.ts`). Gras, Blumen, Büsche und Steine rund um die Kamera entstehen im Vertex-Shader (`groundCover.ts`). Übrige Streuung ohne Collider im Client (Sonnenschirme, Volleyballnetze, Paletten, Briefkästen, Ranch-Zäune), alles instanziert und je Chunk gecullt |
 | Straßenmöbel | Laternen, Ampelmasten, Hydranten, Bänke und Mülleimer in Downtown, im Park und um den Plaza-Brunnen, mit Collidern aus `src/shared/map/furniture.ts`; nah das G1-Modell, fern ein paar Boxen |
-| Sonne | aus `map.json`: West-Nordwest über dem Pazifik, 17° hoch |
+| Sonne | Sonnenbahn der Karte (`registry.ts`), im Free Roam mit dem Tag; sie geht im Westen über dem Pazifik unter |
 | Minimap | Karte genordet, Osten rechts (E2) |
 
 **Detailstufen** (`worldQuality.ts`): high (Desktop), mid (Desktop, dessen GPU selbst bei kleinster Auflösung zu langsam ist), low (Handys), software (CPU-Rasterizer, E2E). Sie regeln Gelände-Ringe, Kit-Zellen, Sichtweiten der Instanzen und die Dichte der Streuung. Auf einem CPU-Rasterizer zeichnet die Seite ohne Multisampling und mit einem halben Pixel je CSS-Pixel (zusammen gut die Hälfte jedes SwiftShader-Bildes).
@@ -118,11 +166,11 @@ Tier low bleibt unter 150 Draw Calls und weit unter 500 k Dreiecken. Der E2E-Tes
 | | high (`desktop`) | low (`mobile`, Handys) | software (SwiftShader, E2E) |
 |---|---|---|---|
 | Materialien | PBR: Albedo, Normal, ARM | PBR ohne Normal-Maps | Lambert, große Flächen ohne Textur (mittlere Albedo), nur Atlas- und Laubtexturen |
-| Himmel | HDRIs (2,7 MB) | prozedurale Wolken, keine HDRIs | Verlauf und Sonne ohne Wolken |
+| Himmel | berechnet, Wolken mit 36 Schritten | berechnet, Wolken mit 10 Schritten | Verlauf und Sonne ohne Wolken |
 | Environment-Map | PMREM | PMREM | keine (Hemisphere-Licht) |
-| Schatten | 2048, PCF 3 × 3, ±60 m | 1024, PCF 3 × 3, ±45 m | keine Schattenkarte, nur Kontaktschatten unter den Autos (seit Phase 3, A71) |
+| Schatten | 2 × 2048, PCF 3 × 3, ±34 m und ±160 m | 1024, PCF 3 × 3, ±42 m | keine Schattenkarte, nur Kontaktschatten unter den Autos (seit Phase 3, A71) |
 | Pixel-Ratio | ≤ 2 | ≤ 1,5 | ≤ 2 (adaptiv); seit Phase 3 M4 fest 0,5 |
-| Post-Processing | keins | keins | keins |
+| Post-Processing | MSAA im HDR-Ziel, GTAO, Bloom, Bewegungsunschärfe, Vignette | keins | keins |
 | Gelände-Raster | 8 m | 10 m | 16 m |
 | Bulli Bay (M4) | Ringe ab 0,5 m, Kit-LOD0 bis 60 m | Ringe ab 0,5 m, Kit ab LOD1 | Ringe ab 1 m, Kit-LOD2 bis 220 m, kein Multisampling |
 

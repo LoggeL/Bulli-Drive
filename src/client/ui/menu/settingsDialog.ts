@@ -1,13 +1,17 @@
-import { graphicsSetting, safeModeReason, setGraphicsSetting, type GraphicsSetting } from '../../render/safeMode.js';
+import {
+    graphicsSetting, motionBlurSetting, safeModeReason, setGraphicsSetting, setMotionBlurSetting, type GraphicsSetting
+} from '../../render/safeMode.js';
+import { postRunning, setMotionBlur } from '../../render/post/index.js';
 import { setSoundEnabled, soundEnabled } from '../../effects/sounds.js';
 import { releaseKeyboardInputs } from '../../controls/keyboard.js';
 import { resetMobileControls } from '../../controls/mobile.js';
 import { state } from '../../state.js';
 
 // The settings and About dialogs of the menu (docs/ui.md 4.3), also opened
-// from the room menu in the game: graphics Auto / Lite / High (from the
-// next load, render/safeMode.ts), sound on / off (effects/sounds.ts) and
-// the controls per input. Native <dialog>: focus trap and Esc come with
+// from the room menu in the game: graphics Auto / High / Medium / Low (from
+// the next load, render/safeMode.ts), motion blur (at once, where there is
+// post-processing), sound on / off (effects/sounds.ts) and the controls per
+// input. Native <dialog>: focus trap and Esc come with
 // it. While one is open the car does not take input (state.isModalOpen).
 
 type ControlsTab = 'keyboard' | 'touch' | 'gamepad';
@@ -53,10 +57,18 @@ export function syncSoundControls(): void {
 /** What the graphics line says under the choice. */
 export function graphicsNote(chosen: GraphicsSetting, loaded: GraphicsSetting, reason: ReturnType<typeof safeModeReason>): string {
     if (chosen !== loaded) return 'Applies after a reload.';
-    if (reason === 'link') return 'Lite graphics from the link (?lite=1).';
-    if (chosen === 'auto') return reason === 'trouble' ? 'Auto (Lite after graphics trouble on this device).' : 'Auto picks the look for this device.';
+    if (reason === 'link') return 'Low graphics from the link (?lite=1).';
+    if (chosen === 'auto') return reason === 'trouble' ? 'Auto (Low after graphics trouble on this device).' : 'Auto picks the look for this device.';
     if (chosen === 'lite') return 'The lightest look: for older phones and long battery life.';
-    return 'The full look with sky light and smoothing, also on phones.';
+    if (chosen === 'medium') return 'Sky light and shadows without the camera effects: for phones and laptops.';
+    return 'The full look with far shadows, soft shading and glow, also on phones.';
+}
+
+// Motion blur belongs to the post-processing: without it there is no switch
+function syncBlurControl(): void {
+    const row = document.getElementById('blur-setting');
+    if (row) row.hidden = !postRunning();
+    document.getElementById('blur-switch')?.setAttribute('aria-checked', String(motionBlurSetting()));
 }
 
 function renderGraphics(chosen: GraphicsSetting): void {
@@ -96,6 +108,7 @@ function showDialog(target: HTMLDialogElement | null): void {
 export function openSettings(input: ControlsTab = 'keyboard'): void {
     const target = dialog('settings-dialog');
     renderGraphics(graphicsSetting());
+    syncBlurControl();
     syncSoundControls();
     selectTab(input);
     showDialog(target);
@@ -145,6 +158,12 @@ export function initDialogs(): void {
         });
     }
     document.getElementById('graphics-apply')?.addEventListener('click', () => window.location.reload());
+    document.getElementById('blur-switch')?.addEventListener('click', () => {
+        const on = !motionBlurSetting();
+        setMotionBlurSetting(on);
+        setMotionBlur(on);
+        syncBlurControl();
+    });
     document.getElementById('sound-switch')?.addEventListener('click', () => {
         setSoundEnabled(!soundEnabled());
         syncSoundControls();

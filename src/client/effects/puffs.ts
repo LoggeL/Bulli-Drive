@@ -396,6 +396,11 @@ const FRAGMENT = /* glsl */`
         vec4 t = texture2D(uAtlas, (cell + vSprite.xy) / vec2(${CELLS_X.toFixed(1)}, ${CELLS_Y.toFixed(1)}));
         float alpha = vTint.a * t.a * clamp(vAbove, 0.0, 1.0);
         if (alpha < 0.004) discard;
+        #ifndef TONE_MAPPING
+        // The canvas adds display values, the HDR target of the
+        // post-processing linear light: the same falloff of a glow in both
+        alpha = mix(alpha, pow(alpha, 2.2), vLight.y);
+        #endif
         vec2 flat_ = t.rg * 2.0 - 1.0;
         vec3 n = vec3(flat_.x * vTurn.y - flat_.y * vTurn.x, flat_.x * vTurn.x + flat_.y * vTurn.y, 0.0);
         n.z = sqrt(max(0.0, 1.0 - dot(n.xy, n.xy)));
@@ -415,6 +420,7 @@ const FRAGMENT = /* glsl */`
 `;
 
 const ambient = new THREE.Color();
+const night = new THREE.Color();
 
 /** The pool on screen: one instanced mesh, one draw call, none while the air is clear. */
 export class PuffRenderer {
@@ -480,6 +486,11 @@ export class PuffRenderer {
         if (this.warmup > 0) this.warmup--;
         // The light of the haze and the sky around
         ambient.copy(WORLD_UNIFORMS.uFogColor.value).multiplyScalar(0.8);
+        // At night the haze is black far away, the smoke on the street is
+        // not: moonlight, a little greyer for the lamps around
+        night.copy(WORLD_UNIFORMS.uSkyLight.value);
+        const grey = (night.r + night.g + night.b) / 3;
+        ambient.lerp(night.setRGB((night.r + grey) / 2, (night.g + grey) / 2, (night.b + grey) / 2), WORLD_UNIFORMS.uLamps.value);
         for (const attribute of this.attributes) attribute.needsUpdate = true;
     }
 
