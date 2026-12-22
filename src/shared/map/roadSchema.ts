@@ -26,7 +26,9 @@ export const RoadProfileSchema = v.strictObject({
     lanes: v.tuple([LaneCount, LaneCount]),
     surface: RoadSurfaceSchema,
     markings: v.strictObject({
-        center: v.picklist(['none', 'dashedWhite', 'dashedYellow', 'solidYellow', 'doubleYellow']),
+        center: v.picklist(['none', 'dashedWhite', 'dashedYellow', 'solidYellow', 'doubleYellow', 'solidWhite']),
+        // A dashed white centre line turns solid in tight bends (European roads)
+        bends: v.optional(v.literal('solid')),
         lanes: v.picklist(['none', 'dashed']),
         edges: v.boolean(),
         parking: v.optional(v.picklist(['none', 'parallel', 'angled']))

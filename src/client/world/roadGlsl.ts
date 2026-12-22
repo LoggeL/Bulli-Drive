@@ -108,6 +108,7 @@ void roadMarkings() {
 	if ( centre > 0.5 && centre < 1.5 ) mask = roadLine( across, 0.12 ) * roadDash( along, 3.0, 9.0 );
 	else if ( centre > 1.5 && centre < 2.5 ) { mask = roadLine( across, 0.12 ) * roadDash( along, 3.0, 9.0 ); yellow = mask; }
 	else if ( centre > 2.5 && centre < 3.5 ) { mask = roadLine( across, 0.12 ); yellow = mask; }
+	else if ( centre > 4.5 ) mask = roadLine( across, 0.12 );
 	else if ( centre > 3.5 ) { mask = max( roadLine( across - 0.14, 0.1 ), roadLine( across + 0.14, 0.1 ) ); yellow = mask; }
 	// Lane lines: lanes forward on the right half, backward on the left
 	float lanes = across < 0.0 ? vRoadA.y : vRoadA.z;
