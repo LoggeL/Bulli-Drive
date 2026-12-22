@@ -7,11 +7,13 @@
 import { lowerIsBetter, type ActivitiesFile, type ActivityDef, type ActivityKind, type StarThresholds } from '../../src/shared/activities/schema.js';
 
 // Shares of a slow car's result for one and two stars, of the best
-// car's for three, and what they are rounded to
-const SHARES: Record<ActivityKind, { one: number; two: number; three: number; step: number }> = {
+// car's for three, and what they are rounded to (`first`: the first star,
+// where that is finer). The driver slides without a break through every
+// bend of a drift zone; the first go of a player gets hold of one or two
+const SHARES: Record<ActivityKind, { one: number; two: number; three: number; step: number; first?: number }> = {
     speedTrap: { one: 0.6, two: 0.82, three: 1, step: 5 },
     speedZone: { one: 0.6, two: 0.82, three: 0.97, step: 5 },
-    driftZone: { one: 0.25, two: 0.55, three: 0.9, step: 50 },
+    driftZone: { one: 0.18, two: 0.55, three: 0.95, step: 50, first: 10 },
     stuntJump: { one: 0.65, two: 0.85, three: 1, step: 1 },
     timeRun: { one: 1.5, two: 1.2, three: 1.03, step: 1 }
 };
@@ -29,10 +31,10 @@ export function reference(kind: ActivityKind, results: readonly (number | null)[
 
 /** `clear`: a jump shorter than this has not made it over, so it earns nothing. */
 export function proposeStars(kind: ActivityKind, { slow, best }: Reference, clear = 0): StarThresholds {
-    const { one, two, three, step } = SHARES[kind];
+    const { one, two, three, step, first = step } = SHARES[kind];
     const lower = lowerIsBetter(kind);
-    const round = (value: number) => Math.max(step, (lower ? Math.ceil(value / step - 1e-9) : Math.floor(value / step + 1e-9)) * step);
-    const stars: StarThresholds = [Math.max(round(slow * one), Math.ceil(clear)), round(slow * two), round(best * three)];
+    const round = (value: number, to = step) => Math.max(to, (lower ? Math.ceil(value / to - 1e-9) : Math.floor(value / to + 1e-9)) * to);
+    const stars: StarThresholds = [Math.max(round(slow * one, first), Math.ceil(clear)), round(slow * two), round(best * three)];
     // Each harder than the one before, also after rounding
     if (lower) {
         stars[1] = Math.max(stars[1], stars[2] + step);

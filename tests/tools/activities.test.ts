@@ -119,6 +119,8 @@ describe('the calibration of the stars', () => {
         expect(proposeStars('timeRun', { slow: 45, best: 40 })).toEqual([68, 54, 42]);
         expect(proposeStars('stuntJump', { slow: 1.5, best: 1.5 })).toEqual([1, 2, 3]);
         expect(proposeStars('timeRun', { slow: 2, best: 2 })).toEqual([5, 4, 3]);
+        // The first star of a drift zone in tens: 73.8, 225.5 and 484.5 points
+        expect(proposeStars('driftZone', { slow: 410, best: 510 })).toEqual([70, 200, 450]);
     });
 
     it('gives no star for a jump that falls short of the other side', () => {
