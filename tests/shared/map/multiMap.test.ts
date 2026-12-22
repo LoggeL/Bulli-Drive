@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { brotliCompressSync, constants as zlibConstants } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import {
-    BILLBOARD_TEXTURES, HERO_PROP_MODELS, billboardReservedBox, boostPadReservedBox, heroPropColliders,
+    BILLBOARD_TEXTURES, HERO_PROP_MODELS, billboardColliders, billboardReservedBox, boostPadReservedBox, heroPropColliders,
     heroPropReservedBoxes, parseDiscoveriesFile, type DiscoveriesFile, type HeroPropDef
 } from '../../../src/shared/map/discoverySchema.js';
 import { pieceFoundation } from '../../../src/shared/map/buildings.js';
@@ -233,6 +233,22 @@ describe('discoverySchema validation and deterministic colliders', () => {
         expect(boostPadReservedBox(validFile.boostPads[0])).toEqual({ x: 0, z: -20, hw: 5.5, hd: 11, ux: 0, uz: 1 });
     });
 
+    it('gives a billboard on its own posts a collider per post, and none to signs on props, arches and walls', () => {
+        const sign = { texture: 'sign_ppk_bulli', x: 100, z: 200, yaw: Math.PI / 2, height: 4 } as const;
+        // Width 12 on the 8 m stand: scale 1.5. Local +x points (0, -1), +z (1, 0): the posts' feet at
+        // local (-2.6, -0.55) and (2.6, -0.55), 0.65 x 1.35 half extents, 7.7 m high, times 1.5
+        const posts = billboardColliders([], [{ ...sign, id: 'own', kind: 'roadside', width: 12 }]);
+        expect(posts).toEqual([
+            { kind: 'obox', x: 99.175, z: 203.9, hw: 0.975, hd: 2.025, ux: 1, uz: 0, top: 11.55 },
+            { kind: 'obox', x: 99.175, z: 196.1, hw: 0.975, hd: 2.025, ux: 1, uz: 0, top: 11.55 }
+        ]);
+        const gantry: HeroPropDef = { id: 'gantry', model: 'prop_billboard_gantry', x: 101, z: 200, yaw: 0 };
+        const arch: HeroPropDef = { id: 'arch', model: 'lmf_forge_arch', x: 101, z: 200, yaw: 0 };
+        expect(billboardColliders([gantry], [{ ...sign, id: 'paired', kind: 'roadside', width: 8 }])).toEqual([]);
+        expect(billboardColliders([arch], [{ ...sign, id: 'mounted', kind: 'gantry', width: 8, yOffset: 9 }])).toEqual([]);
+        for (const kind of ['wall', 'decal'] as const) expect(billboardColliders([], [{ ...sign, id: kind, kind, width: 8 }])).toEqual([]);
+    });
+
     it('integrates heroProp colliders and boostPads into SimWorld and worldHash', async () => {
         const sources = await importMapSources('stunt-forge');
         const hf = decodeHeightfield(readTerrainBytes('stunt-forge'), MAP_GRIDS['stunt-forge']);
@@ -401,8 +417,9 @@ describe('biome features and flagship Logge Forge easter-egg catalog', () => {
         // gave way to them: at the mouth of Mission Channel, over the channel and at the airfield's gate.
         // BAKE_VERSION 6 and landing zones for 9.81 m/s² (docs/sim-v3-design.md, 5.8): the ground leads up to
         // every jump ramp, 85 m beyond it stay free (157 m at the canal, whose ramp moved
-        // 2.5 m north, clear of the bank, which is concrete all along)
-        expect(bulli.worldHash).toBe('33b36864');
+        // 2.5 m north, clear of the bank, which is concrete all along).
+        // The four billboards have posts one can hit (33b36864 before)
+        expect(bulli.worldHash).toBe('76132553');
         expect(bulli.plants.filter(p => p.kind === 'palm')).toHaveLength(128);
 
         const alpen = builtMap('alpen-pass');

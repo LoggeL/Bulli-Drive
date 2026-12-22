@@ -1,8 +1,8 @@
 {
   "mapId": "logge-forge",
-  "mapVersion": 2,
+  "mapVersion": 3,
   "bakeVersion": 6,
-  "sourceHash": "9969ee8ea80a80e9ad7754fa5657d307",
+  "sourceHash": "1d9a6564fb8d3bd660630d1cb3ec1e63",
   "grid": {
     "cols": 1001,
     "rows": 1001,
@@ -17,10 +17,10 @@
   "files": {
     "terrain": {
       "path": "terrain.bhf",
-      "hash": "1ddc7d3d40376342",
+      "hash": "0717ca9f3d9b90b8",
       "bytes": 3068567,
-      "gzipBytes": 255237,
-      "brotliBytes": 203320,
+      "gzipBytes": 255234,
+      "brotliBytes": 201059,
       "layers": {
         "heights": 192521,
         "surface": 7940,

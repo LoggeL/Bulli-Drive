@@ -17,7 +17,7 @@ import {
 } from '../world/colliders.js';
 import { canonicalStringify, fnv1a } from '../world/mapData.js';
 import {
-    billboardReservedBox, boostPadReservedBox, heroPropColliders, heroPropReservedBoxes,
+    billboardColliders, billboardReservedBox, boostPadReservedBox, heroPropColliders, heroPropReservedBoxes,
     type BillboardDef, type BoostPadDef, type DiscoveryDef, type HeroPropDef
 } from './discoverySchema.js';
 import { placeBuildings, type BuildingLot } from './buildings.js';
@@ -144,7 +144,8 @@ export const LANDMARK_PIECES: Partial<Record<Landmark['kind'], KitPieceId>> = {
     cannery: 'industrial_b8_d36_cannery',
     barn: 'industrial_b4_d24',
     restaurant: 'beach_w8_f1',
-    surfShop: 'beach_w9_f1_shop'
+    surfShop: 'beach_w9_f1_shop',
+    church: 'alpine_church'
 };
 // The plaza fountain: a basin one can jump onto (as in the old city)
 export const FOUNTAIN_RADIUS = 5;
@@ -530,7 +531,7 @@ export function createMapData(sources: MapSources, hf: Heightfield): MapData {
     // The colliders, in a fixed order (it decides the order of the
     // collision response): rails, the border, the arena fence, landmarks
     // and containers, the ramps' edge walls, buildings, plants, street
-    // furniture, and any hero-prop monument colliders
+    // furniture, any hero-prop monument colliders, and the billboards' legs
     const colliders: ColliderInput[] = [...networkRailColliders(net), ...boundaryFence(map.boundary, hf)];
     for (const line of arena.lines) {
         for (let i = 1; i < line.length; i++) segmentChain(line[i - 1], line[i], 8, Infinity, colliders as SegmentCollider[]);
@@ -554,6 +555,7 @@ export function createMapData(sources: MapSources, hf: Heightfield): MapData {
     for (const prop of heroProps) {
         colliders.push(...heroPropColliders(prop));
     }
+    colliders.push(...billboardColliders(heroProps, billboards));
 
     const spec = hf.spec;
     const extent = (spec.cols - 1) * spec.cellSize;

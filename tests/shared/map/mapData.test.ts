@@ -659,6 +659,20 @@ describe('systemic placement rules: building relief/seat/biome, multi-gate arena
         expect(placeBuildings({ net, hf: indHf, areas: [], reserved: [], biome: 'quarry' })).toEqual([]);
     });
 
+    it('lines residential roads in the Alps with chalets, under snow from 35 m up', () => {
+        // The road climbs along +x from 10 m to 60 m: 35 m at x = 0
+        const net = buildRoadNetwork(network([node('a', -200, 0), node('b', 200, 0)], [edge('ab', 'a', 'b')]));
+        const hf = makeHeightfield(x => 35 + x / 8, () => ZONE.residential);
+        const pieces = (biome: 'alpine' | 'coastal', keep: (lot: BuildingLot) => boolean) =>
+            new Set(placeBuildings({ net, hf, areas: [], reserved: [], biome }).filter(keep).map(lot => lot.piece));
+        // The rule reads the road's height 4 m into the lot, a lot's centre lies up to 7.5 m from its start
+        expect([...pieces('alpine', lot => lot.x > 12)].sort()).toEqual(['alpine_w10_f2_snow', 'alpine_w12_f2_snow']);
+        const valley = [...pieces('alpine', lot => lot.x < -12)];
+        expect(valley.length).toBeGreaterThan(2);
+        for (const piece of valley) expect(piece).toMatch(/^alpine_w\d+_f2_(a|b|farm)$/);
+        for (const piece of pieces('coastal', () => true)) expect(piece).toMatch(/^spanish_/);
+    });
+
     it('cuts open gates in arenaFence at every area.connects road node and closes them all in Party mode', () => {
         const net = buildRoadNetwork(network(
             [

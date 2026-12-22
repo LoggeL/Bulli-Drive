@@ -425,18 +425,18 @@
       "colliders": [
         {
           "kind": "obox",
-          "dx": -8,
+          "dx": -7.45,
           "dz": 0,
-          "hw": 1.6,
-          "hd": 2,
+          "hw": 2.1,
+          "hd": 2.1,
           "top": "infinity"
         },
         {
           "kind": "obox",
-          "dx": 8,
+          "dx": 7.45,
           "dz": 0,
-          "hw": 1.6,
-          "hd": 2,
+          "hw": 2.1,
+          "hd": 2.1,
           "top": "infinity"
         }
       ],
@@ -449,6 +449,11 @@
       "z": -28,
       "yaw": 0,
       "scale": 1,
+      "collider": {
+        "kind": "circle",
+        "r": 3.4,
+        "top": 4
+      },
       "clearRadius": 6,
       "discoveryId": "forge-knopf"
     },
@@ -460,8 +465,9 @@
       "yaw": 3.1416,
       "scale": 1.1,
       "collider": {
-        "kind": "circle",
-        "r": 3.2,
+        "kind": "obox",
+        "hw": 3.9,
+        "hd": 1.6,
         "top": "infinity"
       },
       "clearRadius": 8,
@@ -492,18 +498,18 @@
       "colliders": [
         {
           "kind": "obox",
-          "dx": -5,
+          "dx": -3.98,
           "dz": 0,
-          "hw": 1.1,
-          "hd": 1.2,
+          "hw": 1.0,
+          "hd": 0.95,
           "top": "infinity"
         },
         {
           "kind": "obox",
-          "dx": 5,
+          "dx": 3.98,
           "dz": 0,
-          "hw": 1.1,
-          "hd": 1.2,
+          "hw": 1.0,
+          "hd": 0.95,
           "top": "infinity"
         }
       ],
@@ -582,7 +588,7 @@
       "scale": 1,
       "collider": {
         "kind": "circle",
-        "r": 2.2,
+        "r": 2.9,
         "top": "infinity"
       },
       "clearRadius": 7,
@@ -646,17 +652,17 @@
       "colliders": [
         {
           "kind": "obox",
-          "dx": -8.5,
+          "dx": -7.2,
           "dz": 0,
-          "hw": 1,
+          "hw": 0.8,
           "hd": 1,
           "top": "infinity"
         },
         {
           "kind": "obox",
-          "dx": 8.5,
+          "dx": 7.2,
           "dz": 0,
-          "hw": 1,
+          "hw": 0.8,
           "hd": 1,
           "top": "infinity"
         }
@@ -671,12 +677,24 @@
       "z": -600,
       "yaw": 0.78,
       "scale": 1,
-      "collider": {
-        "kind": "obox",
-        "hw": 4,
-        "hd": 1.2,
-        "top": "infinity"
-      },
+      "colliders": [
+        {
+          "kind": "obox",
+          "dx": -2.6,
+          "dz": -0.55,
+          "hw": 0.65,
+          "hd": 1.35,
+          "top": 7.7
+        },
+        {
+          "kind": "obox",
+          "dx": 2.6,
+          "dz": -0.55,
+          "hw": 0.65,
+          "hd": 1.35,
+          "top": 7.7
+        }
+      ],
       "clearRadius": 6,
       "discoveryId": "voll-o-meter-tavern"
     },
@@ -720,18 +738,18 @@
       "colliders": [
         {
           "kind": "obox",
-          "dx": -7.5,
+          "dx": -6.55,
           "dz": 0,
-          "hw": 1.4,
-          "hd": 1.8,
+          "hw": 1.7,
+          "hd": 2.35,
           "top": "infinity"
         },
         {
           "kind": "obox",
-          "dx": 7.5,
+          "dx": 6.55,
           "dz": 0,
-          "hw": 1.4,
-          "hd": 1.8,
+          "hw": 1.7,
+          "hd": 2.35,
           "top": "infinity"
         }
       ],
@@ -779,7 +797,7 @@
       "scale": 1,
       "collider": {
         "kind": "circle",
-        "r": 1.5,
+        "r": 2.3,
         "top": "infinity"
       },
       "clearRadius": 5
@@ -806,6 +824,24 @@
       "z": 540,
       "yaw": 1.5708,
       "scale": 1,
+      "colliders": [
+        {
+          "kind": "obox",
+          "dx": -3.1,
+          "dz": 0,
+          "hw": 0.68,
+          "hd": 1.2,
+          "top": 11.5
+        },
+        {
+          "kind": "obox",
+          "dx": 3.1,
+          "dz": 0,
+          "hw": 0.68,
+          "hd": 1.2,
+          "top": 11.5
+        }
+      ],
       "clearRadius": 7,
       "discoveryId": "mount-aftermovie"
     },
@@ -819,18 +855,18 @@
       "colliders": [
         {
           "kind": "obox",
-          "dx": -7.5,
+          "dx": -6.8,
           "dz": 0,
-          "hw": 1.8,
-          "hd": 2.4,
+          "hw": 2.2,
+          "hd": 2.3,
           "top": "infinity"
         },
         {
           "kind": "obox",
-          "dx": 7.5,
+          "dx": 6.8,
           "dz": 0,
-          "hw": 1.8,
-          "hd": 2.4,
+          "hw": 2.2,
+          "hd": 2.3,
           "top": "infinity"
         }
       ],
@@ -854,12 +890,24 @@
       "z": 382,
       "yaw": 3.1416,
       "scale": 1,
-      "collider": {
-        "kind": "obox",
-        "hw": 9.5,
-        "hd": 5,
-        "top": "infinity"
-      },
+      "colliders": [
+        {
+          "kind": "obox",
+          "dx": 0,
+          "dz": 0,
+          "hw": 10.3,
+          "hd": 5.1,
+          "top": "infinity"
+        },
+        {
+          "kind": "obox",
+          "dx": 0,
+          "dz": 5.6,
+          "hw": 2.6,
+          "hd": 0.6,
+          "top": "infinity"
+        }
+      ],
       "clearRadius": 14,
       "discoveryId": "bands-festival-bowl"
     }

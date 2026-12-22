@@ -137,6 +137,12 @@ describe('mailboxes', () => {
         expect(mailboxSpots(smallMap(ZONE.downtown, [house]))).toEqual([]);
     });
 
+    it('stand nowhere in the Alps', () => {
+        const house = { piece: 'alpine_w12_f2_a', x: 0, z: -20, ux: 0, uz: 1 } as MapData['buildings'][number];
+        const map = { ...smallMap(ZONE.residential, [house]), atmosphere: { biome: 'alpine' } } as MapData;
+        expect(mailboxSpots(map)).toEqual([]);
+    });
+
     it('leave out a mailbox that would stand on the road', () => {
         // A house with its front 8 m from the track's centre line: its mailbox
         // at z = -2.6, inside the track (3 m half width + 0.5 m shoulder)

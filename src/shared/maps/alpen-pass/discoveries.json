@@ -99,6 +99,24 @@
       "z": -638,
       "yaw": -0.35,
       "scale": 1,
+      "colliders": [
+        {
+          "kind": "obox",
+          "dx": -3.1,
+          "dz": 0,
+          "hw": 0.68,
+          "hd": 1.2,
+          "top": 11.5
+        },
+        {
+          "kind": "obox",
+          "dx": 3.1,
+          "dz": 0,
+          "hw": 0.68,
+          "hd": 1.2,
+          "top": 11.5
+        }
+      ],
       "clearRadius": 8,
       "discoveryId": "alpen-gipfel-2026"
     },
@@ -156,7 +174,7 @@
       "scale": 1,
       "collider": {
         "kind": "circle",
-        "r": 1.5,
+        "r": 2.3,
         "top": "infinity"
       },
       "clearRadius": 5
@@ -170,7 +188,7 @@
       "scale": 1,
       "collider": {
         "kind": "circle",
-        "r": 1.5,
+        "r": 2.3,
         "top": "infinity"
       },
       "clearRadius": 5
@@ -184,7 +202,7 @@
       "scale": 1,
       "collider": {
         "kind": "circle",
-        "r": 1.5,
+        "r": 2.3,
         "top": "infinity"
       },
       "clearRadius": 5
@@ -198,7 +216,7 @@
       "scale": 1,
       "collider": {
         "kind": "circle",
-        "r": 1.5,
+        "r": 2.3,
         "top": "infinity"
       },
       "clearRadius": 5
