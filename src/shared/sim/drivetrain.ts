@@ -18,7 +18,7 @@ const LIMITER = 0.05;
 const CLUTCH_AT = 0.3;
 // Change up at this engine speed: with a touch of throttle and fully open.
 // Both lie over SHIFT_DOWN, or more throttle would undo the change at once
-const UP_LIGHT = 0.82;
+const UP_LIGHT = 0.76;
 export const SHIFT_UP = 0.96;
 // With the throttle shut the gear stays in up to the redline: most drivers
 // are back on it within half a second
