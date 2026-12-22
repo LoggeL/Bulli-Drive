@@ -21,7 +21,7 @@ export type WheelGeometry = Pick<VehicleParams, 'wheelbase' | 'cgFront' | 'track
 
 type Attitude = Pick<VehicleState, 'yaw' | 'pitch' | 'roll'>;
 type Placed = Pick<VehicleState, 'x' | 'y' | 'z' | 'yaw' | 'pitch' | 'roll' | 'scale'>;
-interface PoseOffset { x: number; y: number; z: number; yaw: number }
+interface PoseOffset { x: number; y: number; z: number; yaw: number; pitch?: number; roll?: number }
 
 const TWO_PI = Math.PI * 2;
 // Height of the body (m, the drawn models), for the height over the ground
@@ -31,8 +31,6 @@ const BODY_HEIGHT: Record<CarClassId, number> = { bulli: 2.2, pickup: 2.2, sport
 const _euler = new THREE.Euler(0, 0, 0, 'YXZ');
 const _from = new THREE.Quaternion();
 const _to = new THREE.Quaternion();
-const _turn = new THREE.Quaternion();
-const _up = new THREE.Vector3(0, 1, 0);
 const _axis = new THREE.Vector3();
 const _probe = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0 };
 
@@ -217,13 +215,16 @@ export class CarPose {
         this.readAngles();
     }
 
-    /** Moves by an offset; its yaw turns the whole car about the vertical. */
+    /** Moves by an offset and adds its angles (net/renderOffset.ts). */
     shift(offset: PoseOffset): void {
         this.position.x += offset.x;
         this.position.y += offset.y;
         this.position.z += offset.z;
-        if (offset.yaw !== 0) this.orientation.premultiply(_turn.setFromAxisAngle(_up, offset.yaw));
         this.readAngles();
+        this.yaw = wrapAngle(this.yaw + offset.yaw);
+        this.pitch += offset.pitch ?? 0;
+        this.roll = wrapAngle(this.roll + (offset.roll ?? 0));
+        attitudeQuaternion(this, this.orientation);
     }
 
     /** Blends towards another pose (0 = this one, 1 = the other). */

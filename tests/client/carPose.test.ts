@@ -67,6 +67,12 @@ describe('the attitude', () => {
         expect(pose.position.toArray()).toEqual([11, 1.25, 4]);
         expect(pose.yaw - yaw).toBeCloseTo(0.05, 9);
         expect(pose.pitch).toBeCloseTo(0.1, 2);
+        // A correction of the attitude fades out as well
+        pose.fromTicks(curr, curr, 1, { x: 0, y: 0, z: 0, yaw: 0, pitch: 0.2, roll: -0.3 });
+        expect(pose.pitch).toBeCloseTo(0.3, 9);
+        expect(pose.roll).toBeCloseTo(-0.3, 9);
+        const nose = new THREE.Vector3(0, 0, 1).applyQuaternion(pose.orientation);
+        expect(nose.y).toBeCloseTo(-Math.sin(0.3), 9);
     });
 });
 
