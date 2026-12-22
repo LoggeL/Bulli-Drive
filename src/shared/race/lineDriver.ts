@@ -75,15 +75,21 @@ export const NOISE_PERIOD_TICKS = 180;
 // The pace of the moment: a knot every 12 s
 const MOOD_PERIOD_TICKS = 720;
 // Traffic: a car this far ahead on the line (m) counts, and farther ones
-// while the bot closes in on them: this many seconds of the closing speed
+// while the bot closes in on them: this many seconds of the closing speed.
+// For a car far slower than the bot and than the plan where it drives
+// (TRAFFIC_CRAWLS, m/s) it is the speed the bot means to drive that counts:
+// its own shrinks as it brakes for the car, and it would pull out too late
 export const TRAFFIC_AHEAD = 14;
 const TRAFFIC_TIME = 2.5;
+const TRAFFIC_CRAWLS = 6;
 // Slower by this much (m/s) counts as in the way; closer than
 // TRAFFIC_CLOSE (m) any car in the lane does
 const TRAFFIC_SLOWER = 1;
 const TRAFFIC_CLOSE = 9;
-// Two cars this far apart across the road (m) pass each other
-export const PASS_GAP = 2.7;
+// Two cars this far apart across the road (m) pass each other: the contact
+// circles take up to 2.8 m (two pickups), the rest is for the swing of the
+// steering. Swept from 2.7 to 3.3 over all tracks: the fewest contacts
+export const PASS_GAP = 3.3;
 // Closer across the road than this (m), the bot would run into the car
 // ahead: it brakes for it
 const LANE_OVERLAP = 2.3;
@@ -352,7 +358,7 @@ export class LineDriver {
             let least = -Infinity, most = Infinity;
             for (const o of traffic) {
                 const dx = o.x - s.x, dz = o.z - s.z;
-                const range = Math.max(TRAFFIC_AHEAD, DRAFT_SEEK_RANGE, TRAFFIC_TIME * u) + CAR_LENGTH;
+                const range = Math.max(TRAFFIC_AHEAD, DRAFT_SEEK_RANGE, TRAFFIC_TIME * Math.max(u, planned)) + CAR_LENGTH;
                 const d2 = dx * dx + dz * dz;
                 if (d2 === 0 || d2 > range * range) continue;
                 const other = projectNear(line, o.x, o.z, hit.index, this.other);
@@ -367,14 +373,15 @@ export class LineDriver {
                     continue;
                 }
                 if (gap <= 0) continue;
+                // The plan where it drives: it brakes for the next bend too
+                const there = this.profileMin(other.s, other.s + 0.5 * Math.max(0, uo)) * this.pace;
                 // What braking FOLLOW_BRAKE still gets down to its speed before the bumper
                 const free = gap - CAR_LENGTH - FOLLOW_GAP - Math.max(0, u - uo) * this.follow;
                 if (Math.abs(lat - carLat) < LANE_OVERLAP || (gap < TRAFFIC_AHEAD && Math.abs(lat - own - this.offset) < LANE_OVERLAP - 0.8)) {
-                    // It brakes for the next bend too, where the plan says so
-                    const slow = Math.max(0, Math.min(uo, this.profileMin(other.s, other.s + 0.5 * Math.max(0, uo)) * this.pace + 1));
-                    limit = Math.min(limit, free > 0 ? Math.sqrt(slow * slow + 2 * brake * free) : Math.max(0, slow - 1));
+                    const slow = Math.max(0, Math.min(uo, there + 1));
+                    limit = Math.min(limit, free > 0 ? Math.sqrt(slow * slow + 2 * brake * free) : Math.max(0, slow - 1 + free));
                 }
-                const reach = Math.max(TRAFFIC_AHEAD, TRAFFIC_TIME * (u - uo));
+                const reach = Math.max(TRAFFIC_AHEAD, TRAFFIC_TIME * ((uo < Math.min(u, there) - TRAFFIC_CRAWLS ? Math.max(u, planned) : u) - uo));
                 const inTheWay = uo < u - TRAFFIC_SLOWER || uo < planned - TRAFFIC_SLOWER || gap < TRAFFIC_CLOSE;
                 if (gap <= reach && inTheWay && Math.abs(lat - (own + this.offset)) < PASS_GAP && gap < nearest) {
                     nearest = gap;
@@ -554,7 +561,7 @@ export class LineDriver {
                 if (i === i1) break;
             }
         }
-        let best = NaN, cost = Infinity;
+        let best = NaN, cost = Infinity, chosen = 0;
         for (const side of [1, -1]) {
             const place = lat + side * PASS_GAP;
             // On a course without its room the lane may end short of the gap
@@ -573,11 +580,12 @@ export class LineDriver {
             if (c < cost) {
                 cost = c;
                 best = kept;
-                if (side !== this.side || this.sideTicks === 0) {
-                    this.side = side;
-                    this.sideTicks = SIDE_TICKS;
-                }
+                chosen = side;
             }
+        }
+        if (chosen !== 0 && (chosen !== this.side || this.sideTicks === 0)) {
+            this.side = chosen;
+            this.sideTicks = SIDE_TICKS;
         }
         return best;
     }
