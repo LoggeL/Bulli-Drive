@@ -1,4 +1,4 @@
-/* The open world activities (docs/sim-v3-design.md, 4 and 5.7): the attempt
+/* The open world activities (docs/sim-v3-design.md, 4 and 5.8): the attempt
    and the combo beside the radar, results and the next thing to do under it
    (hud.ts), and the Activities page of the codex (codexView.ts). Where they
    sit comes from the measures at the top of style.css, which imports this. */
@@ -78,7 +78,7 @@
     align-items: center;
     align-content: center;
     gap: 5px 12px;
-    background: rgba(18, 21, 24, 0.72);
+    background: rgba(18, 21, 24, 0.8);
     border: 1px solid var(--ui-line);
     border-radius: 14px;
     backdrop-filter: blur(10px);
@@ -259,7 +259,7 @@
     align-items: baseline;
     gap: 3px 14px;
     border-radius: 9px;
-    background: rgba(18, 21, 24, 0.5);
+    background: rgba(18, 21, 24, 0.75);
     transition: opacity 0.2s var(--ui-ease);
 }
 
@@ -293,11 +293,14 @@
     position: fixed;
     top: var(--under-radar);
     left: var(--hud-left);
-    width: var(--radar);
+    max-width: var(--under-width);
+    padding: 3px 10px 3px 4px;
     display: flex;
     align-items: center;
-    justify-content: center;
     gap: 7px;
+    /* Thin glass: at noon the text stands before white walls */
+    background: rgba(18, 21, 24, 0.64);
+    border-radius: 999px;
     pointer-events: none;
     z-index: 11;
     color: var(--ui-paper);
@@ -326,8 +329,6 @@
 
 @media (max-width: 768px), (pointer: coarse) {
     #activity-hint {
-        width: auto;
-        max-width: var(--under-width);
         font-size: 11px;
     }
 
@@ -374,7 +375,7 @@
     }
 
     .activity-live-value {
-        font-size: 17px;
+        font-size: 16px;
     }
 
     .activity-card {

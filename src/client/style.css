@@ -58,7 +58,7 @@
 }
 
 /* ==========================================================================
-   WHERE THE HUD SITS (docs/sim-v3-design.md 5.7)
+   WHERE THE HUD SITS (docs/sim-v3-design.md 5.8)
    One order on every screen. The middle of the picture, the road up to its
    vanishing point, stays free:
      top left       the radar
@@ -153,7 +153,7 @@
 /* Phones sideways. The column under the radar ends well left of the middle */
 @media (orientation: landscape) and (max-height: 520px) and (pointer: coarse), (orientation: landscape) and (max-height: 520px) and (max-width: 768px) {
     :root {
-        --status-width: clamp(178px, 29vw, 240px);
+        --status-width: clamp(184px, 29vw, 240px);
         --under-width: clamp(200px, 35vw, 250px);
         --thumb-right: max(16px, env(safe-area-inset-right, 0px));
         --thumb-bottom: max(14px, env(safe-area-inset-bottom, 0px));
@@ -528,7 +528,8 @@ canvas {
 #interaction-prompt {
     position: fixed;
     bottom: 2rem;
-    left: 50%;
+    /* In the middle, on small windows right of the key hints */
+    left: max(50%, min(920px, 100vw - 330px));
     transform: translateX(-50%);
     background: linear-gradient(135deg, var(--sunset-red), #D63031);
     color: white;
@@ -727,7 +728,7 @@ canvas {
 }
 
 .killfeed-entry {
-    background: rgba(0, 0, 0, 0.5);
+    background: rgba(18, 20, 22, 0.76);
     backdrop-filter: blur(6px);
     border: 1px solid rgba(255, 255, 255, 0.1);
     border-radius: var(--radius-sm);
@@ -752,7 +753,7 @@ canvas {
 }
 
 .kf-killer {
-    color: var(--sunset-red);
+    color: #FF8A7E;
 }
 
 .kf-action {
@@ -1649,6 +1650,7 @@ canvas {
 
     /* Between the stick and BOOST */
     #interaction-prompt {
+        left: 50%;
         bottom: var(--thumb-bottom);
         max-width: calc(100vw - 2 * (var(--thumb-right) + var(--drift-size) + var(--boost-size) + 20px));
         padding: 0.6rem 1.1rem;
@@ -1669,7 +1671,9 @@ canvas {
     }
 
     .killfeed-entry:nth-child(n + 2),
-    #ui-overlay:has(#powerup-panel:not(:empty)) ~ #killfeed {
+    #ui-overlay:has(#powerup-panel:not(:empty)) ~ #killfeed,
+    #ui-overlay:has(#room-panel:not([hidden])) ~ #killfeed,
+    #ui-overlay:has(#scoreboard-panel:not([hidden])) ~ #killfeed {
         display: none;
     }
 
@@ -1938,7 +1942,7 @@ canvas {
         padding: 4px 8px 6px;
         gap: 3px;
         box-sizing: border-box;
-        background: rgba(18, 20, 22, 0.55);
+        background: rgba(18, 20, 22, 0.7);
         border: 1px solid rgba(243, 235, 221, 0.2);
         border-radius: 12px;
     }
@@ -2177,7 +2181,7 @@ body.room-race .nametag-hp {
     gap: 0.05rem;
     /* The menu's glass (docs/ui.md 2): ink, a paper edge, amber when open */
     color: var(--ui-paper);
-    background: rgba(18, 20, 22, 0.66);
+    background: rgba(18, 20, 22, 0.72);
     border: 1px solid rgba(243, 235, 221, 0.22);
     border-radius: 12px;
     box-shadow: 0 8px 24px rgba(0, 0, 0, 0.26);
@@ -3540,22 +3544,22 @@ body.room-race.race-results-open #mobile-controls {
     }
 }
 
+@media (max-width: 374px) and (orientation: portrait) {
+    .discovery-toast-body {
+        display: none;
+    }
+}
+
 /* Phones sideways: the name of the place is enough, the text is in the codex */
 @media (orientation: landscape) and (max-height: 520px) and (pointer: coarse), (orientation: landscape) and (max-height: 520px) and (max-width: 768px) {
     #discovery-toast {
         gap: 8px;
-        padding: 5px 9px 5px 7px;
+        padding: 5px 9px;
         border-radius: 12px;
     }
 
     .discovery-toast-icon {
-        width: 28px;
-        height: 28px;
-    }
-
-    .discovery-toast-icon .ui-icon {
-        width: 16px;
-        height: 16px;
+        display: none;
     }
 
     .discovery-toast-title {
