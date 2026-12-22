@@ -184,7 +184,7 @@ describe('Free Roam traffic: appearing and going away', () => {
         let last = new Map<string, { x: number; z: number }>(), moves = 0;
         // The arrival: the cars of the first moments may already stand around
         glide(room, alice, 200, 0);
-        const near: number[] = [];
+        const near: number[] = [], behind: number[] = [];
         glide(room, alice, 40 * 60, 22, () => {
             const now = new Map<string, { x: number; z: number }>();
             for (const m of cars(room)) {
@@ -198,12 +198,17 @@ describe('Free Roam traffic: appearing and going away', () => {
                 expect(hiddenFrom(s, x, z), `appeared ${m.id}`).toBe(true);
             }
             last = now;
-            if (room.tick % 60 === 0) near.push(cars(room).filter(m => distance(m.car!.state, s) < KEEP_RANGE).length);
+            if (room.tick % 60 === 0) {
+                near.push(cars(room).filter(m => distance(m.car!.state, s) < KEEP_RANGE).length);
+                behind.push(cars(room).filter(m => m.car!.state.x < s.x - 210).length);
+            }
         });
         // 880 m of driving: the cars had to come along
         expect(moves).toBeGreaterThan(5);
-        const average = near.reduce((a, b) => a + b, 0) / near.length;
-        expect(average).toBeGreaterThan(TRAFFIC_CARS * 0.7);
+        const average = (counts: number[]) => counts.reduce((a, b) => a + b, 0) / counts.length;
+        expect(average(near)).toBeGreaterThan(TRAFFIC_CARS * 0.7);
+        // Where the player comes from they are of no use
+        expect(average(behind)).toBeLessThan(1);
     }, 20_000);
 
     it('stands around a player who has just arrived, but not on top of them', () => {
@@ -236,6 +241,23 @@ describe('Free Roam traffic: appearing and going away', () => {
             expect(near).toBeGreaterThanOrEqual(4);
         }
     }, 20_000);
+
+    it('gives a player who comes later their share at once', () => {
+        for (let seed = 1; seed <= 3; seed++) {
+            const room = newRoom(seed);
+            const alice = enter(room);
+            play(room, [alice], 5);
+            Object.assign(alice.member!.car!.state, { x: -500, z: 20, yaw: Math.PI / 2 });
+            play(room, [alice], 20 * 60);
+            // All of them drive around Alice, more than KEEP_RANGE away from Bob
+            const bob = enter(room);
+            const around = () => cars(room).filter(m => m.car && distance(m.car.state, bob.member!.car!.state) < KEEP_RANGE).length;
+            play(room, [alice, bob], 5);
+            Object.assign(bob.member!.car!.state, { x: 560, z: 60, yaw: 0 });
+            play(room, [alice, bob], 2 * 60);
+            expect(around()).toBeGreaterThanOrEqual(4);
+        }
+    });
 
     it('moves a car that lies on its roof once nobody looks', () => {
         const room = newRoom(3);

@@ -6,7 +6,7 @@ import { createVehicleParams } from '../../../src/shared/sim/vehicleClasses.js';
 import { JunctionBook } from '../../../src/shared/traffic/junctions.js';
 import { carGap, nearMiss, NearMissWatch, relativeSpeed } from '../../../src/shared/traffic/nearMiss.js';
 import { ignoreBoostPads, placeOnLane } from '../../../src/shared/traffic/placing.js';
-import { lateralLimit, roadRank, roadSpeed, steerLimit, stopSpeed } from '../../../src/shared/traffic/rules.js';
+import { lateralLimit, roadRank, roadSpeed, steerLimit, stopSpeed, travelTime } from '../../../src/shared/traffic/rules.js';
 import { inView, sees, type Viewer } from '../../../src/shared/traffic/sight.js';
 import { SIGNAL_CYCLE, SIGNAL_GREEN, SIGNAL_YELLOW, signalPhase } from '../../../src/shared/traffic/signals.js';
 import { stepWorld } from '../../../src/shared/sim/world.js';
@@ -58,6 +58,15 @@ describe('speeds', () => {
         expect(steerLimit(p, 0)).toBe(Infinity);
         // A shorter car turns faster
         expect(steerLimit(createVehicleParams('beetle'), 1 / radius)).toBeGreaterThan(v);
+    });
+
+    it('knows how long the way through a bend takes', () => {
+        // 1.8 m/s² from standstill: 10 m/s after 5.56 s and 27.8 m
+        expect(travelTime(20, 7.78, 0, 20)).toBeCloseTo(5.556, 2);
+        // ... then 22.2 m more at 10 m/s
+        expect(travelTime(20, 30, 0, 10)).toBeCloseTo(5.556 + 2.222, 2);
+        // From 12 m/s down to 6 at 2.4 m/s²: 2.5 s and 22.5 m, before it 7.5 m, then 12 m of bend
+        expect(travelTime(30, 12, 12, 6)).toBeCloseTo(7.5 / 12 + 2.5 + 2, 9);
     });
 
     it('stops within the distance at 2.4 m/s²', () => {

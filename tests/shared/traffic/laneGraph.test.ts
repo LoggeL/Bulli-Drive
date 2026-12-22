@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { nearestRoad, roadSurfaceIdAt } from '../../../src/shared/map/roadNetwork.js';
+import { FLAT_TERRAIN } from '../../../src/shared/sim/scenarios.js';
 import { buildLaneGraph, laneOffsets, type Lane } from '../../../src/shared/traffic/laneGraph.js';
+import { createSimWorld } from '../../../src/shared/world/colliders.js';
 import { edge, network, node, PROFILE } from '../map/fixtures.js';
 import { crossing, curveOf, flatWorld, graphOf, laneOf, MAPS, mapGraph, straightRoad } from './helpers.js';
 
@@ -241,6 +243,13 @@ describe('what a car cannot drive', () => {
         // The road runs east: the forward lane is south of the centre (+z)
         const { net, graph } = graphOf(straightRoad(), flatWorld([{ kind: 'circle', x: 300, z: 2.5, r: 0.4, top: 2 }]));
         expect(graph.closed.map(c => [net.edges[c.edge].id, c.forward])).toEqual([['main', true]]);
+        expect(graph.lanes.map(l => l.forward)).toEqual([false]);
+    });
+
+    it('leaves out the lane over a ramp, also a low one', () => {
+        // 0.4 m high: no steeper than a hill, but a car takes off from it
+        const ramp = { x: 300, z: 2.5, yaw: Math.PI / 2, width: 4, length: 8, height: 0.4 };
+        const { graph } = graphOf(straightRoad(), createSimWorld({ ...FLAT_TERRAIN, size: 4000 }, [], [ramp]));
         expect(graph.lanes.map(l => l.forward)).toEqual([false]);
     });
 

@@ -132,14 +132,19 @@ describe('behind another car', () => {
         const { sim, car, leader } = setup(30, 0);
         // A row of cars coming on the other lane, 25 m apart
         const row = Array.from({ length: 40 }, (_, i) => sim.player(car.state.x + 80 + 25 * i, -car.state.z, -Math.PI / 2));
-        let passing = false;
+        const lane = car.state.z;
+        let impact = 0, off = 0;
         sim.step(20 * 60, () => {
-            for (const c of row) c.state.vx = -14;
-            if (headway(car, leader) < 2) passing = true;
+            for (const c of row) {
+                c.state.vx = -14;
+                impact = Math.max(impact, c.events.carImpact);
+            }
+            off = Math.max(off, Math.abs(car.state.z - lane));
         });
-        expect(passing).toBe(false);
-        for (const c of row) c.state.vx = 0;
-        expect(row.every(c => c.events.carImpact === 0)).toBe(true);
+        // Behind the standing car, in its own lane: it does not even try
+        expect(headway(car, leader)).toBeGreaterThan(5);
+        expect(off).toBeLessThan(0.5);
+        expect(impact).toBe(0);
     });
 
     it('does not brake for cars in the other lane', () => {
@@ -149,6 +154,26 @@ describe('behind another car', () => {
         sim.step(20 * 60, () => { slowest = Math.min(slowest, forwardSpeed(car.state)); });
         expect(headway(car, leader)).toBeLessThan(0);
         expect(slowest).toBeGreaterThan(17);
+    });
+
+    it('meets another traffic car on a narrow road without braking', () => {
+        const world = flatWorld();
+        // Lanes 2.9 m apart, for two cars 2.8 m wide
+        const { net, graph } = graphOf({ ...straightRoad(900), profiles: { road: { ...PROFILE, width: 5.8 } } }, world);
+        const sim = new TrafficSim(graph, world);
+        const pair = [true, false].map(forward => sim.add(laneOf(net, graph, 'main', forward), 250, 'pickup').car);
+        let slowest = Infinity, closest = Infinity, impact = 0;
+        // 400 m apart at about 42 km/h each
+        sim.step(20 * 60, () => {
+            for (const c of pair) {
+                slowest = Math.min(slowest, forwardSpeed(c.state));
+                impact = Math.max(impact, c.events.carImpact);
+            }
+            closest = Math.min(closest, Math.abs(pair[0].state.x - pair[1].state.x));
+        });
+        expect(closest).toBeLessThan(1);
+        expect(impact).toBe(0);
+        expect(slowest * 3.6).toBeGreaterThan(38);
     });
 });
 
@@ -280,20 +305,95 @@ describe('at a junction', () => {
         expect(minor.state.z).toBeGreaterThan(30);
     });
 
-    it('waits for a player who comes across, and leaves the junction free again', () => {
+    it('waits for the players who come across, and leaves the junction free again', () => {
         const { sim, west, eastward } = setup('stop');
         const { car } = sim.add(west, 215, 'bulli', eastward);
         // One player after the other from the north, 2.2 s apart
         const players = Array.from({ length: 6 }, (_, i) => sim.player(-2.5, -40 - 33 * i, 0));
-        let closest = Infinity, crossed = -1;
+        let crossed = -1, through = -1;
         sim.step(30 * 60, tick => {
             for (const p of players) p.state.vz = 15;
-            closest = Math.min(closest, ...players.map(p => carGap(car, p)));
-            if (crossed < 0 && car.state.x > 0) crossed = tick;
+            if (crossed < 0 && car.state.x > -6) crossed = tick;
+            if (through < 0 && players[5].state.z > 0) through = tick;
         });
-        expect(closest).toBeGreaterThan(1);
-        expect(crossed).toBeGreaterThan(0);
+        expect(crossed).toBeGreaterThan(through);
+        // ... and does not wait on when they are gone
+        expect(crossed - through).toBeLessThan(6 * 60);
         expect(sim.scene.junctions.held).toBe(0);
+    });
+
+    it.each([12, 18, 25, 40])('never pulls out in front of a player at %d m/s, wherever they are when it could go', speed => {
+        for (let from = 60; from <= 300; from += 20) {
+            const { sim, west, eastward } = setup('stop');
+            const { car } = sim.add(west, 215, 'bulli', eastward);
+            const player = sim.player(-2.5, -from, 0);
+            let closest = Infinity;
+            sim.step(16 * 60, () => {
+                // The player holds the wheel and the pedal still
+                Object.assign(player.state, { x: -2.5, vx: 0, vz: speed });
+                closest = Math.min(closest, carGap(car, player));
+            });
+            expect(closest, `from ${from} m`).toBeGreaterThan(4);
+        }
+    });
+
+    describe('turning left from the bigger road', () => {
+        const { net, graph } = graphOf(crossing({ control: 'yield', ns: 'small', arm: 250 }), flatWorld());
+        const west = laneOf(net, graph, 'west'), north = laneOf(net, graph, 'north', false);
+        const left = curveOf(graph, west, north);
+        /** Seconds until the car has turned, with a player moved by hand each tick. */
+        const turnTime = (drive?: (player: SimCar, car: SimCar, seconds: number) => void) => {
+            const sim = new TrafficSim(graph, flatWorld());
+            const { car } = sim.add(west, 190, 'bulli', [left, north]);
+            const player = drive ? sim.player(-245, 2.5, Math.PI / 2) : null;
+            if (player) drive!(player, car, 0);
+            let turned = -1, impact = 0;
+            sim.step(20 * 60, tick => {
+                if (player) drive!(player, car, tick / 60);
+                impact = Math.max(impact, car.events.carImpact);
+                if (turned < 0 && car.state.z < -8) turned = tick / 60;
+            });
+            expect(impact).toBe(0);
+            return turned;
+        };
+        const alone = turnTime();
+
+        it.each([10, 15, 22])('never turns into an oncoming player at %d m/s', speed => {
+            let waited = 0;
+            for (let from = 60; from <= 240; from += 20) {
+                const time = turnTime((player, _car, seconds) => {
+                    Object.assign(player.state, { x: from - speed * seconds, z: -2.5, yaw: -Math.PI / 2, vx: -speed, vz: 0 });
+                });
+                expect(time).toBeGreaterThan(0);
+                if (time > alone + 0.5) waited++;
+            }
+            // For those who come at the wrong moment, not for the distant ones
+            expect(waited).toBeGreaterThan(0);
+            expect(waited).toBeLessThan(8);
+        });
+
+        it('stops again for an oncoming player who steps on it after the car had the way', () => {
+            // Slow at first: no reason to wait. After half a second, with the car
+            // still 35 m before the line, 8 m/s² up to 30 m/s
+            for (let from = 60; from <= 130; from += 10) {
+                let v = 5, x = from;
+                const time = turnTime((player, _car, seconds) => {
+                    if (seconds > 0.5) v = Math.min(30, v + 8 / 60);
+                    x -= v / 60;
+                    Object.assign(player.state, { x, z: -2.5, yaw: -Math.PI / 2, vx: -v, vz: 0 });
+                });
+                expect(time).toBeGreaterThan(0);
+            }
+        });
+
+        it('is not held up by a player on its tail', () => {
+            expect(west.control).toBe('free');
+            const time = turnTime((player, car) => {
+                const v = Math.max(4, forwardSpeed(car.state));
+                Object.assign(player.state, { x: car.state.x - 12, z: 2.5, yaw: Math.PI / 2, vx: v, vz: 0 });
+            });
+            expect(Math.abs(time - alone)).toBeLessThan(0.5);
+        });
     });
 });
 

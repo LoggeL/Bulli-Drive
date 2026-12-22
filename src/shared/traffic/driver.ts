@@ -11,7 +11,7 @@ import { BTN_HANDBRAKE, DT, SIM_HZ } from '../sim/constants.js';
 import type { SimCar, VehicleInput } from '../sim/types.js';
 import type { JunctionBook } from './junctions.js';
 import type { Lane, LaneGraph } from './laneGraph.js';
-import { ACCEL, DECEL, DECEL_MAX, STANDSTILL_GAP, steerLimit, stopSpeed, TIME_GAP } from './rules.js';
+import { ACCEL, DECEL, DECEL_MAX, STANDSTILL_GAP, steerLimit, stopSpeed, TIME_GAP, travelTime } from './rules.js';
 import { signalPhase, signalSeconds } from './signals.js';
 
 // Why a car cannot go on by itself; the manager puts it somewhere else
@@ -54,6 +54,13 @@ const ROUND_AFTER = 5.5;
 const GIVE_UP_AFTER = 45;
 // A junction that stays taken this long is entered all the same when free (s)
 const IMPATIENT_AFTER = 25;
+// A player this close (m) to the way through a junction is in it. The car's
+// own way past a point: its length, the moment it needs to get going (s),
+// and the pace it takes at least
+const COMING_WIDTH = 3;
+const CAR_LENGTH = 4.5;
+const START_LAG = 0.7;
+const MIN_CROSSING_SPEED = 4;
 const ROUND_SPEED = 4;
 // ... slower until it is beside the lane it leaves, and how fast the way
 // shifts out and back (m/s)
@@ -462,6 +469,8 @@ export class TrafficDriver {
         const front = car.params.colliderOffset + car.params.colliderRadius * 0.6;
         const distance = lane.stopAt - this.station - front;
         const braking = u * u / (2 * DECEL);
+        // ... and braking as hard as one does for a light that changes
+        const hard = u * u / (2 * DECEL_MAX * 0.6);
         const control = lane.control;
         // Past the line: through
         if (this.reserved === curve.index && distance < 0.5) return Infinity;
@@ -480,18 +489,27 @@ export class TrafficDriver {
         if (control === 'signal') {
             const phase = signalPhase(signalSeconds(scene.tick), lane.axis);
             // Yellow: on, when stopping would be too hard by now
-            const late = phase === 'yellow' && distance < u * u / (2 * DECEL_MAX * 0.6);
+            const late = phase === 'yellow' && distance < hard;
             if (phase !== 'green' && !late && !(this.reserved === curve.index && distance < 1)) {
                 if (this.reserved === curve.index) scene.junctions.release(curve.index, this.number);
                 this.reserved = -1;
                 return stopping;
             }
         }
-        if (this.reserved === curve.index) return Infinity;
-        if (control === 'stop' && !this.halted) return stopping;
         const impatient = this.waited > IMPATIENT_AFTER * SIM_HZ;
-        if (!this.exitFree(curve, lane.length - this.station, scene)) return stopping;
-        if (control !== 'free' && !impatient && this.playerComing(curve, scene)) return stopping;
+        const toCurve = lane.length - this.station;
+        // On the bigger road only a turn to the left crosses somebody's way
+        const crosses = !impatient && (control !== 'free' || curve.turn > 0.5);
+        if (this.reserved === curve.index) {
+            // Players do as they like: looked at again as long as it can stop
+            if (!crosses || distance < hard || !this.playerComing(car, u, curve, toCurve, scene)) return Infinity;
+            scene.junctions.release(curve.index, this.number);
+            this.reserved = -1;
+            return stopping;
+        }
+        if (control === 'stop' && !this.halted) return stopping;
+        if (!this.exitFree(curve, toCurve, scene)) return stopping;
+        if (crosses && this.playerComing(car, u, curve, toCurve, scene)) return stopping;
         if (!scene.junctions.reserve(curve.index, this.number) && !impatient) return stopping;
         this.reserved = curve.index;
         return Infinity;
@@ -503,20 +521,24 @@ export class TrafficDriver {
         return !(a.car && scene.isTraffic(a.car) && a.speed < 1.5 && a.gap < toCurve + curve.length + 3);
     }
 
-    // A player drives into the way through within the next moments
-    private playerComing(curve: Lane, scene: TrafficScene): boolean {
-        const mid = curve.count >> 1;
+    // A player gets to a point of the way through before this car is past it
+    // (toCurve: metres to its start). Players are taken to drive straight on.
+    private playerComing(car: SimCar, u: number, curve: Lane, toCurve: number, scene: TrafficScene): boolean {
+        const s = car.state, fx = Math.sin(s.yaw), fz = Math.cos(s.yaw);
+        const top = Math.max(MIN_CROSSING_SPEED, curve.speed[curve.count >> 1]);
         for (let i = 0; i < scene.cars.length; i++) {
             const other = scene.cars[i], o = other.state;
-            if (scene.isTraffic(other)) continue;
-            const speed2 = o.vx * o.vx + o.vz * o.vz;
-            if (speed2 < 9 || Math.abs(o.x - curve.x[mid]) > 70 || Math.abs(o.z - curve.z[mid]) > 70) continue;
-            for (let t = 0.4; t <= 2.8; t += 0.4) {
-                const x = o.x + o.vx * t, z = o.z + o.vz * t;
-                for (let k = 0; k < curve.count; k++) {
-                    const dx = x - curve.x[k], dz = z - curve.z[k];
-                    if (dx * dx + dz * dz < 9) return true;
-                }
+            if (scene.isTraffic(other) || other.mods.ghost) continue;
+            const speed = Math.hypot(o.vx, o.vz);
+            if (speed < 3) continue;
+            // Somebody who only drives along behind
+            if ((o.x - s.x) * fx + (o.z - s.z) * fz < 0 && o.vx * fx + o.vz * fz > 0.7 * speed) continue;
+            for (let k = 0; k < curve.count; k++) {
+                const dx = curve.x[k] - o.x, dz = curve.z[k] - o.z;
+                const t = Math.max(0, (dx * o.vx + dz * o.vz) / (speed * speed));
+                if ((dx - o.vx * t) ** 2 + (dz - o.vz * t) ** 2 > COMING_WIDTH * COMING_WIDTH) continue;
+                const past = travelTime(toCurve, curve.s[k] + CAR_LENGTH, Math.max(0, u), top) + START_LAG;
+                if (t - COMING_WIDTH / speed < past) return true;
             }
         }
         return false;

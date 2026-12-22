@@ -38,6 +38,21 @@ export function stopSpeed(distance: number): number {
     return distance <= 0.3 ? 0 : Math.sqrt(2 * DECEL * (distance - 0.3));
 }
 
+/**
+ * Seconds for the way to a bend (approach, m) and a part of the bend itself
+ * (through, m), driven at most at top: from more than that a car brakes in
+ * time for it, from less it speeds up.
+ */
+export function travelTime(approach: number, through: number, speed: number, top: number): number {
+    if (speed > top) {
+        const braking = Math.min(approach, (speed * speed - top * top) / (2 * DECEL));
+        return (approach - braking) / speed + (speed - top) / DECEL + through / top;
+    }
+    const distance = approach + through, gaining = (top * top - speed * speed) / (2 * ACCEL);
+    if (distance <= gaining) return (Math.sqrt(speed * speed + 2 * ACCEL * distance) - speed) / ACCEL;
+    return (top - speed) / ACCEL + (distance - gaining) / top;
+}
+
 /** Lateral acceleration (m/s²) the drivers plan with on a surface ID. */
 export function lateralLimit(surface: number): number {
     return G * Math.min(LATERAL_G, GRIP_SHARE * GRIP_GUESS * (SURFACE_GRIP[surface] ?? 0.5));
